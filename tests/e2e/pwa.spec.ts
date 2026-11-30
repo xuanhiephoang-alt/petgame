@@ -80,10 +80,12 @@ test("pwa: the built game lists its icons, and a service worker caches the game 
 
   // (g) the lobby's scripts come compressed: makes sure `npm run build` really made the .br/.gz copies and the
   // server really sends them. The encoding name is not checked (Chrome may take only gzip on plain http).
+  const entrySrc = await page.locator("script[type=module][src]").first().getAttribute("src");
+  expect(entrySrc, "the lobby's module script").toBeTruthy();
   const sizes = await page.evaluate((src) => {
     const e = performance.getEntriesByName(new URL(src, location.href).href)[0] as PerformanceResourceTiming | undefined;
     return e ? { encoded: e.encodedBodySize, decoded: e.decodedBodySize } : null;
-  }, await page.locator("script[type=module][src]").first().getAttribute("src"));
+  }, entrySrc!);
   expect(sizes).not.toBeNull();
   expect(sizes!.encoded).toBeGreaterThan(0);
   expect(sizes!.encoded * 2).toBeLessThan(sizes!.decoded);
@@ -102,7 +104,7 @@ test("pwa: the built game lists its icons, and a service worker caches the game 
   }
 
   // (d) a reload is answered by the worker: the page and its script
-  const entry = new URL(await page.locator("script[type=module][src]").first().getAttribute("src")!, BUILT).href;
+  const entry = new URL((await page.locator("script[type=module][src]").first().getAttribute("src"))!, BUILT).href;
   const navigation = page.waitForResponse((r) => r.request().isNavigationRequest());
   const script = page.waitForResponse((r) => r.url() === entry);
   await page.reload();

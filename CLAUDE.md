@@ -28,7 +28,7 @@ scripts/           dev, shots, sprite/photo3d        docs/   tài liệu        
 | Chạy khi phát triển | `npm run dev` (server ws://localhost:2567 + client http://localhost:5173) |
 | Chạy như bản thật (một cổng, có địa chỉ LAN cho điện thoại) | `npm run play` |
 | Build client | `npm run build` (ra `packages/client/dist`) |
-| Kiểm tra kiểu | `npm run typecheck` |
+| Kiểm tra kiểu (cả spec e2e và `playwright.config.ts`) | `npm run typecheck` |
 | Unit + tích hợp | `npm test` (một file: `npx vitest run <đường dẫn>`, lọc: `-t "<tên>"`) |
 | E2E | `npm run test:e2e` (tự bật server 2567 + Vite 5173; một test: `npx playwright test -g "<tên>"`) |
 | Công cụ photo3d | `cd tools/photo3d && python -m pytest -q` |

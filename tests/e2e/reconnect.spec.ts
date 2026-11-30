@@ -59,7 +59,7 @@ async function observer(roomId: string, name: string): Promise<Room> {
  * - `flapNext()`: connects to the server and passes what the page sends, but drops the server's first message
  *   (JOIN_ROOM) and closes both ends: the line dies while the server already took the player back.
  */
-async function openWithSwitch(browser: Browser, name: string, path = "/", options: BrowserContextOptions = {}) {
+async function openWithSwitch(browser: Browser, path = "/", options: BrowserContextOptions = {}) {
   const context = await browser.newContext(options);
   contexts.push(context);
   let down = false;
@@ -123,7 +123,7 @@ async function openWithSwitch(browser: Browser, name: string, path = "/", option
 
 test("connection: a place lost while coming back is taken back by the device token, where the player stood; a second loss within a minute says so instead", async ({ browser }) => {
   test.slow();
-  const { page, cut, restore, flapNext } = await openWithSwitch(browser, "Drifter");
+  const { page, cut, restore, flapNext } = await openWithSwitch(browser);
   // Counts loads after the first one (openWithSwitch has already loaded the page).
   let loads = 0;
   page.on("load", () => loads++);
@@ -188,7 +188,7 @@ test("connection: a place lost while coming back is taken back by the device tok
 test("connection: a try that opens and never answers is dropped and tried again, so the player is back long before 30 s", async ({ browser }) => {
   test.slow();
   // A phone held upright.
-  const { page, cut, restore, hangNext } = await openWithSwitch(browser, "Phone", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, cut, restore, hangNext } = await openWithSwitch(browser, "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Counts loads after the first one (openWithSwitch has already loaded the page).
   let loads = 0;
   page.on("load", () => loads++);

@@ -1,63 +1,45 @@
 PASS
-# REVIEW: T41 Tinh chỉnh tìm đường sau T9, vòng 1
+# REVIEW: T38 Kiểm kiểu spec e2e và cấu hình Playwright, vòng 1
 
 ## Kết luận
-Đủ các mục T41 của PLAN.md (1, 2+7, 3, 5, 6, 9, 10); mục 4 và 11 tách sang T41b có lý do. Thú không còn đi theo đường cũ tới một đích đã đổi; yêu cầu thừa bị bỏ khỏi hàng; tick vẫn trong ngân sách. Tôi đã chạy lại: typecheck sạch; `pathing.test.ts` và `pathfind.test.ts` qua 45/45; describe `boss movement` qua 7/7.
+Đúng PLAN.md. `npm run typecheck` nay kiểm cả 7 spec e2e (kể cả `multiplayer.spec.ts`, không sửa) và `playwright.config.ts`, không kéo thêm file nào ngoài `scripts/chromium.mjs`. Ba chỗ sửa không nới test nào, và CI tự có bước kiểm mới. Tôi đã chạy lại: `npm run typecheck` sạch; `npx tsc -p tests/e2e --listFilesOnly` (bỏ `node_modules`) cho đúng 9 file: 7 spec, `playwright.config.ts`, `scripts/chromium.mjs`.
 
 ## Lỗi phải sửa
 Không có.
 
 ## Đã kiểm
 
-### 1. `isNewGoal` và `purpose`
-- **`goalJumpPx` 96:** lớn hơn bước nhanh nhất của mọi đích (lướt 26 px mỗi tick, 52 px nếu tick trễ gấp đôi; cú dậm đẩy 44 px). Nếu một lần máy khựng làm đích nhảy hơn 96 px, cái giá chỉ là bỏ đường và tìm lại một lần. JSDoc nói rõ ràng buộc.
-- **Luật khoảng im lặng:** chỉ bỏ đường khi *đồng thời* im quá `staleMs`, có đường, và đích đã rời `pathGoal` hơn `repathPx`. Thú bị choáng hay đang gồng thì giữ đường nếu đích còn gần (có test).
-- **Lần tìm ngay của đích mới không làm đói thú khác:**
-  - Đích mới thì `queue.delete` rồi `queue.add` lại, nên đứng **cuối** hàng (Set giữ thứ tự thêm vào).
-  - `run` vẫn giới hạn bằng `searchesPerTick` và `tickBudget`.
-  - Một thú đổi mục đích liên tục chỉ tự đẩy mình xuống cuối hàng, không chen trước thú khác.
-- **Tương tác với các hằng số:**
-  - Đích mới đặt `nextSearchAt = now`, tức cố ý bỏ qua `retryMs` và `failRetryMs` cho câu hỏi *mới* (có test sau lần tìm thất bại).
-  - `BOSS_DETOUR` vẫn được tính lại theo khoảng cách hiện tại ở mỗi lời gọi, không phụ thuộc `isNewGoal`.
-- **Thú đi theo:** `target ? "fight" : "follow"`. Đổi giữa hai mục tiêu cùng loại thì đi qua `goalJumpPx`, hoặc qua `repathPx` của `needs`.
-- **Không cấp phát:** `lastGoal` là object của track, chỉ ghi đè toạ độ. `isNewGoal` nhận một object literal mỗi lời gọi. Chỉ là server và rẻ, nhưng có thể bỏ (góp ý 3).
+### `tests/e2e/tsconfig.json`
+- **`extends`:** kế thừa `tsconfig.base.json`, tức cùng `strict`, `noUnusedLocals`, `noUnusedParameters`, `Bundler`, `allowImportingTsExtensions`, `isolatedModules`, `noEmit`, `skipLibCheck` như ba package.
+- **`types: ["node"]`** và **`lib`** (ES2022, DOM, DOM.Iterable): đủ cho `Buffer`, `node:` và thân các `page.evaluate`.
+- **`allowJs` với `checkJs: false`:** `scripts/chromium.mjs` chỉ được nạp vì `playwright.config.ts` import nó, và kiểu lấy từ JSDoc (M3 chứng minh). Lỗi bên trong file JS không bị kiểm. `include` chỉ có `*.ts` cùng thư mục và `playwright.config.ts`, nên không có `scripts/*.mjs` nào khác lọt vào.
+- **`include: ["*.ts", …]`:** khớp mọi spec ở gốc `tests/e2e`. Một module helper chung sau này (T16) nằm ở đó cũng tự được kiểm; module trong thư mục con thì được kéo vào qua `import`.
+- **Playwright:** tự dịch TypeScript và chỉ đọc `paths`/`baseUrl` của tsconfig gần nhất. File mới không có hai trường đó, nên cách chạy không đổi. Tester chạy e2e 77/77.
+- **Vitest:** chỉ gom `packages/**/src/**/*.test.ts` và `scripts/**/*.test.mjs`, nên không đụng tsconfig này.
+- **Không dependency mới:** `@playwright/test` (1.56.1), `@types/node`, `typescript` đều đã là devDependency gốc. CI cài bằng `npm ci`, nên bước typecheck trên CI có đủ kiểu.
 
-### 2. Không rò
-- Không thêm `Map` nào; `Track` chỉ thêm hai trường.
-- Hai nhánh trả sớm nay `queue.delete`.
-- `forget(key)` (gọi từ `wild.ts` `removePal` và `party.ts` khi thú đi theo bị cất) xoá cả track lẫn yêu cầu trong hàng.
-- Yêu cầu cũ vẫn bị `run` bỏ theo `staleMs`.
+### Ba chỗ sửa: đúng, không nới test
+- **`pwa.spec.ts` bước (g):** đọc `src` ra biến, thêm `expect(entrySrc, "the lobby's module script").toBeTruthy()` rồi mới `evaluate`. Chặt hơn trước: thiếu `src` thì hỏng rõ ràng, không ném `new URL(null)`.
+- **`pwa.spec.ts` bước (d):** chỉ dời `!` vào sau giá trị đã `await`. Lúc chạy y hệt.
+- **`reconnect.spec.ts`:** bỏ tham số `name` không dùng của `openWithSwitch` và hai đối số ở hai chỗ gọi. Lúc chạy không đổi gì (tham số đó chưa từng được dùng).
 
-### 3. Hiệu năng
-- Mỗi lần gọi `steer` chỉ thêm vài phép so.
-- Trường hợp xấu nhất mỗi tick:
-  - Lần tìm đầu luôn chạy, và tự giới hạn ở `maxNodes`.
-  - Các lần sau chỉ chạy khi `expanded + maxNodes ≤ tickBudget`.
-  - Vậy số ô mở mỗi tick ≤ max(`maxNodes`, `tickBudget`): 3000 với bảng thật, và tối đa `searchesPerTick` (8) lần làm mượt đường.
-- Tester đo: tối đa ≤ 3000 ô mỗi tick, p99 dưới 1 ms khi chạy riêng, tất định. Tỉ lệ tới đích tăng có ý nghĩa thống kê cho cả ba cỡ thân.
+### `CLAUDE.md`
+Đúng một dòng của bảng "Lệnh" đổi: "Kiểm tra kiểu (cả spec e2e và `playwright.config.ts`)". `git diff --stat` cho `1 insertion, 1 deletion`. Nội dung đúng với script mới.
 
-### 4. Test
-- **Unit:** bảng `isNewGoal` có cả hai biên (96 và 97 px). Thêm các test: bỏ yêu cầu khi trong tầm và khi đường thông; đích nhảy xa; đổi mục đích sau lần tìm thất bại; khoảng im lặng mà đích còn gần; `maxNodes > tickBudget`. Mỗi test kiểm cả `searches` lẫn điểm mốc, và bắt đúng đột biến của nó (M1-M7).
-- **Câu kiểm luôn đúng** đã được thay bằng kiểm có ít nhất 2 lần tìm và mọi hai lần liền nhau cách ≥ `retryMs`.
-- **Câu kiểm chỗ đứng** trong `pathfind.test.ts`: `CollisionGrid(trees).blocked(...) === false`.
-- **T1 (trùm về nhà bị khiêu khích):** có cả phần "trong vùng xích nhưng ngoài vòng nhà" (M10).
-- **T2 (`bossReturning` tắt khi bị hạ và khi xuất hiện lại):** bắt M9.
-- **T3:** viết ở mức planner, có ghi lý do.
-- **Test spy của tester** (`steer` nhận `"home"` rồi `"chase"`): không qua suông, vì thiếu `purpose` thì `c[5]` là `undefined`.
-- M11 không bắt được bằng số, như kế hoạch đã nói.
+### CI
+- `.github/workflows/ci.yml` đã chạy `npm run typecheck` ngay sau `npm ci`, trước `npm test` và `npm run build`. Không cần sửa CI.
+- Lỗi kiểu ở spec nay dừng CI trước job e2e tốn vài phút.
+- Thời gian typecheck tăng khoảng 2 s (coder 7,5 → 9,4 s; tester 10,0 s).
 
-### 5. Tài liệu
-- `architecture.md` (dòng `ai/pathing.ts`) và câu mới trong `pals.md` "Đi vòng cây, đá" đúng với code.
-- `BOSS_DETOUR` nay nằm ở `pathing.ts`, dựng từ bảng, và có JSDoc.
+### Tài liệu
+Dòng mới trong mục Kiểm thử của `docs/architecture.md` đúng với tsconfig.
 
-### 6. Ràng buộc
-- Không đổi `findPath`/`pathfind.ts`, client, `tests/e2e`, `.claude/`, `package-lock.json`.
+### Ràng buộc
+- Không đổi `multiplayer.spec.ts`, `labelLayout*`, `.claude/`, `package-lock.json`, `playwright.config.ts`, `tsconfig.base.json`.
+- Bản T63 đang cất kiểm ra 0 lỗi theo cùng tuỳ chọn. Tester đọc bằng `git show`, không pop, không apply.
 - `git stash list` còn 2 mục.
 
 ## Góp ý không bắt buộc (có thể đưa vào TASKS.md)
-1. **Test spy trong `GameRoom.test.ts` không kiểm phần thú đi theo:** tên test có "a follower says follow", nhưng thân test chỉ kiểm trùm (`"home"`, `"chase"`). Nên thêm phần thú đi theo (`c:<id>` nhận `"follow"`, rồi `"fight"` khi có mục tiêu), hoặc sửa tên test.
-2. **`pals.md` ghi "nhảy xa hơn 96 px giữa hai tick":** chính xác hơn là "giữa hai lần thú hỏi đường". Thú bị choáng không hỏi; khi đó áp dụng luật khoảng im lặng.
-3. **(Nhỏ) Bỏ object tạm trong `steer`:** `isNewGoal` nhận một object `GoalMemory` mới ở mỗi lời gọi `steer` (khoảng 100 thú × 20 tick mỗi giây). Có thể cho `Track` tự thoả `GoalMemory`, hoặc dùng lại một object, cho hợp tinh thần "không cấp phát trên đường nóng".
-4. **T41b theo PLAN.md:**
-   - đo hốc hẹp (bao nhiêu lần tìm trả `none` khi ô đầu chật hơn thân), rồi mới quyết có đổi `findPath` không;
-   - đo `detourLimit` có giúp thú thường không.
+1. **Ghi chú cho T63/Q1:** `multiplayer.spec.ts` nay được typecheck kiểm. Bản đang cất qua 0 lỗi; lần sửa sau phải giữ sạch.
+2. **Ghi chú cho T16:** module helper e2e chung đặt trong `tests/e2e` thì tự được kiểm. Khi gom, dùng chữ ký `openWithSwitch(browser, name, …)` của `multiplayer.spec.ts` (bản trong `reconnect.spec.ts` đã bỏ `name`).
+3. **(Tuỳ chọn) Kiểm kiểu các `scripts/*.mjs` khác** bằng `checkJs` cho vài file có JSDoc, như `shotsLib.mjs`, `precompressLib.mjs`. Ngoài phạm vi T38; nên làm riêng, vì có thể lộ nhiều lỗi JSDoc.
