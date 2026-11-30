@@ -118,9 +118,9 @@ Luật: mọi thứ trên HUD nằm cách mép **ít nhất 12 px, hoặc phần
   - Nhờ vậy cần điều khiển vẫn bật được trên 96% nửa trái, cả dọc lẫn ngang (đo ở T39). Nếu các ô chặn chạm thì chỉ còn 79% khi cầm dọc và 72% khi cầm ngang. Nhấn giữ trên chữ của ô cũng không bôi đen chữ.
   - Hệ quả: chỗ nhận chạm trong cột trái phải là nút (`<button>`).
 - **Kéo cần điều khiển qua nút không bấm nút:** cần điều khiển giữ ngón của nó đến khi ngón nhấc lên. Ngược lại, ngón chạm xuống trên nút thì bấm nút, không bật cần điều khiển.
-- **Nút dùng trong lúc ngón kia đang giữ cần điều khiển chạy ngay khi ngón chạm xuống** (`pointerdown`): Đánh, Bắt, 💨, ô chiêu, Tự động/Theo lệnh, 🫐 Ăn, ⚪/🔵 Bóng (từ T18).
+- **Nút dùng trong lúc ngón kia đang giữ cần điều khiển chạy ngay khi ngón chạm xuống** (`pointerdown`): Đánh, Bắt, 💨, ô chiêu, Tự động/Theo lệnh, 🫐 Ăn, ⚪/🔵 Bóng (từ T18). Chỉ nút chính tính (ngón tay, đầu bút, chuột trái). Chuột phải, chuột giữa, nút trên thân bút và Ctrl+click trên Mac không làm gì, và menu chuột phải của trình duyệt hiện như thường (T40). Ngón thứ hai vẫn bấm được.
   - Lý do: trên điện thoại, ngón thứ hai chạm vào nút không sinh ra `click`. Đo ở T39: khi nút Ăn còn nghe `click`, giữ cần điều khiển rồi chạm Ăn bằng ngón kia thì không ăn được.
-  - Chuột vẫn bấm được (chuột cũng sinh `pointerdown`). Bàn phím dùng phím tắt (H cho Ăn), không dùng Enter trên nút.
+  - Chuột trái vẫn bấm được (chuột cũng sinh `pointerdown`). Bàn phím: phím tắt (H, R, E, Space, Shift, 1-3), hoặc Tab tới nút rồi Enter (T40). Enter, trình đọc màn hình và công tắc bấm nút bằng một `click` không do con trỏ sinh ra; `click` của chuột, ngón tay hay bút sau `pointerdown` bị bỏ qua, bất kể `detail` của nó (một `click` trước khi con trỏ nhả, hoặc trong 0,8 giây sau khi nhả hay bị huỷ, là của lần bấm đã chạy; WebKit và các công cụ hỗ trợ có thể không đặt `detail`), nên mỗi lần bấm chỉ chạy một lần. Space trên nút vẫn là Đánh (phím của game), không bấm nút. Tự động/Theo lệnh không có phím tắt: dùng Tab và Enter.
 - **🔗 Mời bạn phải nghe `click`.** Mở bảng chia sẻ hay chép link cần "cử chỉ của người dùng". Theo chuẩn HTML (Safari cũng vậy), một lần chạm chỉ cho cử chỉ đó lúc ngón nhấc lên.
 - 🔊, nút mở bảng và nút trong bảng nghe `click`, vì không dùng trong lúc đang chạy.
 - **Nút ⚪/🔵 Bóng** (T18): trên cảm ứng nằm sát bên trái nút Bắt, trên nút Đánh, ở nửa phải cả khi cầm dọc lẫn ngang. Trước đó, khi cầm dọc nó nằm đúng chỗ ngón cái trái đặt cần điều khiển, nên chạm nhầm là đổi bóng. Chọn bóng gắn với việc ném, nên đặt cạnh nút Bắt. Nhãn ngắn trên cảm ứng: "⚪ Thường" / "🔵 Xịn (N)" (trình đọc màn hình đọc tên đầy đủ); desktop giữ "⚪ Bóng thường" / "🔵 Bóng xịn (N)" ở góc phải dưới. Bàn phím: R.
@@ -202,7 +202,7 @@ Bảng đóng (bằng bất kỳ cách nào) thì focus rời bảng, phím th�
 - **Cỡ:** cao và rộng ít nhất 44 px ở cả ba khung hình.
 - **Chạm:** như mọi nút, nút nằm trên vùng cần điều khiển, nên chạm đúng nút là ăn chứ không bật cần điều khiển.
   - Nút chạy ngay khi ngón chạm xuống (mục "Cần điều khiển và nút cảm ứng"), nên ăn được cả khi ngón kia đang giữ cần điều khiển.
-  - Chuột: bấm. Bàn phím: H.
+  - Chuột trái: bấm (chuột phải, giữa không làm gì). Bàn phím: H, hoặc Enter khi nút có focus.
 
 ## Thông báo (toast)
 

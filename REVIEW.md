@@ -1,66 +1,52 @@
 PASS
-# REVIEW: T35 Dọn nhỏ sau T7 (`wildCastLevel`, `wildTriesSkill`, số trong `pals.md`), vòng 1
+# REVIEW: T40 Nút chạy theo `pointerdown` chỉ nhận nút chính, Enter bấm được, vòng 2
 
 ## Kết luận
-Đủ 4 mục của PLAN.md và không đổi hành vi:
-- biểu thức ba nhánh cấp chiêu và số cứng 0,06 đã rời server, chuyển vào hai hàm thuần có test tương đương;
-- đường ra lệnh chiêu của thú đi theo cấp 14 có test;
-- `pals.md` nói đúng số.
-
-Tôi đã chạy lại: typecheck sạch; `skills.test.ts` qua 19/19; 5 test tích hợp liên quan qua; nạp `combat.ts` trước hay `alphas.ts` trước đều không lỗi.
+Lỗi chặn của vòng 1 (một lần chạm chạy hai lần khi `click` theo sau mang `detail` 0) đã được sửa bằng một con số `echoUntil` trong closure của mỗi nút. Không tạo object theo sự kiện, không đổi giao diện của `onPress`. Tôi đã chạy lại: typecheck sạch; `press.test.ts` qua 18/18.
 
 ## Lỗi phải sửa
 Không có.
 
-## Đã kiểm
+## Đã kiểm ở vòng 2
 
-### 1. Không đổi hành vi, số nằm trong bảng
-- **`wildCastLevel`:** trùng biểu thức cũ trên đủ 240 trường hợp (cấp 1..60 × `boss` × `alpha`). `Math.min(level, WILD_SKILL_MAX_LEVEL)` bằng `wildSkillLevel`.
-- **`wildTriesSkill`:** `<=` đúng là phủ định của `>` cũ, kể cả ở biên. Có 60 000 số rút có seed và test biên `chance` / `chance + 1e-9`.
-- **Thứ tự rút ngẫu nhiên:** vẫn rút trước khi xét khoảng nghỉ.
-- **Số không đổi:** `ALPHA.*`, `BOSS.*`, `WILD_SKILL_MAX_LEVEL`. Số 0,06 thành `WILD_SKILL_CHANCE` và được ghim bằng test.
-- **Chỗ đặt `WILD_SKILL_CHANCE`:** đặt cạnh `WILD_WINDUP_MS` và các hằng số chiến đấu khác của thú hoang trong `combat.ts` là hợp lý. Mức của đầu đàn vẫn ở bảng `ALPHA`, của trùm thì dùng chung mức thường (đúng như code cũ).
-- **Không còn số cứng ở server:** không còn `wildSkillLevel` hay `0.06` trong `systems/`.
+### 1. Đã hết chạy hai lần trên mọi đường
+- **Chạm hoặc bút:**
+  1. `pointerdown` được nhận chạy hành động và đặt cửa sổ 5000 ms.
+  2. `pointerup` đặt lại 800 ms.
+  3. `click` tới ngay sau đó bị bỏ qua, dù `detail` là 1 hay 0.
 
-### 2. Chỗ đặt module
-- `skills.ts` không thể import `alphas.ts` (`alphas.ts` → `worldgen` → … sẽ tạo vòng import lớn hơn), nên chọn `combat.ts` là có lý.
-- Nhưng việc này tạo một vòng **mới** `combat.ts` ↔ `alphas.ts`, vì `alphas.ts` đã import `WILD_CHASE_SPEED_FACTOR` từ `combat.ts`.
-  - Hôm nay vòng này vô hại: cả hai bên chỉ dùng giá trị của bên kia trong thân hàm (và trong tham số mặc định của `wildCastLevel`, vốn chỉ chạy lúc gọi), không ở cấp module.
-  - Tôi đã thử nạp mỗi file trước: không lỗi.
-- Một module nhỏ `packages/shared/src/wildSkill.ts` (import `alphas.ts`, `boss.ts`, `skills.ts`) sẽ sạch hơn và không có vòng.
-- **Tôi xếp việc này là góp ý, không chặn:** không sai hôm nay; nếu sau này ai dùng `ALPHA` ở cấp module trong `combat.ts` thì lỗi TDZ hiện ngay lúc nạp, test bắt được ngay. Chuyển chỉ là đổi một file và các đường import.
+  Với chạm, trình duyệt bắt con trỏ ngầm vào nút, nên `pointerup` luôn về đúng nút đó.
+- **Công cụ giả lập** (VoiceOver, TalkBack, công tắc): nếu sinh `pointerdown` + `pointerup` + `click` `detail` 0, thì `click` nằm trong 800 ms và bị bỏ qua. Nếu sinh `pointerdown` + `click` mà không có `pointerup`, thì `click` nằm trong 5000 ms và cũng bị bỏ qua. Nếu chỉ sinh `click`, thì không có cửa sổ nào và hành động chạy một lần.
+- **`pointercancel`:** đặt 800 ms giống `pointerup` (có test).
+- **Con trỏ bị mất** (không có `pointerup` hay `pointercancel`): Enter bị chặn tối đa 5 s rồi chạy lại (có test). Không bao giờ bị khoá mãi.
+- **Enter bình thường:** không có lần bấm con trỏ nào gần, nên chạy đúng một lần. Enter lặp khi giữ phím vẫn như đã chấp nhận.
+- **Mỗi nút một closure:** bấm nút này không chặn Enter ở nút khác (tester đã kiểm bằng Playwright).
 
-### 3. Tham số `caps`
-- Chấp nhận được:
-  - JSDoc nói rõ nó chỉ để test, và tại sao (hai mức trần hôm nay bằng nhau, 8 = 8);
-  - giá trị mặc định là bảng thật;
-  - server gọi không truyền `caps`.
-- Mặc định tạo một object mỗi lần gọi, nhưng chỉ khi thú hoang bắt đầu một chiêu (hiếm), không mỗi khung. Không sao.
+### 2. Hạn 5000 ms hợp lý
+Hạn này chỉ áp khi con trỏ còn đang giữ, vì `pointerup` luôn rút cửa sổ về 800 ms. Một lần chạm giữ lâu hơn 5 s rồi nhả vẫn được bảo vệ ở lúc nhả. Trường hợp duy nhất mất bảo vệ là một công cụ gửi `pointerdown`, rồi hơn 5 s sau mới gửi `click` `detail` 0 mà không có `pointerup`: không thực tế.
 
-### 4. Test
-- **Test tương đương** (vét cạn cho cấp, có seed cho xác suất), test tách nhánh bằng `caps`, test biên, test mức đầu đàn và test "rút đúng một lần": đều kiểm hành vi, và bắt M1-M5.
-- **Hai test tích hợp lệnh chiêu cấp 14:** `fire_breath` và `healing_rain` của bubbloon. Chúng so cả `level: 14` lẫn sát thương/hồi máu bằng `skillPower(…, 14)` và lớn hơn mức ở trần 8, nên bắt M7, M8. M9 bị test có sẵn bắt.
-- **Test đếm số lần rút của tester** (M6): đúng ý T35 (giữ dãy rút như cũ). Nó hơi gắn vào cách cài đặt: thứ tự rút `Math.random` trên server không ảnh hưởng gì tới người chơi, nên một thay đổi hợp lệ sau này (xét khoảng nghỉ trước để đỡ một lần rút) sẽ làm test hỏng. Chú thích trong test đã nói rõ mục đích, nên người sửa biết đó là quyết định có chủ ý. Chấp nhận; xem góp ý 3.
+### 3. Điểm nhỏ của tester
+`pointerup` của một lần bấm bị bỏ qua (chuột phải) cũng mở cửa sổ 800 ms trên nút đó. Vô hại: chỉ làm mất một lần Enter nếu người dùng bấm Enter trong 0,8 s sau khi chuột phải vào chính nút đó. Sửa thì đúng một dòng, nên để góp ý (xem góp ý 1).
 
-### 5. `pals.md`
-- **Số khớp:**
-  - 1 + 0,08 × 12 = 1,96;
-  - (6,6 − 6,5) / 6,6 = 1,5%; (5,1 − 3,1) / 5,1 = 39%;
-  - mốc 0,9375 = 7,5 / 8;
-  - cấp tối đa theo vùng khớp bảng trong PLAN.md. Tester đã tính lại mọi số.
-- **Nguồn ghi rõ:** `dangerAt`/`wildMaxLevel`, điểm (256, 240), và `BALANCE.md` của T7 cho số trước T7.
-- Câu về unit test sửa đúng thành "tới 14 (`wildMaxLevel(1)`), chặt hơn 13".
+### 4. Không hồi quy
+- Mỗi sự kiện chỉ thêm một lần gọi `performance.now()` và hai listener nhỏ mỗi nút. Các listener tạo một lần, không rò, không cấp phát.
+- B1-B3 và toàn bộ e2e qua (tester: 77/77, `buttons.spec.ts` 15/15).
+- Đường bàn phím của vòng 1 còn nguyên.
+- Đột biến bỏ hàng rào, đặt cửa sổ = 0, bỏ hạn 5 s, và đặt cửa sổ trước khi kiểm nút chính đều bị bắt (tester thêm test cho đột biến cuối).
 
-### 6. Quy ước
-- JSDoc tiếng Anh cho hằng số, interface và hai hàm. Tên `camelCase`/`UPPER_SNAKE_CASE`. Import có `.ts`.
-- `wildTriesSkill` nhận `random` từ ngoài, đúng luật hàm thuần.
+### 5. `hud.md`
+Câu mới đúng với code: `click` trước khi nhả, hoặc trong 0,8 giây sau khi nhả hay bị huỷ, thuộc về lần bấm đã chạy, bất kể `detail`, nên mỗi lần bấm chỉ chạy một lần. Dòng `press.ts` trong `architecture.md` cũng đúng.
 
-### 7. Ràng buộc
-- Không đổi `tests/e2e`, `packages/client`, dữ liệu JSON, `.claude/`, `package-lock.json`.
+### Ràng buộc
+- Không đổi `packages/server`, `packages/shared`, `multiplayer.spec.ts`, `labelLayout*`, `.claude/`, `package-lock.json`.
 - `git stash list` còn 2 mục.
 
 ## Góp ý không bắt buộc (có thể đưa vào TASKS.md)
-1. **Bỏ vòng import mới:** chuyển `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill` sang `packages/shared/src/wildSkill.ts` (import `alphas.ts`, `boss.ts`, `skills.ts`; xuất qua barrel), và bỏ `import { ALPHA }` khỏi `combat.ts`. Sửa theo `docs/architecture.md` và `pals.md`. Test tương ứng có thể chuyển sang `wildSkill.test.ts`.
-2. **`docs/architecture.md`, hàng `skills.ts`:** câu mới dính liền "hằng số lệnh chiêu Cấp chiêu…" (thiếu dấu chấm hoặc chấm phẩy), và nói về hàm nằm ở `combat.ts` ngay trong hàng của `skills.ts`. Nên thêm dấu câu, hoặc chuyển câu sang hàng `combat.ts` (hay hàng module mới nếu làm góp ý 1).
-3. **Test "rút đúng một lần" trong `GameRoom.test.ts`:** có thể ghi thêm trong chú thích rằng đây là chốt cho việc tách hàm của T35, và được phép bỏ hay sửa nếu sau này cố ý đổi thứ tự rút (ví dụ xét khoảng nghỉ trước).
-4. **`pals.md`, mục "Số liệu":** `combat.ts` xuất hiện hai lần. Có thể gộp thành `combat.ts` (`wildDamage`, `WILD_DAMAGE_PER_LEVEL`, `wildCastLevel`, `wildTriesSkill`, `WILD_SKILL_CHANCE`).
+1. **Chỉ mở cửa sổ 800 ms sau một lần bấm đã chạy.** Trong `ends`: `if (echoUntil > performance.now()) echoUntil = performance.now() + POINTER_CLICK_MS;`. Một dòng, kèm một unit test ("chuột phải nhả, rồi Enter ngay: chạy"). Dòng này còn bỏ được trường hợp chuột bấm ở chỗ khác rồi nhả trên nút.
+2. **Chuột kéo ra khỏi nút rồi nhả:** chuột không bị bắt con trỏ ngầm như chạm, nên `pointerup` rơi vào phần tử khác. Enter trên nút đó khi đó bị chặn tới 5 s. Hiếm, và không bao giờ khoá mãi. Có thể nghe thêm `lostpointercapture`, hoặc gọi `setPointerCapture` khi bấm chuột, để luôn nhận được lúc nhả.
+3. **`hud.md`:** có thể nói thêm cái giá của cửa sổ: Enter ngay sau khi chạm hay nhấp *chính nút đó* (trong 0,8 s) bị bỏ qua, như một cú nhấp đúp.
+4. **Từ vòng 1:**
+   - kiểm tay trên iPhone (Safari, có và không có VoiceOver) và Android (Chrome, có và không có TalkBack): Bóng, Tự động, chạm giữ, ngón thứ hai, mỗi lần đúng một lần đổi;
+   - (tuỳ chọn) bỏ Enter lặp khi giữ phím trên Bóng/Tự động;
+   - ghi chú cho T16: `buttons.spec.ts` có thêm bản chép `enterLobby`, `waitForWorld`, `sendFrom`, `recordSends`.
+   - Góp ý thêm unit test `isPrimary: false` ở mức `onPress` đã xong.

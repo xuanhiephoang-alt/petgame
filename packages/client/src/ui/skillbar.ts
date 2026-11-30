@@ -1,4 +1,5 @@
 import type { SkillDef } from "@petgame/shared";
+import { onPress } from "./press.ts";
 import { SKILLBAR_TEXT } from "./strings.ts";
 
 /** One of the following pal's skills, as the bar shows it. */
@@ -48,19 +49,13 @@ export class SkillBar {
       const b = document.createElement("button");
       b.className = "skill-btn";
       b.innerHTML = `<span class="key">${i + 1}</span><span class="icon"></span><span class="value"></span><span class="cd"></span><span class="secs"></span>`;
-      b.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        this.press(i);
-      });
+      onPress(b, () => this.press(i));
       this.buttons.push(b);
       this.root.append(b);
     }
     this.autoButton = document.createElement("button");
     this.autoButton.className = "skill-auto";
-    this.autoButton.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.actions.setAuto(!this.autoButton.classList.contains("on"));
-    });
+    onPress(this.autoButton, () => this.actions.setAuto(!this.autoButton.classList.contains("on")));
     this.root.append(this.autoButton);
     parent.append(this.root);
   }

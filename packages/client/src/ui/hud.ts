@@ -1,5 +1,6 @@
 import { MAX_PLAYERS, RESOURCES, RESOURCE_INFO, type Resource } from "@petgame/shared";
 import { HUD_TEXT } from "./strings.ts";
+import { onPress } from "./press.ts";
 import { TOAST, ToastQueue, toastRoom, type ToastFit, type ToastLevel } from "./toastQueue.ts";
 
 /** How long (ms) a toast fades out before its element is removed; matches the CSS transition on `.toast`. */
@@ -360,18 +361,6 @@ function button(className: string, label: string, action: () => void): HTMLButto
   b.textContent = label;
   onPress(b, action);
   return b;
-}
-
-/**
- * Runs `action` as soon as a finger (or the mouse) goes down on `target`: for buttons used on the move, since a phone
- * makes no click for a second finger's tap while the first holds the joystick. Not for what needs a user gesture
- * (share sheet, clipboard): a touch only gives one as the finger lifts.
- */
-function onPress(target: HTMLElement, action: () => void) {
-  target.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    action();
-  });
 }
 
 function escapeHtml(s: string): string {
