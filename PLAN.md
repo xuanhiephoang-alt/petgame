@@ -1,202 +1,220 @@
-# PLAN: T40 Nút chạy theo `pointerdown` nhận cả chuột phải, chuột giữa
+# PLAN: T41 Tinh chỉnh tìm đường sau T9 (và T41b)
 
-Code đọc ở `8ea582a` ("Mark T35 done, add T96, start T40"). Nguồn:
-- dòng T40 trong `TASKS.md`; `docs/design/hud.md` (mục "Cần điều khiển và nút cảm ứng", "Nút 🫐 Ăn", "Bàn phím khi hộp thoại hoặc bảng giữ focus");
-- `packages/client/src/ui/hud.ts` (`onPress`, `button()`, nút Ăn, nút Bóng, các nút cảm ứng Đánh, Bắt, 💨);
-- `ui/skillbar.ts` (3 ô chiêu và nút Tự động/Theo lệnh, mỗi cái tự gắn `pointerdown` riêng);
-- `ui/keyboard.ts` (`ownKey`: phím hành động trên một `<button>` bị `preventDefault`);
-- `game/hudBridge.ts` (bảng phím: Space, Shift, E, B, R, H, M, N, 1-3; các `actions` gọi `this.game.controls.*` lúc bấm);
-- `tests/e2e/multiplayer.spec.ts` (chỉ đọc: `.eat-btn` và `.skill-auto` được bấm bằng `click()` của Playwright).
+Code đọc ở `2219f66` ("Mark T40 done, add T97 and a phone check, start T41"). Nguồn:
+- dòng T41 trong `TASKS.md`;
+- `REVIEW.md` của commit T9 `c870cb7` và của commit T21 `b255612` (mục "Góp ý không bắt buộc");
+- `packages/server/src/ai/pathing.ts` (`PATHING`, `Walker`, `PathPlanner.steer`, `run`, `drop`, `detourLimit`) và `pathing.test.ts`;
+- `packages/shared/src/pathfind.ts` (`NavGrid.findPath`, `lineClear`, `clearanceAt`) và `pathfind.test.ts`;
+- `packages/server/src/systems/movement.ts`: `BOSS_DETOUR`; ba lời gọi `paths.steer` của thú hoang (thú đầu đàn về hang, đuổi, trùm về nhà trong `bossHeadHome`) và một của thú đi theo;
+- `systems/leaders.ts` (`spawnBoss`), `systems/wild.ts` (`removePal`), `GameRoom.test.ts` (describe `boss movement`).
 
 Số dòng có thể trôi: tìm theo tên.
 
-**Người làm: coder.** Không có việc hình ảnh.
+**Người làm: coder.**
 
-**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. E2E mới nằm trong `tests/e2e/buttons.spec.ts`. Không chạy `git stash`.
+**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Không chạy `git stash`.
 
-## Hiện trạng (đã kiểm)
+## Kiểm lại từng mục với code hiện tại (sau T10, T21, T54, T57)
 
-| Nút | Gắn bằng | Chuột phải / giữa | Enter khi có focus | Phím tắt |
-|---|---|---|---|---|
-| 🫐 Ăn | `onPress` (`hud.ts`) | **có tác dụng** (ăn) | không làm gì | H |
-| ⚪/🔵 Bóng | `onPress` | **có** (đổi bóng) | không | R |
-| Đánh, Bắt, 💨 (chỉ khi `isTouch`) | `onPress` qua `button()` | **có** | không | Space, E, Shift |
-| 3 ô chiêu | `pointerdown` riêng trong `skillbar.ts` | **có** (ra lệnh chiêu) | không | 1, 2, 3 |
-| Tự động/Theo lệnh | `pointerdown` riêng trong `skillbar.ts` | **có** | không | **không có** |
-
-Ngoài 5 loại nút trong dòng TASKS, `skillbar.ts` có cùng lỗi ở 4 nút: chuột phải vào ô chiêu là ra lệnh chiêu. Tự động/Theo lệnh hiện **không có cách nào bằng bàn phím**: không phím tắt, và Enter không làm gì vì nút chỉ nghe `pointerdown`. Như vậy là trái luật "mọi thao tác dùng được bằng cả cảm ứng lẫn bàn phím" của CLAUDE.md.
-
-Nút cảm ứng Đánh, Bắt, 💨 chỉ có khi `isTouch` (`matchMedia("(pointer: coarse)")` hoặc có `ontouchstart`). Laptop màn cảm ứng có các nút này **và** có chuột, nên chuột phải vào chúng có tác dụng thật.
-
-## Quyết định: có cho Enter trên các nút này lại không?
-
-**Có.** Mỗi nút nghe thêm `click`, nhưng **chỉ nhận `click` không do con trỏ sinh ra** (`event.detail === 0`): phím Enter trên nút đang có focus, công cụ hỗ trợ, hay `element.click()`.
-
-**Lý do:**
-1. **Luật bàn phím của CLAUDE.md.** Tự động/Theo lệnh hôm nay không dùng được bằng bàn phím. Thêm một phím tắt mới cũng chữa được, nhưng Enter trên nút đang có focus là cách bàn phím mà người dùng chờ đợi ở mọi `<button>`, và nó chữa luôn cả 9 nút một lần.
-2. **Công cụ hỗ trợ.** Trình đọc màn hình trên desktop và điều khiển bằng công tắc kích hoạt nút bằng một `click` không kèm `pointerdown` (`detail` = 0). Hôm nay với các nút đó, chúng không làm gì; trình đọc màn hình đọc "nút Ăn" mà bấm không ăn.
-3. **Không bấm hai lần.** Chuột, ngón tay, bút: trình duyệt sinh `pointerdown` (nút đã chạy) rồi `click` với `detail` ≥ 1. `click` đó bị bỏ qua. Ngón thứ hai trong lúc giữ cần điều khiển không sinh `click` (lý do của T39), nên không có gì thay đổi ở đó.
-4. **Space không đổi.** Space là phím Đánh. `keyboard.ts` (`ownKey`) đã chặn mặc định của mọi phím hành động khi focus ở một `<button>`. Vì vậy Space trên nút Ăn đang có focus vẫn là Đánh, và không sinh `click`. Enter không phải phím hành động, nên nó sinh `click` (`detail` 0) như mọi nút.
-5. **Phím tắt vẫn là cách chính** (H, R, E, Space, Shift, 1-3). Enter trên nút chỉ là cách thêm cho người dùng Tab.
-
-**Chuột phải, chuột giữa:** bỏ qua, chỉ nhận nút chính (`button === 0`). Thêm hai điểm:
-- **macOS Ctrl+click là chuột phải** (mở menu ngữ cảnh) nhưng báo `button === 0`. Với chuột (`pointerType === "mouse"`), Ctrl+click cũng bị bỏ qua. Trên Windows và Linux, Ctrl+click nút game không có ý nghĩa gì, nên bỏ qua cũng không mất gì.
-- **Cảm ứng và bút** luôn báo `button === 0` (bút: đầu bút). Nút bên thân bút (2) và đầu tẩy (5) bị bỏ qua như chuột phải. **Không lọc theo `isPrimary`**: ngón thứ hai trong lúc giữ cần điều khiển có `isPrimary === false` mà vẫn phải bấm được (T39).
-
-**Menu ngữ cảnh:**
-- Chuột phải vào nút giờ không làm gì trong game, và menu của trình duyệt hiện như mọi trang. Không chặn `contextmenu`: chặn thì cũng không được gì, mà người dùng mất "Kiểm tra" hay "Lưu ảnh" quen thuộc.
-- Lần bị bỏ qua cũng không gọi `preventDefault` (để menu và cuộn bằng chuột giữa hoạt động như thường).
-- **Nhấn giữ trên cảm ứng:** `pointerdown` (nút 0) chạy hành động một lần như hôm nay. Không đổi CSS chống bôi đen chữ hay chú thích (callout) của iOS: ngoài phạm vi, chưa ai thấy lỗi đó. Nếu kiểm tay thấy, ghi thành việc riêng.
+| # | Mục | Hiện trạng | Làm |
+|---|---|---|---|
+| 1 | `steer` trả sớm mà yêu cầu vẫn nằm trong hàng | **Còn.** Hai nhánh `inReach` và `lineClear` chỉ `drop(t)`, không `queue.delete(key)`. `run` chỉ bỏ yêu cầu *cũ* (`staleMs`); thú vẫn gọi `steer` mỗi tick thì yêu cầu thừa vẫn được tìm, tốn ngân sách. | T41 |
+| 2 | Bỏ đường cũ khi đích nhảy xa, hoặc sau một khoảng im lặng | **Còn.** `jumpPx` chỉ xét *thú* bị dời chỗ. Đích nhảy xa (đổi mục tiêu, người chơi bị đưa về trại) chỉ làm `needs` đúng, nên thú vẫn đi đường cũ cho tới lần tìm sau (tới `retryMs` 0,5 s, hay `failRetryMs` 2 s nếu lần trước không thấy đường). Sau khoảng im lặng (`staleMs`) chỉ đặt lại `stuck`. | T41 |
+| 3 | Chặn `maxNodes > tickBudget` | **Còn.** Điều kiện `expanded + lim.maxNodes > lim.tickBudget` đúng ngay từ đầu nếu `maxNodes > tickBudget`, nên không bao giờ tìm. Bảng thật (1500 < 3000) không gặp, nhưng bảng thử thì có. | T41 |
+| 4 | A* thoát hốc hẹp | **Còn.** `findPath` nhận ô đầu bất kể khoảng trống, nhưng ô láng giềng phải có `clearance ≥ radius`. Thú bị đẩy vào hốc thì trả `none`. | **T41b**: đổi A* dùng chung, cần đo trước (Thiết kế 5) |
+| 5 | Câu kiểm luôn đúng trong `pathing.test.ts` | **Còn**: `expect(searchesAt.filter(…).length).toBeLessThanOrEqual(searchesAt.length)` trong test `waits before searching again`. | T41 |
+| 6 | Câu kiểm "chỗ đứng hợp lệ" trong test chỗ đứng hẹp của `pathfind.test.ts` | **Còn**: test `lets a body leave a spot that is tighter than the body's own cell clearance` không kiểm `(1029, 990)` là chỗ thân 15 được đứng. | T41 |
+| 7 | Đổi đích (đuổi ↔ về nhà, cùng key `w:${id}`) thì bỏ đường và đặt lại thời điểm tìm | **Còn.** Ba lời gọi `steer` của thú hoang dùng chung key `w:${id}` (thú đầu đàn về hang, đuổi, trùm về nhà). Thú đi theo cũng đổi giữa chủ và mục tiêu (`target ?? owner`) trên cùng key `c:${id}`. | T41 (gộp với mục 2) |
+| 8 | Chuyển JSDoc của `spawnBoss` về đúng chỗ | **Đã xong, bỏ.** Sau T10, `spawnBoss` ở `systems/leaders.ts` và JSDoc "The giant Boulderhorn appears at the foot of the volcano." nằm ngay trên nó. `bossHeadHome` (`movement.ts`) có JSDoc riêng, đúng. | — |
+| 9 | Test trùm đang về bị khiêu khích rồi về tiếp; `bossReturning` tắt sau khi bị hạ hoặc xuất hiện lại | **Còn**: chưa có test. Code đã có (`removePal` và `spawnBoss` đặt `bossReturning = false`). | T41 |
+| 10 | Test tường dài dựng `max` từ tốc độ loài thay vì 648 | **Còn**: test `keeps the boss pressing on…` ghi `max: 648`. `BOSS_DETOUR` tính đúng trong `movement.ts` nhưng không xuất ra. | T41 |
+| 11 | (Tuỳ chọn) đo `maxPath` có giúp thú thường không | Chưa đo. | **T41b** (việc đo) |
 
 ## Mục tiêu
 
-- Chuột phải, chuột giữa (và Ctrl+click trên Mac) vào 9 nút trên không làm gì.
-- Chuột trái, chạm, bút, ngón thứ hai: như hôm nay.
-- Enter trên nút đang có focus và công cụ hỗ trợ bấm được cả 9 nút, kể cả Tự động/Theo lệnh. Không nút nào chạy hai lần cho một lần bấm.
+Thú hoang, thú đầu đàn, trùm và thú đi theo:
+- không còn đi theo đường cũ tới một đích đã đổi;
+- không phải chờ tới 2 s mới được tìm đường cho đích mới;
+- không phí ngân sách tìm đường cho yêu cầu không còn cần.
+
+Test đúng nghĩa hơn: không còn câu kiểm luôn đúng, không còn số 648 viết tay, có test cho việc trùm về nhà. Vẫn trong ngân sách tick (20 tick/giây, `tickBudget` 3000 ô ≈ 3 ms), server vẫn quyết mọi thứ.
 
 ## Phạm vi
 
-**Làm:**
-- module mới `packages/client/src/ui/press.ts` (hàm thuần và `onPress`), cùng unit test;
-- `hud.ts`, `skillbar.ts` dùng nó;
-- e2e mới `tests/e2e/buttons.spec.ts`;
-- tài liệu `hud.md`.
+**T41 làm:** mục 1, 2+7, 3, 5, 6, 9, 10.
 
-**KHÔNG làm:**
-- không đổi các nút nghe `click` (🔊, 🔗, nút mở bảng, nút trong bảng);
-- không thêm phím tắt mới, không đổi `keyboard.ts`;
-- không chặn `contextmenu`;
-- không đổi CSS, không đổi server hay giao thức.
+**T41b (tách, đề xuất ở cuối):** mục 4 và 11. Cả hai cần đo trên thế giới thật trước khi quyết; mục 4 đổi A* dùng chung cho cả server.
+
+**KHÔNG làm:** không đổi `findPath`/`NavGrid`, không đổi `maxNodes`, `tickBudget`, `searchesPerTick`, `retryMs`, `failRetryMs`, `repathPx`, `jumpPx`, `staleMs`; không đổi tốc độ, tầm, luật đuổi; không đổi client.
 
 ## Thiết kế
 
-### `packages/client/src/ui/press.ts` (mới)
+### 1. Bỏ yêu cầu thừa khi `steer` trả sớm
 
+Trong `PathPlanner.steer`, hai nhánh trả `goal` sớm (`inReach`, và `!t.forced && lineClear`) thêm `this.queue.delete(key)` cạnh `this.drop(t)`.
+
+### 2. "Đích mới": bỏ đường, cho tìm ngay
+
+**Hằng số mới trong `PATHING`:**
+
+| Tên | Giá trị | Lý do |
+|---|---|---|
+| `goalJumpPx` | 96 | Đích dịch hơn 96 px giữa hai lần `steer` liên tiếp thì không phải vì nó đi. Thứ nhanh nhất là người chơi lướt (`DASH_SPEED` 520 px/s), tức 26 px trong một tick 50 ms, 52 px nếu tick trễ gấp đôi. Cú dậm của trùm đẩy 44 px (`STOMP_KNOCKBACK`); cộng với một bước lướt vẫn dưới 96. Nhảy xa hơn là đổi mục tiêu, bị đưa về trại sau khi ngất, hay bị dịch chuyển. |
+
+**Track nhớ thêm** `lastGoal: Vec2` (chép, không giữ tham chiếu) và `purpose: string`.
+
+**`steer(key, pos, goal, walker, now, purpose = "")`** nhận thêm tham số `purpose` (một chuỗi ngắn: thú hoang `"chase"` hay `"home"`; thú đi theo `"follow"` hay `"fight"`).
+
+**Hàm thuần mới** (`pathing.ts`, có unit test):
 ```ts
-/** What a pointerdown needs to be a press of a game button. */
-export interface PressPointer { button: number; ctrlKey: boolean; pointerType: string }
-
 /**
- * Whether a pointerdown presses a game button: the main button only (a finger, a pen's tip, the left mouse button),
- * never a right or middle click, a pen's barrel or eraser button, or a Mac's Ctrl+click (its right click). Any finger
- * counts, not only the first: a second finger presses while the first holds the joystick.
+ * Whether the goal is a new one rather than the old one moving on: another purpose (chasing → walking home), a jump
+ * between two calls too far for anything to walk (goalJumpPx), or a quiet gap (staleMs) after which the goal is no
+ * longer where the path was made for (repathPx).
  */
-export function isPress(e: PressPointer): boolean {
-  return e.button === 0 && !(e.pointerType === "mouse" && e.ctrlKey);
-}
-
-/** Whether a click came from no pointer: Enter on the focused button, an assistive tool, or element.click() (detail 0). */
-export function isKeyClick(e: { detail: number }): boolean {
-  return e.detail === 0;
-}
-
-/**
- * Runs `action` as soon as a finger, pen or the left mouse button goes down on `target` (buttons used on the move: a
- * phone makes no click for a second finger's tap while the first holds the joystick), and on a click that came from no
- * pointer (Enter on the focused button, an assistive tool), so it works by keyboard too. A pointer's own click after its
- * pointerdown is ignored: one press, one action. Not for what needs a user gesture (share sheet, clipboard): a touch
- * only gives one as the finger lifts.
- */
-export function onPress(target: EventTarget, action: () => void): void
+export function isNewGoal(
+  prev: { purpose: string; goal: Vec2; pathGoal: Vec2; hasPath: boolean; lastSteerAt: number; known: boolean },
+  purpose: string,
+  goal: Vec2,
+  now: number,
+  lim: PathLimits,
+): boolean
 ```
 
-**Thân `onPress`:**
-- `pointerdown`: `if (!isPress(e)) return; e.preventDefault(); action();`
-- `click`: `if (isKeyClick(e)) action();`
+**Luật**, khi `known` (đã có lần gọi trước):
+- `purpose !== prev.purpose` → đúng;
+- `distance(goal, prev.goal) > lim.goalJumpPx` → đúng;
+- `now - prev.lastSteerAt > lim.staleMs && prev.hasPath && distance(goal, prev.pathGoal) > lim.repathPx` → đúng;
+- còn lại → sai.
 
-Tham số là `EventTarget` (không phải `HTMLElement`) để unit test chạy được trong Node.
+Lần gọi đầu tiên (`!known`) luôn sai.
 
-**Chỗ dùng:**
-- `hud.ts`: bỏ hàm `onPress` cục bộ, import từ `press.ts`. `button()`, nút Ăn và nút Bóng không đổi gì khác.
-- `skillbar.ts`: 3 ô chiêu và nút Tự động thay `addEventListener("pointerdown", …)` bằng `onPress(b, () => this.press(i))` và `onPress(this.autoButton, () => this.actions.setAuto(!this.autoButton.classList.contains("on")))`.
+**Khi đúng**, trong `steer`, trước phần còn lại:
+- `drop(t)`, `queue.delete(key)`, `t.stuck = 0`;
+- `t.nextSearchAt = now`: câu hỏi mới không phải chờ lần hỏi trước, kể cả khi lần trước vừa thất bại (`failRetryMs`).
 
-`SkillBar.press(i)` đã tự lắc nút khi chiêu chưa sẵn sàng, đúng như lúc bấm bằng phím 1-3. Không đổi.
+Rồi luôn ghi `t.lastGoal` và `t.purpose`.
 
-### Các khổ màn hình và thiết bị
+**Sau khoảng im lặng mà đích còn gần chỗ cũ:** giữ đường (thú bị choáng hay đang gồng, đường vẫn đúng). Đây là khác biệt có chủ ý với "luôn bỏ đường sau khoảng im lặng": đường vẫn đi được, bỏ đi chỉ tốn thêm một lần tìm.
 
-| Thiết bị | Hôm nay | Sau T40 |
-|---|---|---|
-| Điện thoại dọc, ngang (chạm) | chạm: chạy ngay; ngón thứ hai: chạy | như cũ |
-| Desktop (chuột) | trái, phải, giữa đều chạy | chỉ chuột trái chạy |
-| Laptop cảm ứng (chuột và chạm, có Đánh, Bắt, 💨) | chuột phải vào Đánh là đánh | không làm gì; chạm và chuột trái vẫn chạy |
-| Bàn phím, focus trên nút | Enter không làm gì; Space là Đánh | Enter bấm nút; Space vẫn là Đánh (không bấm nút) |
-| Trình đọc màn hình, công tắc | không làm gì | bấm được |
+**Chỗ gọi** (`systems/movement.ts`):
+- thú đầu đàn về hang: `"home"`;
+- đuổi mục tiêu: `"chase"`;
+- `bossHeadHome`: `"home"`;
+- thú đi theo: `target ? "fight" : "follow"`.
 
-Cỡ chạm không đổi (mọi nút đã ≥ 44 × 44, T18). Không thêm nút.
+Tham số mặc định `""` giữ nguyên hành vi cho mọi chỗ gọi khác và cho test cũ.
+
+**Chi phí:** vài phép so mỗi lần gọi `steer`, không cấp phát (`lastGoal` là object của track, ghi đè toạ độ). Số lần tìm có thể tăng chút ít, vì đích mới được tìm ngay, nhưng `run` vẫn giữ `searchesPerTick` và `tickBudget`. Phần đo (mục Test) kiểm điều này.
+
+### 3. Ngân sách khi `maxNodes > tickBudget`
+
+Trong `run`: `if (searches >= lim.searchesPerTick || (searches > 0 && expanded + lim.maxNodes > lim.tickBudget)) break;`. Lần tìm đầu mỗi tick luôn được chạy. Một lần tìm tự giới hạn ở `maxNodes`, nên tick đó tốn tối đa `maxNodes` ô. JSDoc của `tickBudget` thêm: "the first search of a tick always runs, even when maxNodes alone is over it".
+
+### 4. Một nguồn cho `BOSS_DETOUR`
+
+Chuyển `BOSS_DETOUR` từ `movement.ts` sang `ai/pathing.ts`, cạnh `detourLimit`, `export`, kèm JSDoc (độ dài tối đa = tốc độ đuổi của trùm × `WILD_AGGRO_MS`). `pathing.ts` import `BOSS`, `getSpecies`, `WILD_CHASE_SPEED_FACTOR`, `WILD_AGGRO_MS` từ `@petgame/shared`. `movement.ts` import nó. Test `keeps the boss pressing on…` dùng `BOSS_DETOUR` thay cho `{ …, max: 648 }`. Test `matches the boss table` thêm `expect(BOSS_DETOUR.max).toBeCloseTo(648)`, để khi đổi tốc độ loài chỉ một chỗ hỏng và nói rõ vì sao.
+
+### 5. Hai việc tách sang T41b
+
+- **Hốc hẹp (mục 4).** Cách reviewer gợi ý là cho bước đầu ra khỏi ô đầu dùng bán kính `radius − 4`, chỉ khi chính ô đầu chật hơn `radius`. Việc này đổi `findPath` dùng chung cho cả thú hoang, thú đi theo và trùm, và có thể cho ra điểm mốc mà thân không đi tới được (`grid.resolve` đẩy ra, rồi lại kẹt, rồi tìm lại). Cần đo trước:
+  - bao nhiêu lần tìm trên thế giới thật trả `none` mà ô đầu chật hơn `radius`;
+  - sau khi đổi, thú có thoát thật không (mô phỏng bằng `stepChase`).
+
+  Có số rồi mới quyết.
+- **`maxPath` cho thú thường (mục 11).** Chỉ là đo: mô phỏng đuổi có seed, so tỉ lệ tới đích và quãng đi vòng khi có và không có `detourLimit` cho thú thường. Không đổi code nếu số không cho thấy lợi.
 
 ## Kế hoạch triển khai
 
-1. **`packages/client/src/ui/press.ts`** (mới): như Thiết kế, JSDoc tiếng Anh.
-2. **`packages/client/src/ui/press.test.ts`** (mới, Node): mục Test.
-3. **`packages/client/src/ui/hud.ts`:** xoá `onPress` cục bộ (cả JSDoc của nó, đã chuyển sang `press.ts`), `import { onPress } from "./press.ts"`.
-4. **`packages/client/src/ui/skillbar.ts`:** dùng `onPress` cho 4 nút.
-5. **`tests/e2e/buttons.spec.ts`** (mới): mục Test. Helper chép kèm chú thích "Copied because T63 holds multiplayer.spec.ts; to be gathered in T16":
-   - `enterLobby`, `waitForWorld` (bản trong `pwa.spec.ts`/`rejoin.spec.ts`);
-   - `contexts` + `afterEach`;
-   - `sendFrom` (gửi tin `debug:*` từ trang);
-   - một `recordSends` gọn: bọc `room.send` để ghi tên tin.
-6. **`docs/design/hud.md`** (mục Tài liệu).
-7. **`docs/architecture.md`:** dòng `ui/` thêm `press.ts` (`onPress`: `pointerdown` nút chính, cộng `click` không do con trỏ; dùng cho các nút chạy theo `pointerdown` ở `hud.ts` và `skillbar.ts`).
-8. `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`. Các test cũ bấm `.eat-btn` và `.skill-auto` bằng `click()` của Playwright (chuột trái: `pointerdown` rồi `click` với `detail` 1) vẫn chạy đúng một lần.
+1. **`packages/server/src/ai/pathing.ts`:**
+   - `PATHING.goalJumpPx = 96` có JSDoc (bảng Thiết kế 2);
+   - `isNewGoal` (thuần, xuất ra);
+   - `Track` thêm `lastGoal`, `purpose`;
+   - `steer` nhận `purpose` và dùng `isNewGoal` (Thiết kế 2), hai `queue.delete` (Thiết kế 1);
+   - `run` có điều kiện `searches > 0` (Thiết kế 3);
+   - `BOSS_DETOUR` (Thiết kế 4).
+2. **`packages/server/src/systems/movement.ts`:** truyền `purpose` ở 4 chỗ gọi `steer`; import `BOSS_DETOUR` từ `../ai/pathing.ts`, bỏ bản cục bộ và các import thừa.
+3. **`packages/server/src/ai/pathing.test.ts`:**
+   - sửa câu kiểm luôn đúng;
+   - dùng `BOSS_DETOUR`;
+   - test mới ở mục Test.
+4. **`packages/shared/src/pathfind.test.ts`:** trong test chỗ đứng hẹp thêm `expect(new CollisionGrid([tree(1000, 1000), tree(1058, 1000)]).blocked({ x: 1029, y: 990 }, 15)).toBe(false);`, kèm chú thích "a 15 px body may stand here: only its cell is tighter". Coder dùng đúng helper `tree`/`CollisionGrid` của file; nếu `nav()` dựng từ cùng danh sách thì tách danh sách ra một biến.
+5. **`packages/server/src/rooms/GameRoom.test.ts`:** hai test trùm (mục Test), trong describe `boss movement`.
+6. **`docs/architecture.md`:** dòng về `ai/pathing.ts`:
+   - `steer(…, purpose)`;
+   - đích mới (`isNewGoal`: đổi mục đích, nhảy quá `goalJumpPx`, hay đích đã dịch sau một khoảng im lặng) thì bỏ đường và cho tìm ngay;
+   - `steer` trả sớm thì bỏ yêu cầu trong hàng;
+   - lần tìm đầu mỗi tick luôn chạy;
+   - `BOSS_DETOUR` ở `pathing.ts`.
+
+   `docs/design/pals.md`, mục "Đi vòng cây, đá": một câu "Đổi đích (đuổi sang về nhà, chủ sang mục tiêu) thì bỏ đường cũ và tìm lại ngay." Nếu mục đó không nói về chi tiết này thì chỉ sửa `architecture.md`.
+7. `npm run typecheck`, `npm test`; phép đo ở mục Test.
 
 ## Giao thức
 
-Không đổi gì. Chỉ client, chỉ cách nhận thao tác.
+Không đổi schema, message, `Profile`. Chỉ server, chỉ AI. Client không đổi.
 
 ## Test
 
-### Unit: `press.test.ts`
+### Unit: `pathing.test.ts`
 
-**`isPress`:**
-- `{ button: 0, ctrlKey: false, pointerType: "mouse" }` → `true`
-- chuột, nút 1 và 2 → `false`
-- chuột, nút 0 kèm `ctrlKey` → `false` (Ctrl+click của Mac)
-- `touch` nút 0 → `true`; `touch` nút 0 kèm `ctrlKey` → `true` (Ctrl chỉ có nghĩa với chuột)
-- `pen` nút 0 → `true`; `pen` nút 2 và 5 → `false`
+**`isNewGoal`** (bảng `PATHING`):
 
-**`isKeyClick`:** `detail` 0 → `true`; 1 và 2 → `false`.
-
-**`onPress`** trên một `EventTarget` của Node. Sự kiện tạo bằng `Object.assign(new Event(type, { cancelable: true }), { button, ctrlKey, pointerType, detail })`.
-
-| Sự kiện | Mong đợi |
+| Trường hợp | Mong đợi |
 |---|---|
-| `pointerdown` nút 0 | hành động chạy 1 lần, `defaultPrevented === true` |
-| `pointerdown` nút 2 | không chạy, `defaultPrevented === false` (menu ngữ cảnh vẫn mở được) |
-| `pointerdown` nút 0 rồi `click` với `detail` 1 | tổng cộng 1 lần |
-| chỉ `click` với `detail` 0 (Enter) | 1 lần |
-| `pointerdown` nút 1 rồi `click` với `detail` 1 | 0 lần (chuột giữa không sinh lần chạy nào) |
+| lần gọi đầu (`known` false) | sai |
+| cùng mục đích, đích dịch 40 px | sai |
+| cùng mục đích, đích dịch 97 px | đúng |
+| đổi mục đích, đích đứng yên | đúng |
+| im 300 ms (> `staleMs`), có đường, đích dịch 49 px khỏi `pathGoal` | đúng |
+| im 300 ms, đích dịch 20 px | sai |
+| im 300 ms, không có đường | sai |
 
-### E2E: `tests/e2e/buttons.spec.ts` (mới)
+**`steer` và `run`:**
+- **Bỏ yêu cầu khi trả sớm:** thú trong hốc cây (`treeCup`) gọi `steer` (vào hàng), rồi ngay tick đó gọi lại khi đã ở trong tầm. `run` cho `lastRun.searches === 0`. Cũng vậy với nhánh `lineClear`: dời đích ra phía trống sau khi đã vào hàng.
+- **Đích nhảy xa:** thú có đường quanh hốc cây. Đích dịch 200 px trong một tick (cùng mục đích): `waypoints` thành `undefined` ngay; `run` cùng tick tìm (`searches === 1`), dù chưa hết `retryMs`.
+- **Đổi mục đích sau lần tìm thất bại:** trong vòng cây (`treeRing`, đích ngoài vòng) lần tìm trả `none` (`nextSearchAt` + 2 s). Đổi `purpose` sang `"home"` với một đích khác tới được: `run` tìm ngay ở tick đó, không chờ 2 s.
+- **Khoảng im lặng, đích còn gần:** có đường; không gọi `steer` 400 ms; gọi lại với đích dịch 10 px. Đường vẫn còn (cùng điểm mốc), `run` không tìm.
+- **Ngân sách khi `maxNodes > tickBudget`:** `new PathPlanner(nav, { ...PATHING, maxNodes: 4000, tickBudget: 3000 })`, hai thú cùng cần tìm. Tick đầu `searches === 1` (hôm nay là 0); tick sau, thú còn lại được tìm.
+- **Thay câu kiểm luôn đúng** trong `waits before searching again`: sau lần tìm lại đầu tiên (`again`), mọi hai lần tìm liên tiếp cách nhau ít nhất `PATHING.retryMs`. Gom các `now` có `searches > 0` thành mảng, kiểm từng hiệu ≥ `retryMs`.
+- **`BOSS_DETOUR`:** test tường dài dùng nó; `matches the boss table` kiểm `BOSS_DETOUR.max ≈ 648`.
 
-**Cách đếm:** `hudBridge` gọi `this.game.controls.<tên>()` lúc bấm, nên test bọc các phương thức của `window.__petgame.game.controls` (`eat`, `toggleBall`, `attack`, `throwBall`, `dash`) và của `game.skillBar` (`press`) bằng bộ đếm, trong một `evaluate`. Nút Tự động đếm qua tin `palAuto` của `recordSends`. Đếm ở client là đủ, vì lỗi nằm ở chỗ client nhận thao tác. Server không được hỏi gì, nên không phụ thuộc máu, quả mọng hay có thú ở gần.
+Các test cũ của `PathPlanner` (benchmark 100 thú, `maxPath`, đi thẳng khi thông, kẹt thì tìm, dời xa thì bỏ đường, quên và bỏ yêu cầu cũ) qua không đổi.
 
-**Chuẩn bị chung:**
-- vào thế giới;
-- `debug:givePal` một Emberpup cấp 8, để thanh chiêu hiện và có ô chiêu biết chiêu;
-- `debug:give` quả mọng và bóng xịn, để nút Ăn và nút Bóng ở trạng thái thường;
-- chờ `frames > 0`.
+### Unit: `pathfind.test.ts`
 
-**B1** `desktop mouse: only the left button presses Ăn, Bóng, the skill buttons and Tự động`:
-- 1280×720, không cảm ứng.
-- Với mỗi nút `.eat-btn`, `.ball-btn`, `.skill-btn` đầu tiên có chiêu, `.skill-auto`:
-  - `locator.click({ button: "right" })`, rồi `locator.click({ button: "middle" })`, rồi `click({ modifiers: ["Control"] })` → bộ đếm của nút đó vẫn 0;
-  - `locator.click()` (trái) → đúng 1.
-- Nút Bóng: chữ đổi đúng một lần (thường ↔ xịn). Nút Tự động: đúng một tin `palAuto`.
+Câu kiểm "chỗ đứng hợp lệ" (bước 4).
 
-**B2** `a touch laptop: the mouse's right and middle buttons do nothing on Đánh, Bắt and 💨; the left button and a tap press once`:
-- context `{ viewport: { width: 1280, height: 720 }, hasTouch: true }`, để có `.btn-attack`, `.btn-capture`, `.btn-dash`.
-- Mỗi nút: chuột phải, chuột giữa → 0; chuột trái → 1; `tap()` → thêm đúng 1.
-- 💨 có hồi chiêu ở client: chờ hết hồi (`.btn-dash` mất lớp `cooling`, hoặc đếm số lần gọi `dash` chứ không đếm lần lướt thật).
+### Tích hợp: `GameRoom.test.ts` (describe `boss movement`)
 
-**B3** `the keyboard: Enter on a focused button presses it once; Space on it is still Đánh`:
-- Desktop. `locator(".eat-btn").focus()`, `keyboard.press("Enter")` → `eat` 1 lần.
-- Cũng vậy với `.ball-btn` (chữ đổi), một ô chiêu (`press` 1 lần) và `.skill-auto` (một tin `palAuto`): bấm được bằng bàn phím, điều hôm nay không làm được.
-- Focus `.eat-btn` rồi `keyboard.press(" ")` → `eat` 0 lần; Đánh: đúng một tin `attack` trong `recordSends` (phím Space của game, không bấm nút).
-- Context cảm ứng của B2: focus `.btn-attack`, Enter → `attack` 1 lần; Space → `attack` thêm đúng 1 (không 2).
+- **T1** `a boss walking home that is provoked fights, then keeps walking home, even once within its leash`:
+  - Trùm đặt cách nhà `BOSS.leash + 150`, không mục tiêu. Tick tới khi `bossReturning === true`.
+  - Đặt một người chơi cạnh trùm, `provoke` trùm nhắm người đó. Vài tick: trùm đuổi (`wildAggro` có), `bossReturning` vẫn `true`.
+  - Đưa người chơi đi xa, xoá aggro (hoặc chờ hết `WILD_AGGRO_MS` bằng cách đặt `until` về quá khứ). Đặt trùm ở khoảng `BOSS.leash − 50` (trong vùng xích nhưng ngoài `BOSS.homeRadius`).
+  - Mong đợi: trùm đi về nhà (khoảng cách tới `bossHome` giảm sau 20 tick) và `bossReturning` tắt khi tới `homeRadius`.
+- **T2** `bossReturning clears when the boss is defeated, and the boss that appears again starts calm at home`:
+  - Đặt `bossReturning = true`; hạ trùm (máu 5, đánh, như test có sẵn của describe `boss`) → sau `BossDefeated`, `bossReturning === false`.
+  - Gọi `(room as any).leaders.spawnBoss()` (khỏi chờ `BOSS.respawnMs`) → trùm mới gần `bossHome`, `bossReturning === false`.
+  - Đặt `bossReturning = true` trên trùm mới, gọi lại `spawnBoss()` nếu hàm cho phép gọi khi trùm còn sống. Nếu không cho, chỉ kiểm lần sinh sau khi bị hạ.
+- **T3** `a pal that stops chasing to walk home leaves its chase path at once`: thú đầu đàn có đường đuổi quanh cây (`paths.waypoints("w:<id>")` có), bị dẫn quá `ALPHA.leash` → tick kế tiếp `waypoints` của nó không còn là đường đuổi cũ (`undefined`, hay một đường mới tới gần hang). Nếu dựng cảnh đuổi quanh cây trong phòng thật quá rườm, coder viết test này ở mức `PathPlanner` (đổi `purpose`) và ghi lý do.
 
-**Trên HEAD:** B1, B2 hỏng (chuột phải đếm 1); B3 hỏng ở Enter (đếm 0). Ghi vào `PROGRESS.md`.
+### Đo hiệu năng và tính tất định
 
-**Menu ngữ cảnh:** Chromium headless không hiện menu, nên không kiểm. Unit test kiểm rằng `pointerdown` chuột phải không bị `preventDefault`.
+Script chỉ đọc trong scratchpad, chạy bằng `npx tsx`, import `packages/server/src/ai/pathing.ts` và shared; tester chạy trên HEAD `2219f66` (bản gốc chép ra scratchpad) và trên bản mới, ghi vào `PROGRESS.md`.
+- **Cảnh:** `defaultWorld()` và `defaultNav()`; `mulberry32(41)` sinh 100 thú (Emberpup thân 15, Boulderhorn, và 5 con cỡ trùm thân 40) và đích trên đất liền cách 150-600 px.
+- **Mỗi tick 50 ms, 1200 tick (60 s):**
+  - mỗi thú `steer` rồi `stepChase`;
+  - cứ 40 tick, đích nhảy tới một điểm mới (giả đổi mục tiêu), và 10% thú đổi `purpose`;
+  - `planner.run(now)` mỗi tick.
+- **Ghi:** tỉ lệ tới đích (trong `goalRadius` trước lần nhảy kế tiếp), số lần tìm mỗi tick (trung bình, lớn nhất), số ô mở mỗi tick (lớn nhất), thời gian `run` mỗi tick (trung vị, p99, bằng `performance.now()`).
+- **Đạt khi:**
+  - số ô mở mỗi tick ≤ `tickBudget` (3000);
+  - số lần tìm mỗi tick ≤ `searchesPerTick`;
+  - p99 thời gian `run` ≤ 3 ms trên máy CI 4 nhân (con số `tickBudget` ghi "about 3 ms");
+  - tỉ lệ tới đích không thấp hơn HEAD quá 0,5 điểm phần trăm cho mỗi cỡ thân. Mong đợi là cao hơn: đích mới được tìm ngay.
+- **Tất định:** chạy bản mới hai lần với cùng seed thì cho đúng cùng số (tỉ lệ, tổng số lần tìm, tổng số ô). Có `random` từ ngoài (`mulberry32`); `PathPlanner` không dùng `Math.random`.
+
+Benchmark có sẵn trong `pathing.test.ts` (100 thú) vẫn qua.
 
 ### Đột biến cho tester
 
@@ -204,41 +222,41 @@ Tất cả tạm thời: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff 
 
 | # | Đột biến | Phải hỏng |
 |---|---|---|
-| M1 | `isPress` trả `true` mọi nút chuột | unit `isPress`; B1, B2 |
-| M2 | bỏ điều kiện Ctrl+click | unit; B1 (Ctrl+click) |
-| M3 | lọc thêm `isPrimary` | không có unit nào (sự kiện thử không có `isPrimary`). Tester ghi lại; test e2e có sẵn trong `multiplayer.spec.ts` "touch (…): … Ăn eats under a second finger" phải hỏng. Nếu không hỏng, ghi rõ |
-| M4 | `click` nhận mọi `detail` | unit "pointerdown rồi click detail 1" (2 lần); B1 (chuột trái đếm 2) |
-| M5 | bỏ bộ nghe `click` | unit "chỉ click detail 0"; B3 |
-| M6 | `preventDefault` trước khi kiểm `isPress` | unit "nút 2: `defaultPrevented === false`" |
-| M7 | `skillbar.ts` giữ `pointerdown` riêng cho ô chiêu | B1 (ô chiêu, chuột phải) và B3 (ô chiêu, Enter) |
-| M8 | `skillbar.ts` giữ `pointerdown` riêng cho nút Tự động | B1, B3 (Tự động) |
-
-## Tài liệu
-
-`docs/design/hud.md`, mục **Cần điều khiển và nút cảm ứng**:
-- gạch "Nút dùng trong lúc ngón kia đang giữ…": thêm "Chỉ nút chính tính (ngón tay, đầu bút, chuột trái). Chuột phải, chuột giữa, nút trên thân bút và Ctrl+click trên Mac không làm gì, và menu chuột phải của trình duyệt hiện như thường (T40). Ngón thứ hai vẫn bấm được.";
-- thay câu "Chuột vẫn bấm được (chuột cũng sinh `pointerdown`). Bàn phím dùng phím tắt (H cho Ăn), không dùng Enter trên nút." bằng: "Chuột trái vẫn bấm được (chuột cũng sinh `pointerdown`). Bàn phím: phím tắt (H, R, E, Space, Shift, 1-3), hoặc Tab tới nút rồi Enter (T40). Enter, trình đọc màn hình và công tắc bấm nút bằng một `click` không do con trỏ sinh ra; `click` của chuột, ngón tay hay bút sau `pointerdown` bị bỏ qua, nên mỗi lần bấm chỉ chạy một lần. Space trên nút vẫn là Đánh (phím của game), không bấm nút. Tự động/Theo lệnh không có phím tắt: dùng Tab và Enter.";
-
-Mục **Nút 🫐 Ăn**, gạch cuối: "Chuột: bấm. Bàn phím: H." → "Chuột trái: bấm (chuột phải, giữa không làm gì). Bàn phím: H, hoặc Enter khi nút có focus."
+| M1 | bỏ `queue.delete` ở nhánh `inReach` | unit "bỏ yêu cầu khi trả sớm" (trong tầm) |
+| M2 | bỏ `queue.delete` ở nhánh `lineClear` | unit (đường thông) |
+| M3 | bỏ `searches > 0 &&` | unit "`maxNodes > tickBudget`" |
+| M4 | `isNewGoal` bỏ so `purpose` | unit `isNewGoal`; unit "đổi mục đích sau lần tìm thất bại"; T3 |
+| M5 | khi đích mới không đặt `nextSearchAt = now` | unit "đổi mục đích sau lần tìm thất bại" (chờ 2 s) |
+| M6 | `isNewGoal` bỏ so `goalJumpPx` | unit `isNewGoal` (97 px); unit "đích nhảy xa" |
+| M7 | sau khoảng im lặng luôn bỏ đường | unit "khoảng im lặng, đích còn gần" |
+| M8 | `movement.ts` không truyền `purpose` | T3 (hoặc unit tương ứng, nếu T3 viết ở mức planner) |
+| M9 | `removePal` không đặt `bossReturning = false` | T2 |
+| M10 | nhánh đuổi của trùm đặt `bossReturning = false` | T1 (trùm không về tiếp khi đã ở trong vùng xích) |
+| M11 | `BOSS_DETOUR.max` viết lại 648 cứng trong `pathing.ts` | test "matches the boss table" vẫn qua: không bắt được bằng số, vì bằng nhau. Tester ghi lại: đây là lý do JSDoc nói nó được dựng từ bảng. Không bắt buộc bắt |
 
 ## Tiêu chí hoàn thành
 
-- [ ] `ui/press.ts` có `isPress`, `isKeyClick`, `onPress`, JSDoc; `hud.ts` không còn `onPress` riêng; `skillbar.ts` dùng `onPress` cho 4 nút.
-- [ ] Chuột phải, chuột giữa và Ctrl+click không làm gì trên Ăn, Bóng, Đánh, Bắt, 💨, 3 ô chiêu, Tự động. Chuột trái, chạm, bút chạy đúng một lần; ngón thứ hai vẫn chạy.
-- [ ] Enter trên nút đang có focus bấm được cả 9 nút, đúng một lần; Space trên nút vẫn chỉ là Đánh.
-- [ ] Unit test `press.test.ts` qua; B1, B2, B3 qua và hỏng trên HEAD `8ea582a` (ghi trong `PROGRESS.md`).
-- [ ] Bảng đột biến M1-M8 cho đúng kết quả (M3 ghi rõ).
-- [ ] Không đổi server, giao thức, CSS. `git diff --stat` không có `tests/e2e/multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
-- [ ] `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e` qua (cả các test cũ bấm `.eat-btn`, `.skill-auto`, và test ngón thứ hai). Tài liệu cập nhật như mục Tài liệu.
+- [ ] `steer` bỏ yêu cầu khi trả sớm; nhận `purpose`; dùng `isNewGoal` để bỏ đường và cho tìm ngay khi đích mới; giữ đường sau khoảng im lặng nếu đích còn gần.
+- [ ] `run` luôn chạy lần tìm đầu mỗi tick.
+- [ ] `PATHING.goalJumpPx` có JSDoc nói lý do; `BOSS_DETOUR` ở `pathing.ts`, xuất ra, dùng ở `movement.ts` và test.
+- [ ] 4 chỗ gọi `steer` trong `movement.ts` truyền `purpose`.
+- [ ] Câu kiểm luôn đúng được thay bằng kiểm khoảng cách giữa các lần tìm; test chỗ đứng hẹp có câu kiểm chỗ đứng hợp lệ.
+- [ ] T1, T2, T3 và các unit test mới qua; test cũ của `pathing`, `pathfind`, `boss movement` qua.
+- [ ] Phép đo đạt ngưỡng (ngân sách, p99 ≤ 3 ms, tỉ lệ tới đích không tụt quá 0,5 điểm) và tất định; ghi số HEAD và số mới vào `PROGRESS.md`.
+- [ ] Bảng đột biến M1-M11 cho đúng kết quả (M11 ghi rõ).
+- [ ] Không đổi `findPath`, client, schema. `git diff --stat` không có `tests/e2e/multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
+- [ ] `npm run typecheck`, `npm test` qua. Tài liệu cập nhật như bước 6.
 
 ## Rủi ro, câu hỏi mở
 
-Không có mục CHẶN: không đổi giao thức hay dữ liệu, không xoá tính năng; Enter là thêm cách bấm.
+Không có mục CHẶN.
 
-1. **`element.click()` trong code hay test** giờ chạy hành động (`detail` 0). Đã tìm trong `packages/client/src`, `tests/e2e` và `scripts`: không chỗ nào gọi `.click()` hay `dispatchEvent("click")` lên 9 nút này. Playwright `locator.click()` là chuột thật (`detail` 1).
-2. **Trình đọc màn hình trên di động:** có công cụ (VoiceOver trên iOS) giả một lần chạm thật khi chạm hai lần. Khi đó `pointerdown` chạy hành động, và `click` (`detail` 1) bị bỏ qua: vẫn một lần. Công cụ chỉ sinh `click` (`detail` 0) thì giờ cũng chạy được. Không kiểm được trong CI; ghi để kiểm tay nếu có thiết bị.
-3. **Enter giữ lâu:** `keydown` lặp lại sinh nhiều `click`, giống mọi nút HTML. Với Ăn thì lần sau rơi vào hồi chiêu (nút lắc, không gửi gì); Bóng thì đổi qua lại. Chấp nhận, như phím tắt giữ lâu (các phím tắt bỏ qua `repeat`, Enter trên nút thì không). Nếu reviewer muốn chặt hơn, có thể bỏ `click` khi `keydown` gần nhất là `repeat`, nhưng việc đó cần thêm trạng thái; không đề xuất.
+1. **Tìm nhiều hơn khi đích đổi liên tục** (thú đi theo đổi qua lại giữa chủ và mục tiêu). Mỗi lần đổi chỉ cho tìm ngay một lần; `run` vẫn giữ trần mỗi tick. Phép đo có 10% thú đổi mục đích mỗi 2 s để thấy được chi phí.
+2. **`goalJumpPx` 96:** một đích thật sự di chuyển nhanh hơn 96 px mỗi tick (hiện không có) sẽ làm thú bỏ đường mỗi tick. Ghi trong JSDoc rằng con số phải lớn hơn bước nhanh nhất của mọi đích.
 
 ## Đề xuất cho `TASKS.md`
 
-Không có việc mới. Ghi chú cho T16: `tests/e2e/buttons.spec.ts` có bản chép `enterLobby`, `waitForWorld`, `sendFrom`, `recordSends`.
+- **T41b (mới, ưu tiên thấp), đo trước rồi mới quyết:**
+  - Hốc hẹp: đo trên `defaultWorld` (mô phỏng có seed) bao nhiêu lần tìm trả `none` khi ô đầu chật hơn thân. Nếu đáng kể, thử cho bước đầu dùng bán kính `radius − 4` chỉ khi ô đầu chật hơn `radius` (hằng số trong bảng của `pathfind.ts`), kèm test tương đương: mọi lần tìm có ô đầu đủ rộng cho đúng kết quả cũ.
+  - Đo xem `detourLimit` (như `BOSS_DETOUR`) có giúp thú thường không: tỉ lệ tới đích và quãng đi vòng, có và không giới hạn.
+- Bỏ khỏi T41 mục "JSDoc của `spawnBoss`": đã đúng chỗ sau T10 (`systems/leaders.ts`).
