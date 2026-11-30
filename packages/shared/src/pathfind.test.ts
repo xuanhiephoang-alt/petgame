@@ -220,8 +220,11 @@ describe("NavGrid", () => {
   });
 
   it("lets a body leave a spot that is tighter than the body's own cell clearance", () => {
-    const grid = nav([tree(1000, 1000), tree(1058, 1000)]);
+    const trees = [tree(1000, 1000), tree(1058, 1000)];
+    const grid = nav(trees);
     expect(grid.clearanceAt(1029, 990)).toBeLessThan(15);
+    // A 15 px body may stand here: only its cell is tighter.
+    expect(new CollisionGrid(trees).blocked({ x: 1029, y: 990 }, 15)).toBe(false);
     expect(grid.lineClear({ x: 1029, y: 990 }, { x: 1029, y: 870 }, body15)).toBe(true);
     expect(grid.lineClear({ x: 1029, y: 990 }, { x: 1000, y: 1000 }, body15)).toBe(false);
   });

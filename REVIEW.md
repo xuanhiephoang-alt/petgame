@@ -1,52 +1,63 @@
 PASS
-# REVIEW: T40 Nút chạy theo `pointerdown` chỉ nhận nút chính, Enter bấm được, vòng 2
+# REVIEW: T41 Tinh chỉnh tìm đường sau T9, vòng 1
 
 ## Kết luận
-Lỗi chặn của vòng 1 (một lần chạm chạy hai lần khi `click` theo sau mang `detail` 0) đã được sửa bằng một con số `echoUntil` trong closure của mỗi nút. Không tạo object theo sự kiện, không đổi giao diện của `onPress`. Tôi đã chạy lại: typecheck sạch; `press.test.ts` qua 18/18.
+Đủ các mục T41 của PLAN.md (1, 2+7, 3, 5, 6, 9, 10); mục 4 và 11 tách sang T41b có lý do. Thú không còn đi theo đường cũ tới một đích đã đổi; yêu cầu thừa bị bỏ khỏi hàng; tick vẫn trong ngân sách. Tôi đã chạy lại: typecheck sạch; `pathing.test.ts` và `pathfind.test.ts` qua 45/45; describe `boss movement` qua 7/7.
 
 ## Lỗi phải sửa
 Không có.
 
-## Đã kiểm ở vòng 2
+## Đã kiểm
 
-### 1. Đã hết chạy hai lần trên mọi đường
-- **Chạm hoặc bút:**
-  1. `pointerdown` được nhận chạy hành động và đặt cửa sổ 5000 ms.
-  2. `pointerup` đặt lại 800 ms.
-  3. `click` tới ngay sau đó bị bỏ qua, dù `detail` là 1 hay 0.
+### 1. `isNewGoal` và `purpose`
+- **`goalJumpPx` 96:** lớn hơn bước nhanh nhất của mọi đích (lướt 26 px mỗi tick, 52 px nếu tick trễ gấp đôi; cú dậm đẩy 44 px). Nếu một lần máy khựng làm đích nhảy hơn 96 px, cái giá chỉ là bỏ đường và tìm lại một lần. JSDoc nói rõ ràng buộc.
+- **Luật khoảng im lặng:** chỉ bỏ đường khi *đồng thời* im quá `staleMs`, có đường, và đích đã rời `pathGoal` hơn `repathPx`. Thú bị choáng hay đang gồng thì giữ đường nếu đích còn gần (có test).
+- **Lần tìm ngay của đích mới không làm đói thú khác:**
+  - Đích mới thì `queue.delete` rồi `queue.add` lại, nên đứng **cuối** hàng (Set giữ thứ tự thêm vào).
+  - `run` vẫn giới hạn bằng `searchesPerTick` và `tickBudget`.
+  - Một thú đổi mục đích liên tục chỉ tự đẩy mình xuống cuối hàng, không chen trước thú khác.
+- **Tương tác với các hằng số:**
+  - Đích mới đặt `nextSearchAt = now`, tức cố ý bỏ qua `retryMs` và `failRetryMs` cho câu hỏi *mới* (có test sau lần tìm thất bại).
+  - `BOSS_DETOUR` vẫn được tính lại theo khoảng cách hiện tại ở mỗi lời gọi, không phụ thuộc `isNewGoal`.
+- **Thú đi theo:** `target ? "fight" : "follow"`. Đổi giữa hai mục tiêu cùng loại thì đi qua `goalJumpPx`, hoặc qua `repathPx` của `needs`.
+- **Không cấp phát:** `lastGoal` là object của track, chỉ ghi đè toạ độ. `isNewGoal` nhận một object literal mỗi lời gọi. Chỉ là server và rẻ, nhưng có thể bỏ (góp ý 3).
 
-  Với chạm, trình duyệt bắt con trỏ ngầm vào nút, nên `pointerup` luôn về đúng nút đó.
-- **Công cụ giả lập** (VoiceOver, TalkBack, công tắc): nếu sinh `pointerdown` + `pointerup` + `click` `detail` 0, thì `click` nằm trong 800 ms và bị bỏ qua. Nếu sinh `pointerdown` + `click` mà không có `pointerup`, thì `click` nằm trong 5000 ms và cũng bị bỏ qua. Nếu chỉ sinh `click`, thì không có cửa sổ nào và hành động chạy một lần.
-- **`pointercancel`:** đặt 800 ms giống `pointerup` (có test).
-- **Con trỏ bị mất** (không có `pointerup` hay `pointercancel`): Enter bị chặn tối đa 5 s rồi chạy lại (có test). Không bao giờ bị khoá mãi.
-- **Enter bình thường:** không có lần bấm con trỏ nào gần, nên chạy đúng một lần. Enter lặp khi giữ phím vẫn như đã chấp nhận.
-- **Mỗi nút một closure:** bấm nút này không chặn Enter ở nút khác (tester đã kiểm bằng Playwright).
+### 2. Không rò
+- Không thêm `Map` nào; `Track` chỉ thêm hai trường.
+- Hai nhánh trả sớm nay `queue.delete`.
+- `forget(key)` (gọi từ `wild.ts` `removePal` và `party.ts` khi thú đi theo bị cất) xoá cả track lẫn yêu cầu trong hàng.
+- Yêu cầu cũ vẫn bị `run` bỏ theo `staleMs`.
 
-### 2. Hạn 5000 ms hợp lý
-Hạn này chỉ áp khi con trỏ còn đang giữ, vì `pointerup` luôn rút cửa sổ về 800 ms. Một lần chạm giữ lâu hơn 5 s rồi nhả vẫn được bảo vệ ở lúc nhả. Trường hợp duy nhất mất bảo vệ là một công cụ gửi `pointerdown`, rồi hơn 5 s sau mới gửi `click` `detail` 0 mà không có `pointerup`: không thực tế.
+### 3. Hiệu năng
+- Mỗi lần gọi `steer` chỉ thêm vài phép so.
+- Trường hợp xấu nhất mỗi tick:
+  - Lần tìm đầu luôn chạy, và tự giới hạn ở `maxNodes`.
+  - Các lần sau chỉ chạy khi `expanded + maxNodes ≤ tickBudget`.
+  - Vậy số ô mở mỗi tick ≤ max(`maxNodes`, `tickBudget`): 3000 với bảng thật, và tối đa `searchesPerTick` (8) lần làm mượt đường.
+- Tester đo: tối đa ≤ 3000 ô mỗi tick, p99 dưới 1 ms khi chạy riêng, tất định. Tỉ lệ tới đích tăng có ý nghĩa thống kê cho cả ba cỡ thân.
 
-### 3. Điểm nhỏ của tester
-`pointerup` của một lần bấm bị bỏ qua (chuột phải) cũng mở cửa sổ 800 ms trên nút đó. Vô hại: chỉ làm mất một lần Enter nếu người dùng bấm Enter trong 0,8 s sau khi chuột phải vào chính nút đó. Sửa thì đúng một dòng, nên để góp ý (xem góp ý 1).
+### 4. Test
+- **Unit:** bảng `isNewGoal` có cả hai biên (96 và 97 px). Thêm các test: bỏ yêu cầu khi trong tầm và khi đường thông; đích nhảy xa; đổi mục đích sau lần tìm thất bại; khoảng im lặng mà đích còn gần; `maxNodes > tickBudget`. Mỗi test kiểm cả `searches` lẫn điểm mốc, và bắt đúng đột biến của nó (M1-M7).
+- **Câu kiểm luôn đúng** đã được thay bằng kiểm có ít nhất 2 lần tìm và mọi hai lần liền nhau cách ≥ `retryMs`.
+- **Câu kiểm chỗ đứng** trong `pathfind.test.ts`: `CollisionGrid(trees).blocked(...) === false`.
+- **T1 (trùm về nhà bị khiêu khích):** có cả phần "trong vùng xích nhưng ngoài vòng nhà" (M10).
+- **T2 (`bossReturning` tắt khi bị hạ và khi xuất hiện lại):** bắt M9.
+- **T3:** viết ở mức planner, có ghi lý do.
+- **Test spy của tester** (`steer` nhận `"home"` rồi `"chase"`): không qua suông, vì thiếu `purpose` thì `c[5]` là `undefined`.
+- M11 không bắt được bằng số, như kế hoạch đã nói.
 
-### 4. Không hồi quy
-- Mỗi sự kiện chỉ thêm một lần gọi `performance.now()` và hai listener nhỏ mỗi nút. Các listener tạo một lần, không rò, không cấp phát.
-- B1-B3 và toàn bộ e2e qua (tester: 77/77, `buttons.spec.ts` 15/15).
-- Đường bàn phím của vòng 1 còn nguyên.
-- Đột biến bỏ hàng rào, đặt cửa sổ = 0, bỏ hạn 5 s, và đặt cửa sổ trước khi kiểm nút chính đều bị bắt (tester thêm test cho đột biến cuối).
+### 5. Tài liệu
+- `architecture.md` (dòng `ai/pathing.ts`) và câu mới trong `pals.md` "Đi vòng cây, đá" đúng với code.
+- `BOSS_DETOUR` nay nằm ở `pathing.ts`, dựng từ bảng, và có JSDoc.
 
-### 5. `hud.md`
-Câu mới đúng với code: `click` trước khi nhả, hoặc trong 0,8 giây sau khi nhả hay bị huỷ, thuộc về lần bấm đã chạy, bất kể `detail`, nên mỗi lần bấm chỉ chạy một lần. Dòng `press.ts` trong `architecture.md` cũng đúng.
-
-### Ràng buộc
-- Không đổi `packages/server`, `packages/shared`, `multiplayer.spec.ts`, `labelLayout*`, `.claude/`, `package-lock.json`.
+### 6. Ràng buộc
+- Không đổi `findPath`/`pathfind.ts`, client, `tests/e2e`, `.claude/`, `package-lock.json`.
 - `git stash list` còn 2 mục.
 
 ## Góp ý không bắt buộc (có thể đưa vào TASKS.md)
-1. **Chỉ mở cửa sổ 800 ms sau một lần bấm đã chạy.** Trong `ends`: `if (echoUntil > performance.now()) echoUntil = performance.now() + POINTER_CLICK_MS;`. Một dòng, kèm một unit test ("chuột phải nhả, rồi Enter ngay: chạy"). Dòng này còn bỏ được trường hợp chuột bấm ở chỗ khác rồi nhả trên nút.
-2. **Chuột kéo ra khỏi nút rồi nhả:** chuột không bị bắt con trỏ ngầm như chạm, nên `pointerup` rơi vào phần tử khác. Enter trên nút đó khi đó bị chặn tới 5 s. Hiếm, và không bao giờ khoá mãi. Có thể nghe thêm `lostpointercapture`, hoặc gọi `setPointerCapture` khi bấm chuột, để luôn nhận được lúc nhả.
-3. **`hud.md`:** có thể nói thêm cái giá của cửa sổ: Enter ngay sau khi chạm hay nhấp *chính nút đó* (trong 0,8 s) bị bỏ qua, như một cú nhấp đúp.
-4. **Từ vòng 1:**
-   - kiểm tay trên iPhone (Safari, có và không có VoiceOver) và Android (Chrome, có và không có TalkBack): Bóng, Tự động, chạm giữ, ngón thứ hai, mỗi lần đúng một lần đổi;
-   - (tuỳ chọn) bỏ Enter lặp khi giữ phím trên Bóng/Tự động;
-   - ghi chú cho T16: `buttons.spec.ts` có thêm bản chép `enterLobby`, `waitForWorld`, `sendFrom`, `recordSends`.
-   - Góp ý thêm unit test `isPrimary: false` ở mức `onPress` đã xong.
+1. **Test spy trong `GameRoom.test.ts` không kiểm phần thú đi theo:** tên test có "a follower says follow", nhưng thân test chỉ kiểm trùm (`"home"`, `"chase"`). Nên thêm phần thú đi theo (`c:<id>` nhận `"follow"`, rồi `"fight"` khi có mục tiêu), hoặc sửa tên test.
+2. **`pals.md` ghi "nhảy xa hơn 96 px giữa hai tick":** chính xác hơn là "giữa hai lần thú hỏi đường". Thú bị choáng không hỏi; khi đó áp dụng luật khoảng im lặng.
+3. **(Nhỏ) Bỏ object tạm trong `steer`:** `isNewGoal` nhận một object `GoalMemory` mới ở mỗi lời gọi `steer` (khoảng 100 thú × 20 tick mỗi giây). Có thể cho `Track` tự thoả `GoalMemory`, hoặc dùng lại một object, cho hợp tinh thần "không cấp phát trên đường nóng".
+4. **T41b theo PLAN.md:**
+   - đo hốc hẹp (bao nhiêu lần tìm trả `none` khi ô đầu chật hơn thân), rồi mới quyết có đổi `findPath` không;
+   - đo `detourLimit` có giúp thú thường không.

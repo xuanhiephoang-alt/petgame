@@ -17,7 +17,7 @@ import {
   type Circle,
   type Vec2,
 } from "@petgame/shared";
-import { PATHING, PathPlanner, detourLimit, type Walker } from "./pathing.ts";
+import { BOSS_DETOUR, PATHING, PathPlanner, detourLimit, isNewGoal, type GoalMemory, type Walker } from "./pathing.ts";
 import { stepChase } from "./wildCombat.ts";
 import { randomPoint } from "./wander.ts";
 
@@ -140,11 +140,13 @@ describe("PathPlanner", () => {
     let pos: Vec2 = c;
     let first = 0;
     const searchesAt: [number, number][] = [];
+    const searchTimes: number[] = [];
     for (let i = 0; i < 20; i++) {
       const now = (i + 1) * TICK;
       const via = planner.steer("w:a", pos, goal, walker(), now);
       pos = stepChase(pos, goal, SPEED, TICK, emberpup.size, grid, 40, via).pos;
       planner.run(now);
+      if (planner.lastRun.searches > 0) searchTimes.push(now);
       if (i === 0) {
         first = now;
         expect(planner.waypoints("w:a")).toBeDefined();
@@ -158,7 +160,9 @@ describe("PathPlanner", () => {
     }
     const again = searchesAt.find(([now]) => now >= first + PATHING.retryMs)!;
     expect(again[1]).toBe(1);
-    expect(searchesAt.filter(([now, s]) => now > again[0] && s > 0).length).toBeLessThanOrEqual(searchesAt.length);
+    // Any two searches are at least retryMs apart.
+    expect(searchTimes.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < searchTimes.length; i++) expect(searchTimes[i] - searchTimes[i - 1]).toBeGreaterThanOrEqual(PATHING.retryMs);
 
     // Shut in a ring, the goal outside: no way, so it waits longer.
     const ring = scene(treeRing(c));
@@ -295,6 +299,136 @@ describe("PathPlanner", () => {
   });
 });
 
+describe("PathPlanner new goals and queued searches (T41)", () => {
+  const c = { x: 1000, y: 1000 };
+
+  it("drops the queued search when the pal is already within reach", () => {
+    const { nav } = scene(treeCup(c));
+    const planner = new PathPlanner(nav);
+    planner.steer("w:a", c, { x: c.x, y: c.y + 120 }, walker(), TICK); // behind the cup: a search is queued
+    planner.steer("w:a", c, { x: c.x, y: c.y + 30 }, walker(), TICK); // now within reach of it
+    planner.run(TICK);
+    expect(planner.lastRun.searches).toBe(0);
+  });
+
+  it("drops the queued search when the way becomes clear", () => {
+    const wall = [tree(960, 1050), tree(980, 1050), tree(1000, 1050)];
+    const { nav } = scene(wall);
+    const planner = new PathPlanner(nav);
+    const pos = { x: 1000, y: 1000 };
+    planner.steer("w:a", pos, { x: 1000, y: 1100 }, walker(), TICK); // behind the wall: queued
+    const out = planner.steer("w:a", pos, { x: 1090, y: 1100 }, walker(), TICK); // 90 px aside: the line is clear
+    expect(out).toEqual({ x: 1090, y: 1100 });
+    planner.run(TICK);
+    expect(planner.lastRun.searches).toBe(0);
+  });
+
+  it("drops the old path and searches at once when the goal jumps, without waiting for retryMs", () => {
+    const { nav } = scene(treeCup(c));
+    const planner = new PathPlanner(nav);
+    planner.steer("w:a", c, { x: c.x, y: c.y + 120 }, walker(), TICK);
+    planner.run(TICK);
+    expect(planner.waypoints("w:a")).toBeDefined();
+    planner.steer("w:a", c, { x: c.x, y: c.y + 320 }, walker(), 2 * TICK);
+    expect(planner.waypoints("w:a")).toBeUndefined();
+    planner.run(2 * TICK);
+    expect(planner.lastRun.searches).toBe(1);
+  });
+
+  it("searches at once for a new purpose even right after a search that found nothing", () => {
+    // A ring that shuts the first goal in, and a short wall between the pal and the second goal.
+    const wall = [tree(800, 1010), tree(800, 1030), tree(800, 1050), tree(800, 1070), tree(800, 1090)];
+    const { nav } = scene([...treeRing(c), ...wall]);
+    const planner = new PathPlanner(nav);
+    const pos = { x: 600, y: 1000 };
+    planner.steer("w:a", pos, c, walker(), TICK, "chase"); // inside the ring: no way
+    planner.run(TICK);
+    expect(planner.waypoints("w:a")).toBeUndefined();
+    planner.steer("w:a", pos, { x: 1000, y: 1090 }, walker(), 2 * TICK, "home"); // a goal 90 px off, reachable round the wall
+    planner.run(2 * TICK);
+    expect(planner.lastRun.searches).toBe(1);
+    expect(planner.waypoints("w:a")).toBeDefined();
+  });
+
+  it("leaves a chase path at once when the same pal turns to walk home (the boss and pack leaders share one key)", () => {
+    // Written at the planner's level: building a chase round trees in a whole room would add little to what the room
+    // test of the boss walking home shows, and the room only passes the purpose on (movement.ts).
+    const { nav } = scene(treeCup(c));
+    const planner = new PathPlanner(nav);
+    planner.steer("w:a", c, { x: c.x, y: c.y + 120 }, walker(), TICK, "chase");
+    planner.run(TICK);
+    const chasePath = planner.waypoints("w:a");
+    expect(chasePath).toBeDefined();
+    planner.steer("w:a", c, { x: c.x, y: c.y + 130 }, walker(), 2 * TICK, "home"); // a goal 10 px off, but for another purpose
+    expect(planner.waypoints("w:a")).toBeUndefined();
+    planner.run(2 * TICK);
+    expect(planner.lastRun.searches).toBe(1);
+    expect(planner.waypoints("w:a")).not.toBe(chasePath);
+  });
+
+  it("keeps its path after a quiet gap when the goal is still close to where the path was made", () => {
+    const { nav } = scene(treeCup(c));
+    const planner = new PathPlanner(nav);
+    const goal = { x: c.x, y: c.y + 120 };
+    planner.steer("w:a", c, goal, walker(), TICK);
+    planner.run(TICK);
+    const path = planner.waypoints("w:a");
+    expect(path).toBeDefined();
+    const later = TICK + 400; // stunned or casting: no calls for longer than staleMs
+    planner.steer("w:a", c, { x: goal.x + 10, y: goal.y }, walker(), later);
+    expect(planner.waypoints("w:a")).toBe(path);
+    planner.run(later);
+    expect(planner.lastRun.searches).toBe(0);
+  });
+
+  it("always runs the first search of a tick, even when maxNodes alone is over the tick budget", () => {
+    const { nav } = scene([...treeCup(c), ...treeCup({ x: 2000, y: 1000 })]);
+    const planner = new PathPlanner(nav, { ...PATHING, maxNodes: 4000, tickBudget: 3000 });
+    planner.steer("w:a", c, { x: c.x, y: c.y + 120 }, walker(), TICK);
+    planner.steer("w:b", { x: 2000, y: 1000 }, { x: 2000, y: 1120 }, walker(), TICK);
+    planner.run(TICK);
+    expect(planner.lastRun.searches).toBe(1);
+    planner.steer("w:b", { x: 2000, y: 1000 }, { x: 2000, y: 1120 }, walker(), 2 * TICK);
+    planner.run(2 * TICK);
+    expect(planner.lastRun.searches).toBe(1);
+    expect(planner.waypoints("w:b")).toBeDefined();
+  });
+});
+
+describe("isNewGoal", () => {
+  const prev = (over: Partial<GoalMemory> = {}): GoalMemory => ({
+    purpose: "chase",
+    goal: { x: 0, y: 0 },
+    pathGoal: { x: 0, y: 0 },
+    hasPath: true,
+    lastSteerAt: 1000,
+    known: true,
+    ...over,
+  });
+  const at = (x: number, purpose = "chase", now = 1050, over: Partial<GoalMemory> = {}) => isNewGoal(prev(over), purpose, { x, y: 0 }, now, PATHING);
+
+  it("is never a new goal on the first call", () => {
+    expect(at(500, "home", 1050, { known: false })).toBe(false);
+  });
+  it("is the same goal when it moves a little with the same purpose", () => {
+    expect(at(40)).toBe(false);
+  });
+  it("is a new goal when it jumps more than goalJumpPx", () => {
+    expect(at(PATHING.goalJumpPx + 1)).toBe(true);
+    expect(at(PATHING.goalJumpPx)).toBe(false);
+  });
+  it("is a new goal when the purpose changes, even if the goal stands still", () => {
+    expect(at(0, "home")).toBe(true);
+  });
+  it("after a quiet gap with a path, is new when the goal left the path's goal by more than repathPx", () => {
+    expect(at(49, "chase", 1300)).toBe(true);
+    expect(at(20, "chase", 1300)).toBe(false);
+  });
+  it("after a quiet gap without a path, is the same goal", () => {
+    expect(at(49, "chase", 1300, { hasPath: false })).toBe(false);
+  });
+});
+
 describe("detourLimit", () => {
   const rule = { factor: 3, extra: 160, max: 648 };
 
@@ -307,6 +441,7 @@ describe("detourLimit", () => {
   it("matches the boss table", () => {
     const boss = getSpecies(BOSS.speciesId);
     expect((boss.speed * WILD_CHASE_SPEED_FACTOR * WILD_AGGRO_MS) / 1000).toBeCloseTo(648);
+    expect(BOSS_DETOUR.max).toBeCloseTo(648);
     expect(BOSS.chaseDetourFactor).toBe(3);
     expect(BOSS.chaseDetourExtra).toBe(160);
     expect(BOSS.leash).toBe(256);
@@ -369,7 +504,7 @@ describe("PathPlanner maxPath", () => {
       for (let i = 0; i < 60; i++) {
         const now = (i + 1) * TICK;
         const maxPath = limited
-          ? detourLimit(distance(pos, target), { factor: BOSS.chaseDetourFactor, extra: BOSS.chaseDetourExtra, max: 648 })
+          ? detourLimit(distance(pos, target), BOSS_DETOUR)
           : undefined;
         const goalRadius = BOSS.radius + 24;
         const via = planner.steer("w:boss", pos, target, { radius: BOSS.radius, sea: false, goalRadius, step: (speed * TICK) / 1000, maxPath }, now);

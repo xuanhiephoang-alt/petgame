@@ -13,7 +13,6 @@ import {
   alphaChaseSpeed,
   effectiveness,
   elementMultiplier,
-  WILD_AGGRO_MS,
   WILD_ATTACK_COOLDOWN_MS,
   WILD_CHASE_SPEED_FACTOR,
   fleeSpeed,
@@ -40,17 +39,10 @@ import {
 } from "@petgame/shared";
 import { newBrain, stepWander } from "../ai/wander.ts";
 import { companionReach, stepCompanion, stepToward } from "../ai/companion.ts";
-import { detourLimit } from "../ai/pathing.ts";
+import { BOSS_DETOUR, detourLimit } from "../ai/pathing.ts";
 import { stepChase, stepFlee } from "../ai/wildCombat.ts";
 import { chooseSkill } from "../ai/skillAi.ts";
 import type { GameRoom } from "../rooms/GameRoom.ts";
-
-/** The boss's limit on detours while chasing: at most what it walks in one anger (45 × 1.8 × 8 s = 648 px). */
-const BOSS_DETOUR = {
-  factor: BOSS.chaseDetourFactor,
-  extra: BOSS.chaseDetourExtra,
-  max: (getSpecies(BOSS.speciesId).speed * WILD_CHASE_SPEED_FACTOR * WILD_AGGRO_MS) / 1000,
-};
 
 /** Moving about: players, wild pals and companions walk (and find their way around trees, rocks and water). */
 export class Movement {
@@ -94,7 +86,7 @@ export class Movement {
           pal.angry = false;
         }
         const speed = alphaChaseSpeed(species.speed);
-        const via = this.room.paths.steer(`w:${id}`, pos, home, { radius, sea: false, goalRadius: ALPHA.roam * 0.5, step: (speed * dtMs) / 1000 }, now);
+        const via = this.room.paths.steer(`w:${id}`, pos, home, { radius, sea: false, goalRadius: ALPHA.roam * 0.5, step: (speed * dtMs) / 1000 }, now, "home");
         const step = stepChase(pos, home, speed, dtMs, radius, this.room.obstacles, 8, via);
         pal.x = step.pos.x;
         pal.y = step.pos.y;
@@ -141,7 +133,7 @@ export class Movement {
           goalRadius: range,
           step: (speed * dtMs) / 1000,
           maxPath: pal.boss ? detourLimit(distance(pos, target.pos), BOSS_DETOUR) : undefined,
-        }, now);
+        }, now, "chase");
         const step = stepChase(pos, target.pos, speed, dtMs, radius, this.room.obstacles, range, via);
         // Wild pals cannot swim: they stop at the shore.
         if (!isSea(this.room.terrain, step.pos.x, step.pos.y)) {
@@ -225,7 +217,7 @@ export class Movement {
       const target = fighting && !fighting.dizzy && !this.room.inBall.has(targetId!) ? fighting : undefined;
       // Within reach of its owner it walks around trees; farther, stepCompanion jumps it back next to them.
       const via = distance(companion, owner) > COMPANION_TELEPORT_DISTANCE ? undefined : this.room.paths.steer(`c:${id}`, companion, target ?? owner,
-        { radius, sea: true, goalRadius: companionReach(radius, !!target), step: (COMPANION_SPEED * dtMs) / 1000 }, now);
+        { radius, sea: true, goalRadius: companionReach(radius, !!target), step: (COMPANION_SPEED * dtMs) / 1000 }, now, target ? "fight" : "follow");
       const step = stepCompanion(companion, owner, target, dtMs, radius, this.room.obstacles, via);
       companion.x = step.pos.x;
       companion.y = step.pos.y;
@@ -292,7 +284,7 @@ export class Movement {
     this.room.bossReturning = true;
     const speed = species.speed * WILD_CHASE_SPEED_FACTOR;
     const home = this.room.bossHome;
-    const via = this.room.paths.steer(`w:${id}`, pos, home, { radius, sea: false, goalRadius: BOSS.homeRadius, step: (speed * dtMs) / 1000 }, now);
+    const via = this.room.paths.steer(`w:${id}`, pos, home, { radius, sea: false, goalRadius: BOSS.homeRadius, step: (speed * dtMs) / 1000 }, now, "home");
     const step = stepChase(pos, home, speed, dtMs, radius, this.room.obstacles, BOSS.homeRadius, via);
     if (!isSea(this.room.terrain, step.pos.x, step.pos.y)) {
       pal.x = step.pos.x;

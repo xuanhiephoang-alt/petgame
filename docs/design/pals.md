@@ -307,6 +307,7 @@ Không tìm đường (giữ như cũ): thú hiền chạy trốn (không có đ
 - Bị cây, đá, hồ hay núi lửa chắn thì tìm một đường vòng rồi đi theo các điểm mốc. Với thú hoang, biển cũng là vật chắn. Thấy lại mục tiêu là đi thẳng ngay, trừ đường tìm vì bị kẹt (dưới đây): đường đó đi tới hết rồi mới đi thẳng.
 - **Trùm không đi vòng quá xa** (T21): khi đuổi, đường vòng dài hơn `min(648, max(3 × d, d + 160))` px (d là khoảng cách thẳng tới mục tiêu lúc tìm; 648 px là quãng trùm đuổi được trong 8 giây giận) thì coi như không có đường: trùm đứng ép vào vật cản phía mục tiêu, vẫn dậm đất được nếu mục tiêu trong 102 px, 2 giây sau thử lại. Thú khác không có giới hạn này.
 - Đường tính theo đúng bề rộng thân: thú to không chui khe hẹp; trùm (thân 40 px) chỉ đi lối rộng từ 80 px.
+- Đổi đích (đuổi sang về nhà, chủ sang mục tiêu, hay đích nhảy xa hơn 96 px giữa hai tick) thì bỏ đường cũ và tìm lại ngay (T41).
 - Mục tiêu chạy xa hơn 48 px khỏi chỗ đường dẫn tới thì tìm lại. Mỗi con tìm nhiều nhất 2 lần mỗi giây.
 - Đang đuổi mà gần như đứng yên 0,3 giây (kẹt) thì tìm đường, kể cả khi đường thẳng trông có vẻ thông.
 - Đã trong tầm (cắn, đánh, bám) thì không tìm đường: thú đứng cắn qua thân cây như trước, nhịp cắn không đổi.

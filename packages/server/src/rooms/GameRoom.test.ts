@@ -792,6 +792,75 @@ describe("boss movement", () => {
     return [id, boss];
   }
 
+  it("a boss walking home that is provoked fights, then keeps walking home, even once within its leash", async () => {
+    const { room, client, player } = await setup();
+    const inner = room as any;
+    const home = C;
+    const [id, boss] = calmBoss(room, player, { x: C.x + BOSS.leash + 150, y: C.y }, home);
+    for (let i = 0; i < 10 && !inner.bossReturning; i++) await room.waitForNextTimestep();
+    expect(inner.bossReturning).toBe(true);
+
+    // Provoked while walking home: it turns on the player, and the walk home is only paused.
+    player.x = boss.x + 60;
+    player.y = boss.y;
+    inner.provoke(id, { kind: "player", id: client.sessionId });
+    await ticks(room, 5);
+    expect(inner.wildAggro.get(id)).toBeDefined();
+    expect(inner.bossReturning).toBe(true);
+
+    // The player is gone and the fight is over; the boss stands inside its leash but outside its home ring.
+    player.x = boss.x + 1500;
+    inner.wildAggro.delete(id);
+    boss.x = home.x + BOSS.leash - 50;
+    boss.y = home.y;
+    const before = distance(boss, home);
+    await ticks(room, 20);
+    expect(distance(boss, home)).toBeLessThan(before);
+    for (let i = 0; i < 40 && inner.bossReturning; i++) await room.waitForNextTimestep();
+    expect(inner.bossReturning).toBe(false);
+    expect(distance(boss, home)).toBeLessThanOrEqual(BOSS.homeRadius + 1);
+  }, 15_000);
+
+  it("movement tells the path planner what each walk is for: a boss walking home says home, one chasing says chase, a follower says follow (a new purpose drops the old path)", async () => {
+    const { room, client, player } = await setup();
+    const inner = room as any;
+    const steer = vi.spyOn(inner.paths, "steer");
+    const purposesOf = (key: string) => steer.mock.calls.filter((c: unknown[]) => c[0] === key).map((c: unknown[]) => c[5]);
+
+    // A boss that strayed walks home.
+    const [bossId, boss] = calmBoss(room, player, { x: C.x + BOSS.leash + 150, y: C.y }, C);
+    await ticks(room, 6);
+    expect(purposesOf(`w:${bossId}`).length).toBeGreaterThan(0);
+    expect(new Set(purposesOf(`w:${bossId}`))).toEqual(new Set(["home"]));
+
+    // Then it is provoked and chases the player.
+    steer.mockClear();
+    player.x = boss.x + 200;
+    player.y = boss.y;
+    inner.provoke(bossId, { kind: "player", id: client.sessionId });
+    for (let i = 0; i < 40 && !purposesOf(`w:${bossId}`).includes("chase"); i++) await ticks(room, 1);
+    expect(purposesOf(`w:${bossId}`)).toContain("chase");
+  }, 15_000);
+
+  it("bossReturning clears when the boss is defeated, and the boss that appears again starts calm at home", async () => {
+    const { room, client, player } = await setup();
+    const inner = room as any;
+    const [, boss] = calmBoss(room, player, C, C);
+    inner.bossReturning = true;
+    player.x = boss.x - 50;
+    player.y = boss.y;
+    boss.hp = 5;
+    client.send(ClientMessage.Attack);
+    await client.waitForMessage(ServerMessage.BossDefeated);
+    expect(inner.bossReturning).toBe(false);
+
+    inner.leaders.spawnBoss(); // without waiting for BOSS.respawnMs
+    const [, again] = bossOf(room)!;
+    expect(again).toBeDefined();
+    expect(inner.bossReturning).toBe(false);
+    expect(distance(again, inner.bossHome)).toBeLessThan(1);
+  }, 15_000);
+
   it("the boss wanders with its whole body and does not squeeze through a gap narrower than itself", async () => {
     const { room, player } = await setup();
     plantTrees(room, [...wall(C.y + 60, C.x - 400, C.x - 40), ...wall(C.y + 60, C.x + 40, C.x + 400)]);

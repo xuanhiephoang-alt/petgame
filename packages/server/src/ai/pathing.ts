@@ -1,4 +1,4 @@
-import { distance, type NavBody, type NavGrid, type Vec2 } from "@petgame/shared";
+import { BOSS, WILD_AGGRO_MS, WILD_CHASE_SPEED_FACTOR, distance, getSpecies, type NavBody, type NavGrid, type Vec2 } from "@petgame/shared";
 
 /**
  * Tuning of the path planner (see docs/design/pals.md, "Đi vòng cây, đá"). Server-only numbers, not
@@ -7,7 +7,10 @@ import { distance, type NavBody, type NavGrid, type Vec2 } from "@petgame/shared
 export const PATHING = {
   /** Cells one search may expand: finds 99% of the ways a 15 px body has, caps the cost of a hopeless one. */
   maxNodes: 1500,
-  /** Cells all searches of one tick may expand together (about 3 ms). */
+  /**
+   * Cells all searches of one tick may expand together (about 3 ms). The first search of a tick always runs, even when
+   * maxNodes alone is over it; the rest stop once the budget would be passed.
+   */
   tickBudget: 3000,
   /** Searches per tick: bounds the smoothing cost and spreads a crowd of requests over a few ticks. */
   searchesPerTick: 8,
@@ -17,6 +20,12 @@ export const PATHING = {
   failRetryMs: 2000,
   /** The goal moving this far from where the path was made asks for a new path (3 cells). */
   repathPx: 48,
+  /**
+   * A goal that moves this far between two calls of steer was not walking: it is a new one (another target, a player sent
+   * home after a faint, a teleport), and the old path is void. Must be larger than the fastest step of any goal: a dashing
+   * player moves 26 px a tick (52 if a tick is late), the boss's stomp shoves 44 px.
+   */
+  goalJumpPx: 96,
   /** Ticks of hardly moving (under 30% of a step) that count as stuck (0.3 s). */
   stuckTicks: 6,
   /** Waypoints a pal may skip ahead when it can already see a later one. */
@@ -60,6 +69,40 @@ export function detourLimit(straight: number, rule: { factor: number; extra: num
   return Math.min(rule.max, Math.max(straight * rule.factor, straight + rule.extra));
 }
 
+/**
+ * The boss's limit on detours while chasing: at most what it walks in one anger (speed × WILD_CHASE_SPEED_FACTOR ×
+ * WILD_AGGRO_MS, 45 × 1.8 × 8 s = 648 px). Built from the tables, so a changed speed changes it with them.
+ */
+export const BOSS_DETOUR = {
+  factor: BOSS.chaseDetourFactor,
+  extra: BOSS.chaseDetourExtra,
+  max: (getSpecies(BOSS.speciesId).speed * WILD_CHASE_SPEED_FACTOR * WILD_AGGRO_MS) / 1000,
+};
+
+/** What `isNewGoal` needs to know of the previous call. */
+export interface GoalMemory {
+  purpose: string;
+  goal: Vec2;
+  /** Where the goal was when the path was made. */
+  pathGoal: Vec2;
+  hasPath: boolean;
+  lastSteerAt: number;
+  /** There was a previous call at all. */
+  known: boolean;
+}
+
+/**
+ * Whether the goal is a new one rather than the old one moving on: another purpose (chasing → walking home), a jump
+ * between two calls too far for anything to walk (goalJumpPx), or a quiet gap (staleMs) after which the goal is no
+ * longer where the path was made for (repathPx). The first call is never a new goal.
+ */
+export function isNewGoal(prev: GoalMemory, purpose: string, goal: Vec2, now: number, lim: PathLimits): boolean {
+  if (!prev.known) return false;
+  if (purpose !== prev.purpose) return true;
+  if (distance(goal, prev.goal) > lim.goalJumpPx) return true;
+  return now - prev.lastSteerAt > lim.staleMs && prev.hasPath && distance(goal, prev.pathGoal) > lim.repathPx;
+}
+
 /** Server-only path state of one pal. Positions are copied, never references to schema objects. */
 interface Track {
   path?: Vec2[];
@@ -73,6 +116,9 @@ interface Track {
   /** The path exists because the pal got stuck: walk it to the end, no straight-line shortcut. */
   forced: boolean;
   nextSearchAt: number;
+  /** Where the goal was at the latest call and what for ("chase", "home", ...), to tell a new goal from a moving one. */
+  lastGoal: Vec2;
+  purpose: string;
   /** The latest question, reused for the search when its turn comes. */
   query: { from: Vec2; goal: Vec2; walker: Walker };
 }
@@ -93,9 +139,10 @@ export class PathPlanner {
 
   /**
    * The point `key` should walk to this tick: `goal` itself (straight, as before) or a waypoint
-   * around whatever is in the way. `walker.step` is the distance it walks this tick.
+   * around whatever is in the way. `walker.step` is the distance it walks this tick. `purpose` names what the walk is for
+   * ("chase", "home", "follow", "fight"): a new purpose, or a goal that jumped, drops the old path and may search at once.
    */
-  steer(key: string, pos: Vec2, goal: Vec2, walker: Walker, now: number): Vec2 {
+  steer(key: string, pos: Vec2, goal: Vec2, walker: Walker, now: number, purpose = ""): Vec2 {
     let t = this.tracks.get(key);
     if (!t) {
       t = {
@@ -107,12 +154,32 @@ export class PathPlanner {
         stuck: 0,
         forced: false,
         nextSearchAt: 0,
+        lastGoal: { x: goal.x, y: goal.y },
+        purpose,
         query: { from: { x: 0, y: 0 }, goal: { x: 0, y: 0 }, walker: { radius: 0, sea: false, goalRadius: 0, step: 0, maxPath: undefined } },
       };
       this.tracks.set(key, t);
     }
     const lim = this.limits;
     const inReach = distance(pos, goal) <= walker.goalRadius;
+
+    // Sampled before anything is written: a new goal voids the old path and the wait before the next search.
+    const fresh = isNewGoal(
+      { purpose: t.purpose, goal: t.lastGoal, pathGoal: t.pathGoal, hasPath: !!t.path, lastSteerAt: t.lastSteerAt, known: t.hasLast },
+      purpose,
+      goal,
+      now,
+      lim,
+    );
+    t.lastGoal.x = goal.x;
+    t.lastGoal.y = goal.y;
+    t.purpose = purpose;
+    if (fresh) {
+      this.drop(t);
+      this.queue.delete(key);
+      t.stuck = 0;
+      t.nextSearchAt = now;
+    }
 
     if (t.hasLast) {
       const moved = distance(pos, t.lastPos);
@@ -134,11 +201,13 @@ export class PathPlanner {
 
     if (inReach) {
       this.drop(t);
+      this.queue.delete(key);
       return goal;
     }
     if (t.stuck >= lim.stuckTicks && !t.path) t.forced = true;
     if (!t.forced && this.nav.lineClear(pos, goal, walker, walker.goalRadius)) {
       this.drop(t);
+      this.queue.delete(key);
       return goal;
     }
 
@@ -174,7 +243,7 @@ export class PathPlanner {
     let expanded = 0;
     let refused = 0;
     for (const key of this.queue) {
-      if (searches >= lim.searchesPerTick || expanded + lim.maxNodes > lim.tickBudget) break;
+      if (searches >= lim.searchesPerTick || (searches > 0 && expanded + lim.maxNodes > lim.tickBudget)) break;
       this.queue.delete(key);
       const t = this.tracks.get(key);
       if (!t || now - t.lastSteerAt > lim.staleMs) continue;
