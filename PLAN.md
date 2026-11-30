@@ -1,262 +1,160 @@
-# PLAN: T41 Tinh chỉnh tìm đường sau T9 (và T41b)
+# PLAN: T38 `npm run typecheck` không kiểm file e2e
 
-Code đọc ở `2219f66` ("Mark T40 done, add T97 and a phone check, start T41"). Nguồn:
-- dòng T41 trong `TASKS.md`;
-- `REVIEW.md` của commit T9 `c870cb7` và của commit T21 `b255612` (mục "Góp ý không bắt buộc");
-- `packages/server/src/ai/pathing.ts` (`PATHING`, `Walker`, `PathPlanner.steer`, `run`, `drop`, `detourLimit`) và `pathing.test.ts`;
-- `packages/shared/src/pathfind.ts` (`NavGrid.findPath`, `lineClear`, `clearanceAt`) và `pathfind.test.ts`;
-- `packages/server/src/systems/movement.ts`: `BOSS_DETOUR`; ba lời gọi `paths.steer` của thú hoang (thú đầu đàn về hang, đuổi, trùm về nhà trong `bossHeadHome`) và một của thú đi theo;
-- `systems/leaders.ts` (`spawnBoss`), `systems/wild.ts` (`removePal`), `GameRoom.test.ts` (describe `boss movement`).
-
-Số dòng có thể trôi: tìm theo tên.
+Code đọc ở `70cde91` ("Mark T41 done, extend T41b, start T38"). Nguồn:
+- dòng T38 trong `TASKS.md`;
+- `package.json` (script `typecheck`: `tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client`);
+- `tsconfig.base.json`, `packages/*/tsconfig.json`;
+- `playwright.config.ts`, `scripts/chromium.mjs`, `tests/e2e/*.ts` (7 spec);
+- `.github/workflows/ci.yml`.
 
 **Người làm: coder.**
 
-**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Không chạy `git stash`.
+**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Không chạy `git stash` (pop, apply, drop).
 
-## Kiểm lại từng mục với code hiện tại (sau T10, T21, T54, T57)
+## Đã chạy thử trước khi lập kế hoạch
 
-| # | Mục | Hiện trạng | Làm |
+Tsconfig tạm trong scratchpad (`…/scratchpad/t38/tsconfig.json`):
+- kế thừa `tsconfig.base.json` (strict, `noUnusedLocals`, `noUnusedParameters`, `moduleResolution: Bundler`, `allowImportingTsExtensions`);
+- thêm `types: ["node"]` và `lib: ["ES2022", "DOM", "DOM.Iterable"]`;
+- `include` gồm `tests/e2e/*.ts` và `playwright.config.ts`.
+
+Lệnh: `npx tsc -p <tsconfig tạm>`. Kết quả **4 lỗi ở 3 file**:
+
+| File | Chỗ | Lỗi | Vì sao |
 |---|---|---|---|
-| 1 | `steer` trả sớm mà yêu cầu vẫn nằm trong hàng | **Còn.** Hai nhánh `inReach` và `lineClear` chỉ `drop(t)`, không `queue.delete(key)`. `run` chỉ bỏ yêu cầu *cũ* (`staleMs`); thú vẫn gọi `steer` mỗi tick thì yêu cầu thừa vẫn được tìm, tốn ngân sách. | T41 |
-| 2 | Bỏ đường cũ khi đích nhảy xa, hoặc sau một khoảng im lặng | **Còn.** `jumpPx` chỉ xét *thú* bị dời chỗ. Đích nhảy xa (đổi mục tiêu, người chơi bị đưa về trại) chỉ làm `needs` đúng, nên thú vẫn đi đường cũ cho tới lần tìm sau (tới `retryMs` 0,5 s, hay `failRetryMs` 2 s nếu lần trước không thấy đường). Sau khoảng im lặng (`staleMs`) chỉ đặt lại `stuck`. | T41 |
-| 3 | Chặn `maxNodes > tickBudget` | **Còn.** Điều kiện `expanded + lim.maxNodes > lim.tickBudget` đúng ngay từ đầu nếu `maxNodes > tickBudget`, nên không bao giờ tìm. Bảng thật (1500 < 3000) không gặp, nhưng bảng thử thì có. | T41 |
-| 4 | A* thoát hốc hẹp | **Còn.** `findPath` nhận ô đầu bất kể khoảng trống, nhưng ô láng giềng phải có `clearance ≥ radius`. Thú bị đẩy vào hốc thì trả `none`. | **T41b**: đổi A* dùng chung, cần đo trước (Thiết kế 5) |
-| 5 | Câu kiểm luôn đúng trong `pathing.test.ts` | **Còn**: `expect(searchesAt.filter(…).length).toBeLessThanOrEqual(searchesAt.length)` trong test `waits before searching again`. | T41 |
-| 6 | Câu kiểm "chỗ đứng hợp lệ" trong test chỗ đứng hẹp của `pathfind.test.ts` | **Còn**: test `lets a body leave a spot that is tighter than the body's own cell clearance` không kiểm `(1029, 990)` là chỗ thân 15 được đứng. | T41 |
-| 7 | Đổi đích (đuổi ↔ về nhà, cùng key `w:${id}`) thì bỏ đường và đặt lại thời điểm tìm | **Còn.** Ba lời gọi `steer` của thú hoang dùng chung key `w:${id}` (thú đầu đàn về hang, đuổi, trùm về nhà). Thú đi theo cũng đổi giữa chủ và mục tiêu (`target ?? owner`) trên cùng key `c:${id}`. | T41 (gộp với mục 2) |
-| 8 | Chuyển JSDoc của `spawnBoss` về đúng chỗ | **Đã xong, bỏ.** Sau T10, `spawnBoss` ở `systems/leaders.ts` và JSDoc "The giant Boulderhorn appears at the foot of the volcano." nằm ngay trên nó. `bossHeadHome` (`movement.ts`) có JSDoc riêng, đúng. | — |
-| 9 | Test trùm đang về bị khiêu khích rồi về tiếp; `bossReturning` tắt sau khi bị hạ hoặc xuất hiện lại | **Còn**: chưa có test. Code đã có (`removePal` và `spawnBoss` đặt `bossReturning = false`). | T41 |
-| 10 | Test tường dài dựng `max` từ tốc độ loài thay vì 648 | **Còn**: test `keeps the boss pressing on…` ghi `max: 648`. `BOSS_DETOUR` tính đúng trong `movement.ts` nhưng không xuất ra. | T41 |
-| 11 | (Tuỳ chọn) đo `maxPath` có giúp thú thường không | Chưa đo. | **T41b** (việc đo) |
+| `playwright.config.ts` | 2:39 | TS7016: không có khai báo kiểu cho `./scripts/chromium.mjs` (ngầm là `any`) | file `.mjs` không được đọc khi không bật `allowJs` |
+| `tests/e2e/pwa.spec.ts` | 84:52 | TS2345: `string \| null` không gán được cho `string \| URL` | `getAttribute("src")` có thể là `null`, được truyền thẳng vào `page.evaluate` rồi `new URL(src, …)` |
+| `tests/e2e/pwa.spec.ts` | 105:25 | TS2345: như trên | `await x.getAttribute("src")!`: dấu `!` gắn vào *Promise*, không phải giá trị đã `await` |
+| `tests/e2e/reconnect.spec.ts` | 62:49 | TS6133: tham số `name` không dùng | `openWithSwitch(browser, name, …)` chép từ `multiplayer.spec.ts`, nơi `name` dùng cho `watch(page, name)`; bản chép không có `watch` |
+
+**`tests/e2e/multiplayer.spec.ts`: 0 lỗi.** `buttons.spec.ts`, `lobby.spec.ts`, `rejoin.spec.ts`, `toasts.spec.ts`: 0 lỗi.
+
+Thêm `allowJs: true` (`checkJs: false`) thì lỗi của `playwright.config.ts` hết. `tsc` đọc `scripts/chromium.mjs` và lấy kiểu từ JSDoc của nó (`@param`, `@returns`). Còn 3 lỗi. `--listFilesOnly` cho đúng 9 file của repo: 7 spec, `playwright.config.ts`, `scripts/chromium.mjs`.
+
+**Bản T63 đang cất.** Đã lấy bằng lệnh chỉ đọc `git show 'stash@{0}':tests/e2e/multiplayer.spec.ts` vào scratchpad. `stash@{1}` có cùng nội dung file đó (`cmp`). Kiểm bằng cùng tuỳ chọn, ánh xạ `@playwright/test` và `@colyseus/sdk` về `node_modules` của repo: **0 lỗi**. Khi T63 được trả lại, typecheck mới cũng sẽ qua với bản spec của nó (bản cất hiện tại). Mọi thay đổi sau này cho T63 cũng phải qua typecheck.
+
+**Kết luận:** `multiplayer.spec.ts` không có lỗi, nên **được kiểm như mọi file**, không loại trừ. Không cần chọn giữa (a) và (b), không có phần nào chờ Q1.
+
+**Thời gian:** `npm run typecheck` hiện mất 7,4 s (đo trên container). Riêng lần `tsc` cho e2e mất khoảng 2,0 s (cả `multiplayer.spec.ts` 3 400 dòng). Tổng khoảng 9,5 s.
 
 ## Mục tiêu
 
-Thú hoang, thú đầu đàn, trùm và thú đi theo:
-- không còn đi theo đường cũ tới một đích đã đổi;
-- không phải chờ tới 2 s mới được tìm đường cho đích mới;
-- không phí ngân sách tìm đường cho yêu cầu không còn cần.
-
-Test đúng nghĩa hơn: không còn câu kiểm luôn đúng, không còn số 648 viết tay, có test cho việc trùm về nhà. Vẫn trong ngân sách tick (20 tick/giây, `tickBudget` 3000 ô ≈ 3 ms), server vẫn quyết mọi thứ.
+Lỗi kiểu trong spec e2e và `playwright.config.ts` bị bắt ở `npm run typecheck` (và ở CI, bước "typecheck" chạy trước mọi thứ), thay vì chỉ lộ ra lúc Playwright chạy, hoặc không bao giờ lộ.
 
 ## Phạm vi
 
-**T41 làm:** mục 1, 2+7, 3, 5, 6, 9, 10.
+**Làm:**
+- `tests/e2e/tsconfig.json`;
+- script `typecheck` thêm một `tsc`;
+- sửa 3 lỗi ở `pwa.spec.ts` và `reconnect.spec.ts`;
+- tài liệu.
 
-**T41b (tách, đề xuất ở cuối):** mục 4 và 11. Cả hai cần đo trên thế giới thật trước khi quyết; mục 4 đổi A* dùng chung cho cả server.
-
-**KHÔNG làm:** không đổi `findPath`/`NavGrid`, không đổi `maxNodes`, `tickBudget`, `searchesPerTick`, `retryMs`, `failRetryMs`, `repathPx`, `jumpPx`, `staleMs`; không đổi tốc độ, tầm, luật đuổi; không đổi client.
+**KHÔNG làm:**
+- không sửa `multiplayer.spec.ts`;
+- không thêm dependency;
+- không đổi `tsconfig.base.json`, tsconfig của các package hay `playwright.config.ts` (lỗi của nó chữa bằng `allowJs`);
+- không viết file `.d.ts` cho `scripts/chromium.mjs` (sẽ lệch khi JS đổi; JSDoc đã đủ);
+- không kiểm kiểu các `scripts/*.mjs` khác (ngoài phạm vi; `checkJs: false`).
 
 ## Thiết kế
 
-### 1. Bỏ yêu cầu thừa khi `steer` trả sớm
+### `tests/e2e/tsconfig.json` (mới)
 
-Trong `PathPlanner.steer`, hai nhánh trả `goal` sớm (`inReach`, và `!t.forced && lineClear`) thêm `this.queue.delete(key)` cạnh `this.drop(t)`.
-
-### 2. "Đích mới": bỏ đường, cho tìm ngay
-
-**Hằng số mới trong `PATHING`:**
-
-| Tên | Giá trị | Lý do |
-|---|---|---|
-| `goalJumpPx` | 96 | Đích dịch hơn 96 px giữa hai lần `steer` liên tiếp thì không phải vì nó đi. Thứ nhanh nhất là người chơi lướt (`DASH_SPEED` 520 px/s), tức 26 px trong một tick 50 ms, 52 px nếu tick trễ gấp đôi. Cú dậm của trùm đẩy 44 px (`STOMP_KNOCKBACK`); cộng với một bước lướt vẫn dưới 96. Nhảy xa hơn là đổi mục tiêu, bị đưa về trại sau khi ngất, hay bị dịch chuyển. |
-
-**Track nhớ thêm** `lastGoal: Vec2` (chép, không giữ tham chiếu) và `purpose: string`.
-
-**`steer(key, pos, goal, walker, now, purpose = "")`** nhận thêm tham số `purpose` (một chuỗi ngắn: thú hoang `"chase"` hay `"home"`; thú đi theo `"follow"` hay `"fight"`).
-
-**Hàm thuần mới** (`pathing.ts`, có unit test):
-```ts
-/**
- * Whether the goal is a new one rather than the old one moving on: another purpose (chasing → walking home), a jump
- * between two calls too far for anything to walk (goalJumpPx), or a quiet gap (staleMs) after which the goal is no
- * longer where the path was made for (repathPx).
- */
-export function isNewGoal(
-  prev: { purpose: string; goal: Vec2; pathGoal: Vec2; hasPath: boolean; lastSteerAt: number; known: boolean },
-  purpose: string,
-  goal: Vec2,
-  now: number,
-  lim: PathLimits,
-): boolean
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["*.ts", "../../playwright.config.ts"]
+}
 ```
 
-**Luật**, khi `known` (đã có lần gọi trước):
-- `purpose !== prev.purpose` → đúng;
-- `distance(goal, prev.goal) > lim.goalJumpPx` → đúng;
-- `now - prev.lastSteerAt > lim.staleMs && prev.hasPath && distance(goal, prev.pathGoal) > lim.repathPx` → đúng;
-- còn lại → sai.
+**Vì sao từng phần:**
+- **Kế thừa `tsconfig.base.json`:** cùng `strict`, `noUnusedLocals`, `noUnusedParameters`, `moduleResolution: "Bundler"`, `module: "ESNext"`, `allowImportingTsExtensions`, `noEmit`, `skipLibCheck` như ba package, đúng yêu cầu "khớp phần còn lại của repo". Spec import `@playwright/test` và `@colyseus/sdk` bằng tên gói; `Bundler` tìm chúng trong `node_modules` của repo (tsconfig nằm trong repo nên không cần `typeRoots`).
+- **`types: ["node"]`:** spec dùng `Buffer`, `process`, `node:` (ví dụ `pngSize` trong `pwa.spec.ts`).
+- **`lib` có `DOM`:** thân các `page.evaluate` chạy trong trang và dùng `document`, `window`, `performance`.
+- **Kiểu của Playwright:** lấy từ chính gói `@playwright/test` 1.56.1 (`index.d.ts`, đã có trong `node_modules`), qua `import`. Không cần `types` riêng.
+- **`allowJs` + `checkJs: false`:** để `playwright.config.ts` import `./scripts/chromium.mjs` có kiểu (lấy từ JSDoc), mà không kiểm lỗi bên trong file JS.
 
-Lần gọi đầu tiên (`!known`) luôn sai.
+**Playwright có đọc tsconfig này không:** Playwright tự dịch TypeScript và chỉ đọc `paths`/`baseUrl` của tsconfig gần nhất. File này không có hai trường đó, nên cách Playwright chạy spec không đổi. Tester chạy lại toàn bộ e2e để chắc.
 
-**Khi đúng**, trong `steer`, trước phần còn lại:
-- `drop(t)`, `queue.delete(key)`, `t.stuck = 0`;
-- `t.nextSearchAt = now`: câu hỏi mới không phải chờ lần hỏi trước, kể cả khi lần trước vừa thất bại (`failRetryMs`).
+### Script `typecheck` (`package.json`)
 
-Rồi luôn ghi `t.lastGoal` và `t.purpose`.
+`"typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client && tsc -p tests/e2e"`
 
-**Sau khoảng im lặng mà đích còn gần chỗ cũ:** giữ đường (thú bị choáng hay đang gồng, đường vẫn đúng). Đây là khác biệt có chủ ý với "luôn bỏ đường sau khoảng im lặng": đường vẫn đi được, bỏ đi chỉ tốn thêm một lần tìm.
+**CI:** `.github/workflows/ci.yml` đã chạy `npm run typecheck` ở job đầu (trước `npm test`, `npm run build`), nên tự có, không sửa CI. Job e2e chạy riêng sau đó; lỗi kiểu giờ dừng CI trước khi tốn mấy phút e2e.
 
-**Chỗ gọi** (`systems/movement.ts`):
-- thú đầu đàn về hang: `"home"`;
-- đuổi mục tiêu: `"chase"`;
-- `bossHeadHome`: `"home"`;
-- thú đi theo: `target ? "fight" : "follow"`.
+### Sửa 3 lỗi
 
-Tham số mặc định `""` giữ nguyên hành vi cho mọi chỗ gọi khác và cho test cũ.
+- **`tests/e2e/pwa.spec.ts`, bước (g)** (khoảng dòng 82-85): đọc `src` ra trước, kiểm nó có, rồi mới truyền vào `evaluate`:
+  ```ts
+  const src = await page.locator("script[type=module][src]").first().getAttribute("src");
+  expect(src, "the lobby's module script").toBeTruthy();
+  const sizes = await page.evaluate((src) => { … new URL(src, location.href) … }, src!);
+  ```
+  Nếu thẻ không có `src`, test hỏng rõ ràng chứ không ném lỗi `new URL(null)` khó hiểu.
+- **`pwa.spec.ts`, bước (d)** (khoảng dòng 105): `new URL((await page.locator(…).first().getAttribute("src"))!, BUILT)`. Đặt ngoặc để `!` gắn vào giá trị đã `await`. Lúc chạy không đổi gì.
+- **`tests/e2e/reconnect.spec.ts`, `openWithSwitch`:** bỏ tham số `name` (bản chép không dùng nó) và bỏ đối số đó ở 2 chỗ gọi. Sửa JSDoc nếu có nhắc. Không đặt `_name`: tham số giữ lại mà không làm gì chỉ để giống bản gốc là thêm việc cho T16. T16 gom helper thì dùng chữ ký của bản gốc.
 
-**Chi phí:** vài phép so mỗi lần gọi `steer`, không cấp phát (`lastGoal` là object của track, ghi đè toạ độ). Số lần tìm có thể tăng chút ít, vì đích mới được tìm ngay, nhưng `run` vẫn giữ `searchesPerTick` và `tickBudget`. Phần đo (mục Test) kiểm điều này.
-
-### 3. Ngân sách khi `maxNodes > tickBudget`
-
-Trong `run`: `if (searches >= lim.searchesPerTick || (searches > 0 && expanded + lim.maxNodes > lim.tickBudget)) break;`. Lần tìm đầu mỗi tick luôn được chạy. Một lần tìm tự giới hạn ở `maxNodes`, nên tick đó tốn tối đa `maxNodes` ô. JSDoc của `tickBudget` thêm: "the first search of a tick always runs, even when maxNodes alone is over it".
-
-### 4. Một nguồn cho `BOSS_DETOUR`
-
-Chuyển `BOSS_DETOUR` từ `movement.ts` sang `ai/pathing.ts`, cạnh `detourLimit`, `export`, kèm JSDoc (độ dài tối đa = tốc độ đuổi của trùm × `WILD_AGGRO_MS`). `pathing.ts` import `BOSS`, `getSpecies`, `WILD_CHASE_SPEED_FACTOR`, `WILD_AGGRO_MS` từ `@petgame/shared`. `movement.ts` import nó. Test `keeps the boss pressing on…` dùng `BOSS_DETOUR` thay cho `{ …, max: 648 }`. Test `matches the boss table` thêm `expect(BOSS_DETOUR.max).toBeCloseTo(648)`, để khi đổi tốc độ loài chỉ một chỗ hỏng và nói rõ vì sao.
-
-### 5. Hai việc tách sang T41b
-
-- **Hốc hẹp (mục 4).** Cách reviewer gợi ý là cho bước đầu ra khỏi ô đầu dùng bán kính `radius − 4`, chỉ khi chính ô đầu chật hơn `radius`. Việc này đổi `findPath` dùng chung cho cả thú hoang, thú đi theo và trùm, và có thể cho ra điểm mốc mà thân không đi tới được (`grid.resolve` đẩy ra, rồi lại kẹt, rồi tìm lại). Cần đo trước:
-  - bao nhiêu lần tìm trên thế giới thật trả `none` mà ô đầu chật hơn `radius`;
-  - sau khi đổi, thú có thoát thật không (mô phỏng bằng `stepChase`).
-
-  Có số rồi mới quyết.
-- **`maxPath` cho thú thường (mục 11).** Chỉ là đo: mô phỏng đuổi có seed, so tỉ lệ tới đích và quãng đi vòng khi có và không có `detourLimit` cho thú thường. Không đổi code nếu số không cho thấy lợi.
+Sau ba sửa này, `tsc -p tests/e2e` không còn lỗi (đã kiểm: chỉ còn đúng 3 lỗi này sau khi bật `allowJs`).
 
 ## Kế hoạch triển khai
 
-1. **`packages/server/src/ai/pathing.ts`:**
-   - `PATHING.goalJumpPx = 96` có JSDoc (bảng Thiết kế 2);
-   - `isNewGoal` (thuần, xuất ra);
-   - `Track` thêm `lastGoal`, `purpose`;
-   - `steer` nhận `purpose` và dùng `isNewGoal` (Thiết kế 2), hai `queue.delete` (Thiết kế 1);
-   - `run` có điều kiện `searches > 0` (Thiết kế 3);
-   - `BOSS_DETOUR` (Thiết kế 4).
-2. **`packages/server/src/systems/movement.ts`:** truyền `purpose` ở 4 chỗ gọi `steer`; import `BOSS_DETOUR` từ `../ai/pathing.ts`, bỏ bản cục bộ và các import thừa.
-3. **`packages/server/src/ai/pathing.test.ts`:**
-   - sửa câu kiểm luôn đúng;
-   - dùng `BOSS_DETOUR`;
-   - test mới ở mục Test.
-4. **`packages/shared/src/pathfind.test.ts`:** trong test chỗ đứng hẹp thêm `expect(new CollisionGrid([tree(1000, 1000), tree(1058, 1000)]).blocked({ x: 1029, y: 990 }, 15)).toBe(false);`, kèm chú thích "a 15 px body may stand here: only its cell is tighter". Coder dùng đúng helper `tree`/`CollisionGrid` của file; nếu `nav()` dựng từ cùng danh sách thì tách danh sách ra một biến.
-5. **`packages/server/src/rooms/GameRoom.test.ts`:** hai test trùm (mục Test), trong describe `boss movement`.
-6. **`docs/architecture.md`:** dòng về `ai/pathing.ts`:
-   - `steer(…, purpose)`;
-   - đích mới (`isNewGoal`: đổi mục đích, nhảy quá `goalJumpPx`, hay đích đã dịch sau một khoảng im lặng) thì bỏ đường và cho tìm ngay;
-   - `steer` trả sớm thì bỏ yêu cầu trong hàng;
-   - lần tìm đầu mỗi tick luôn chạy;
-   - `BOSS_DETOUR` ở `pathing.ts`.
-
-   `docs/design/pals.md`, mục "Đi vòng cây, đá": một câu "Đổi đích (đuổi sang về nhà, chủ sang mục tiêu) thì bỏ đường cũ và tìm lại ngay." Nếu mục đó không nói về chi tiết này thì chỉ sửa `architecture.md`.
-7. `npm run typecheck`, `npm test`; phép đo ở mục Test.
+1. Tạo `tests/e2e/tsconfig.json` như Thiết kế.
+2. `package.json`: thêm `&& tsc -p tests/e2e` vào `typecheck`.
+3. Sửa `pwa.spec.ts` (2 chỗ) và `reconnect.spec.ts` (`openWithSwitch` và 2 chỗ gọi).
+4. **Tài liệu:**
+   - `CLAUDE.md`, bảng "Lệnh", dòng "Kiểm tra kiểu": thêm "(cả `tests/e2e` và `playwright.config.ts`)". CLAUDE.md do agent chính sửa; coder ghi đề xuất vào `PROGRESS.md` nếu không được phép sửa.
+   - `docs/architecture.md`: ở dòng `npm run test:e2e` (hoặc mục kiểm thử) thêm "Spec e2e và `playwright.config.ts` được kiểm kiểu bằng `npm run typecheck` qua `tests/e2e/tsconfig.json` (kế thừa `tsconfig.base.json`, thêm `types: node`, `lib` có DOM, `allowJs` cho `scripts/chromium.mjs`)".
+5. `npm run typecheck` (sạch, ghi thời gian), `npm test`, `npm run test:e2e` (toàn bộ, để chắc tsconfig mới không đổi cách Playwright chạy và hai spec đã sửa vẫn qua).
 
 ## Giao thức
 
-Không đổi schema, message, `Profile`. Chỉ server, chỉ AI. Client không đổi.
+Không liên quan: không đổi code sản phẩm.
 
 ## Test
 
-### Unit: `pathing.test.ts`
-
-**`isNewGoal`** (bảng `PATHING`):
-
-| Trường hợp | Mong đợi |
-|---|---|
-| lần gọi đầu (`known` false) | sai |
-| cùng mục đích, đích dịch 40 px | sai |
-| cùng mục đích, đích dịch 97 px | đúng |
-| đổi mục đích, đích đứng yên | đúng |
-| im 300 ms (> `staleMs`), có đường, đích dịch 49 px khỏi `pathGoal` | đúng |
-| im 300 ms, đích dịch 20 px | sai |
-| im 300 ms, không có đường | sai |
-
-**`steer` và `run`:**
-- **Bỏ yêu cầu khi trả sớm:** thú trong hốc cây (`treeCup`) gọi `steer` (vào hàng), rồi ngay tick đó gọi lại khi đã ở trong tầm. `run` cho `lastRun.searches === 0`. Cũng vậy với nhánh `lineClear`: dời đích ra phía trống sau khi đã vào hàng.
-- **Đích nhảy xa:** thú có đường quanh hốc cây. Đích dịch 200 px trong một tick (cùng mục đích): `waypoints` thành `undefined` ngay; `run` cùng tick tìm (`searches === 1`), dù chưa hết `retryMs`.
-- **Đổi mục đích sau lần tìm thất bại:** trong vòng cây (`treeRing`, đích ngoài vòng) lần tìm trả `none` (`nextSearchAt` + 2 s). Đổi `purpose` sang `"home"` với một đích khác tới được: `run` tìm ngay ở tick đó, không chờ 2 s.
-- **Khoảng im lặng, đích còn gần:** có đường; không gọi `steer` 400 ms; gọi lại với đích dịch 10 px. Đường vẫn còn (cùng điểm mốc), `run` không tìm.
-- **Ngân sách khi `maxNodes > tickBudget`:** `new PathPlanner(nav, { ...PATHING, maxNodes: 4000, tickBudget: 3000 })`, hai thú cùng cần tìm. Tick đầu `searches === 1` (hôm nay là 0); tick sau, thú còn lại được tìm.
-- **Thay câu kiểm luôn đúng** trong `waits before searching again`: sau lần tìm lại đầu tiên (`again`), mọi hai lần tìm liên tiếp cách nhau ít nhất `PATHING.retryMs`. Gom các `now` có `searches > 0` thành mảng, kiểm từng hiệu ≥ `retryMs`.
-- **`BOSS_DETOUR`:** test tường dài dùng nó; `matches the boss table` kiểm `BOSS_DETOUR.max ≈ 648`.
-
-Các test cũ của `PathPlanner` (benchmark 100 thú, `maxPath`, đi thẳng khi thông, kẹt thì tìm, dời xa thì bỏ đường, quên và bỏ yêu cầu cũ) qua không đổi.
-
-### Unit: `pathfind.test.ts`
-
-Câu kiểm "chỗ đứng hợp lệ" (bước 4).
-
-### Tích hợp: `GameRoom.test.ts` (describe `boss movement`)
-
-- **T1** `a boss walking home that is provoked fights, then keeps walking home, even once within its leash`:
-  - Trùm đặt cách nhà `BOSS.leash + 150`, không mục tiêu. Tick tới khi `bossReturning === true`.
-  - Đặt một người chơi cạnh trùm, `provoke` trùm nhắm người đó. Vài tick: trùm đuổi (`wildAggro` có), `bossReturning` vẫn `true`.
-  - Đưa người chơi đi xa, xoá aggro (hoặc chờ hết `WILD_AGGRO_MS` bằng cách đặt `until` về quá khứ). Đặt trùm ở khoảng `BOSS.leash − 50` (trong vùng xích nhưng ngoài `BOSS.homeRadius`).
-  - Mong đợi: trùm đi về nhà (khoảng cách tới `bossHome` giảm sau 20 tick) và `bossReturning` tắt khi tới `homeRadius`.
-- **T2** `bossReturning clears when the boss is defeated, and the boss that appears again starts calm at home`:
-  - Đặt `bossReturning = true`; hạ trùm (máu 5, đánh, như test có sẵn của describe `boss`) → sau `BossDefeated`, `bossReturning === false`.
-  - Gọi `(room as any).leaders.spawnBoss()` (khỏi chờ `BOSS.respawnMs`) → trùm mới gần `bossHome`, `bossReturning === false`.
-  - Đặt `bossReturning = true` trên trùm mới, gọi lại `spawnBoss()` nếu hàm cho phép gọi khi trùm còn sống. Nếu không cho, chỉ kiểm lần sinh sau khi bị hạ.
-- **T3** `a pal that stops chasing to walk home leaves its chase path at once`: thú đầu đàn có đường đuổi quanh cây (`paths.waypoints("w:<id>")` có), bị dẫn quá `ALPHA.leash` → tick kế tiếp `waypoints` của nó không còn là đường đuổi cũ (`undefined`, hay một đường mới tới gần hang). Nếu dựng cảnh đuổi quanh cây trong phòng thật quá rườm, coder viết test này ở mức `PathPlanner` (đổi `purpose`) và ghi lý do.
-
-### Đo hiệu năng và tính tất định
-
-Script chỉ đọc trong scratchpad, chạy bằng `npx tsx`, import `packages/server/src/ai/pathing.ts` và shared; tester chạy trên HEAD `2219f66` (bản gốc chép ra scratchpad) và trên bản mới, ghi vào `PROGRESS.md`.
-- **Cảnh:** `defaultWorld()` và `defaultNav()`; `mulberry32(41)` sinh 100 thú (Emberpup thân 15, Boulderhorn, và 5 con cỡ trùm thân 40) và đích trên đất liền cách 150-600 px.
-- **Mỗi tick 50 ms, 1200 tick (60 s):**
-  - mỗi thú `steer` rồi `stepChase`;
-  - cứ 40 tick, đích nhảy tới một điểm mới (giả đổi mục tiêu), và 10% thú đổi `purpose`;
-  - `planner.run(now)` mỗi tick.
-- **Ghi:** tỉ lệ tới đích (trong `goalRadius` trước lần nhảy kế tiếp), số lần tìm mỗi tick (trung bình, lớn nhất), số ô mở mỗi tick (lớn nhất), thời gian `run` mỗi tick (trung vị, p99, bằng `performance.now()`).
-- **Đạt khi:**
-  - số ô mở mỗi tick ≤ `tickBudget` (3000);
-  - số lần tìm mỗi tick ≤ `searchesPerTick`;
-  - p99 thời gian `run` ≤ 3 ms trên máy CI 4 nhân (con số `tickBudget` ghi "about 3 ms");
-  - tỉ lệ tới đích không thấp hơn HEAD quá 0,5 điểm phần trăm cho mỗi cỡ thân. Mong đợi là cao hơn: đích mới được tìm ngay.
-- **Tất định:** chạy bản mới hai lần với cùng seed thì cho đúng cùng số (tỉ lệ, tổng số lần tìm, tổng số ô). Có `random` từ ngoài (`mulberry32`); `PathPlanner` không dùng `Math.random`.
-
-Benchmark có sẵn trong `pathing.test.ts` (100 thú) vẫn qua.
+Không có test mới. Bằng chứng là chính `npm run typecheck` bắt được lỗi, qua các đột biến dưới đây.
 
 ### Đột biến cho tester
 
-Tất cả tạm thời: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi lệnh và kết quả vào `PROGRESS.md`.
+Tất cả tạm thời, **không bao giờ trên `multiplayer.spec.ts`**: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi lệnh và kết quả vào `PROGRESS.md`.
 
-| # | Đột biến | Phải hỏng |
+| # | Đột biến | `npm run typecheck` phải |
 |---|---|---|
-| M1 | bỏ `queue.delete` ở nhánh `inReach` | unit "bỏ yêu cầu khi trả sớm" (trong tầm) |
-| M2 | bỏ `queue.delete` ở nhánh `lineClear` | unit (đường thông) |
-| M3 | bỏ `searches > 0 &&` | unit "`maxNodes > tickBudget`" |
-| M4 | `isNewGoal` bỏ so `purpose` | unit `isNewGoal`; unit "đổi mục đích sau lần tìm thất bại"; T3 |
-| M5 | khi đích mới không đặt `nextSearchAt = now` | unit "đổi mục đích sau lần tìm thất bại" (chờ 2 s) |
-| M6 | `isNewGoal` bỏ so `goalJumpPx` | unit `isNewGoal` (97 px); unit "đích nhảy xa" |
-| M7 | sau khoảng im lặng luôn bỏ đường | unit "khoảng im lặng, đích còn gần" |
-| M8 | `movement.ts` không truyền `purpose` | T3 (hoặc unit tương ứng, nếu T3 viết ở mức planner) |
-| M9 | `removePal` không đặt `bossReturning = false` | T2 |
-| M10 | nhánh đuổi của trùm đặt `bossReturning = false` | T1 (trùm không về tiếp khi đã ở trong vùng xích) |
-| M11 | `BOSS_DETOUR.max` viết lại 648 cứng trong `pathing.ts` | test "matches the boss table" vẫn qua: không bắt được bằng số, vì bằng nhau. Tester ghi lại: đây là lý do JSDoc nói nó được dựng từ bảng. Không bắt buộc bắt |
+| M1 | thêm `const n: number = "a";` vào `tests/e2e/lobby.spec.ts` | hỏng, chỉ đúng file và dòng đó |
+| M2 | thêm một biến không dùng (`const unused = 1;`) vào `tests/e2e/toasts.spec.ts` | hỏng (`noUnusedLocals`) |
+| M3 | đổi `chromiumLaunchOptions()` thành `chromiumLaunchOptions(42)` trong `playwright.config.ts` | hỏng (kiểu lấy từ JSDoc của `scripts/chromium.mjs`). Nếu không hỏng, ghi rõ và kiểm lại `allowJs` |
+| M4 | trả `pwa.spec.ts` về dạng cũ (bỏ hai sửa) | hỏng ở hai chỗ |
+| M5 | bỏ `&& tsc -p tests/e2e` khỏi script | qua (chứng minh M1-M4 bị bắt là nhờ bước mới) |
+
+**`multiplayer.spec.ts` có được kiểm không:** `npx tsc -p tests/e2e --listFilesOnly | grep multiplayer.spec.ts` phải in ra đường dẫn. Không cần sửa file đó để chứng minh.
+
+**Bản T63:** tester chạy lại phép kiểm của mục "Đã chạy thử" trên bản cất. Lấy file bằng `git show 'stash@{0}':tests/e2e/multiplayer.spec.ts` vào scratchpad; không pop, không apply. Kiểm bằng tsconfig tạm dùng cùng tuỳ chọn với `tests/e2e/tsconfig.json`, cộng `paths` trỏ `@playwright/test` và `@colyseus/sdk` về `node_modules` của repo. Ghi "0 lỗi" (hoặc danh sách) vào `PROGRESS.md`.
 
 ## Tiêu chí hoàn thành
 
-- [ ] `steer` bỏ yêu cầu khi trả sớm; nhận `purpose`; dùng `isNewGoal` để bỏ đường và cho tìm ngay khi đích mới; giữ đường sau khoảng im lặng nếu đích còn gần.
-- [ ] `run` luôn chạy lần tìm đầu mỗi tick.
-- [ ] `PATHING.goalJumpPx` có JSDoc nói lý do; `BOSS_DETOUR` ở `pathing.ts`, xuất ra, dùng ở `movement.ts` và test.
-- [ ] 4 chỗ gọi `steer` trong `movement.ts` truyền `purpose`.
-- [ ] Câu kiểm luôn đúng được thay bằng kiểm khoảng cách giữa các lần tìm; test chỗ đứng hẹp có câu kiểm chỗ đứng hợp lệ.
-- [ ] T1, T2, T3 và các unit test mới qua; test cũ của `pathing`, `pathfind`, `boss movement` qua.
-- [ ] Phép đo đạt ngưỡng (ngân sách, p99 ≤ 3 ms, tỉ lệ tới đích không tụt quá 0,5 điểm) và tất định; ghi số HEAD và số mới vào `PROGRESS.md`.
-- [ ] Bảng đột biến M1-M11 cho đúng kết quả (M11 ghi rõ).
-- [ ] Không đổi `findPath`, client, schema. `git diff --stat` không có `tests/e2e/multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
-- [ ] `npm run typecheck`, `npm test` qua. Tài liệu cập nhật như bước 6.
+- [ ] `tests/e2e/tsconfig.json` đúng như Thiết kế; `npm run typecheck` chạy thêm `tsc -p tests/e2e` và sạch.
+- [ ] 7 spec, `playwright.config.ts` và `scripts/chromium.mjs` nằm trong danh sách file của lần kiểm đó (`--listFilesOnly`), kể cả `multiplayer.spec.ts` (không sửa).
+- [ ] 3 lỗi ở `pwa.spec.ts` và `reconnect.spec.ts` đã sửa, không đổi hành vi test.
+- [ ] M1-M5 cho đúng kết quả; bản T63 đang cất kiểm ra 0 lỗi (ghi trong `PROGRESS.md`).
+- [ ] `npm test`, `npm run test:e2e` qua.
+- [ ] Thời gian `npm run typecheck` ghi lại (trước khoảng 7,4 s, sau khoảng 9,5 s).
+- [ ] `git diff --stat` chỉ có `package.json`, `tests/e2e/tsconfig.json`, `tests/e2e/pwa.spec.ts`, `tests/e2e/reconnect.spec.ts`, tài liệu (cộng `PLAN.md`, `PROGRESS.md`). Không có `multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
 
 ## Rủi ro, câu hỏi mở
 
 Không có mục CHẶN.
 
-1. **Tìm nhiều hơn khi đích đổi liên tục** (thú đi theo đổi qua lại giữa chủ và mục tiêu). Mỗi lần đổi chỉ cho tìm ngay một lần; `run` vẫn giữ trần mỗi tick. Phép đo có 10% thú đổi mục đích mỗi 2 s để thấy được chi phí.
-2. **`goalJumpPx` 96:** một đích thật sự di chuyển nhanh hơn 96 px mỗi tick (hiện không có) sẽ làm thú bỏ đường mỗi tick. Ghi trong JSDoc rằng con số phải lớn hơn bước nhanh nhất của mọi đích.
+1. **T63 khi được trả lại:** bản cất hôm nay qua typecheck. Nếu Q1 dẫn tới sửa thêm spec đó, lần sửa ấy phải giữ typecheck sạch, như mọi code khác.
+2. **Playwright và tsconfig mới:** Playwright đọc tsconfig gần spec chỉ để lấy `paths`/`baseUrl`; file mới không có hai trường đó. Toàn bộ e2e chạy lại (bước 5) để chắc.
+3. **TypeScript 7:** `tsconfig.base.json` hiện không dùng tuỳ chọn bị bỏ (như `baseUrl`), và file mới cũng không thêm.
 
 ## Đề xuất cho `TASKS.md`
 
-- **T41b (mới, ưu tiên thấp), đo trước rồi mới quyết:**
-  - Hốc hẹp: đo trên `defaultWorld` (mô phỏng có seed) bao nhiêu lần tìm trả `none` khi ô đầu chật hơn thân. Nếu đáng kể, thử cho bước đầu dùng bán kính `radius − 4` chỉ khi ô đầu chật hơn `radius` (hằng số trong bảng của `pathfind.ts`), kèm test tương đương: mọi lần tìm có ô đầu đủ rộng cho đúng kết quả cũ.
-  - Đo xem `detourLimit` (như `BOSS_DETOUR`) có giúp thú thường không: tỉ lệ tới đích và quãng đi vòng, có và không giới hạn.
-- Bỏ khỏi T41 mục "JSDoc của `spawnBoss`": đã đúng chỗ sau T10 (`systems/leaders.ts`).
+- Ghi chú cho T63/Q1: `multiplayer.spec.ts` giờ được typecheck kiểm; bản đang cất đã kiểm 0 lỗi.
+- Ghi chú cho T16: khi gom helper e2e vào một module chung, module đó nằm trong `tests/e2e` nên tự được kiểm.
