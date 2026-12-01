@@ -174,11 +174,12 @@ Bảng đóng (bằng bất kỳ cách nào) thì focus rời bảng, phím th�
 Đặt ra ở nhiệm vụ T18 (số đo trong `PLAN.md` của commit kế hoạch T18).
 
 - **Mọi chỗ ngón tay chạm được có vùng chạm ít nhất 44×44 px, ở cả ba khung hình, kể cả desktop**: sảnh, HUD, các bảng, hộp xác nhận. Lý do: máy tính bảng và laptop cảm ứng cũng nhận bố cục desktop.
-  - Ngoại lệ duy nhất: link mời trong ô trạng thái desktop. Nó chỉ hiện trên máy không có màn hình cảm ứng; máy cảm ứng có nút 🔗 Mời bạn.
+  - Ngoại lệ duy nhất: link mời trong ô trạng thái desktop. Nó chỉ hiện trên máy không có màn hình cảm ứng; máy cảm ứng có nút 🔗 Mời bạn. (Test desktop không cảm ứng cho phép đúng chỗ này.)
 - **Hai cách:**
   - Tăng cỡ thật khi có chỗ: nút trong bảng, tab Tủ đồ, ô màu, nút kiểu tóc, ô tên, 🔊, Tự động, nút Bóng, ✕ đóng bảng.
   - Vùng chạm vô hình cao 44 px quanh nút nhỏ hình, khi tăng cỡ làm vỡ bố cục gọn: bốn nút cột phải và 🔗 Mời bạn. Hai vùng chạm không được chồng nhau, nên bốn nút cột phải cách nhau 48 px.
 - **Đo bằng vùng chạm thật** (chạm thử từng điểm từ tâm nút ra), không bằng hộp bao: vùng vô hình không nằm trong hộp bao, còn phần bị nút khác đè thì không bấm được.
+- E2E đo ở 390×844 và 844×390 (`multiplayer.spec.ts`), và từ T45 ở 1280×720 có cảm ứng (không ngoại lệ) và không cảm ứng (`touchTargets.spec.ts`).
 - **Hàng máu:** 🫐 Ăn và 🔊 (khi cầm ngang thêm 🔗 Mời, T61) luôn đi cùng nhau. Không đủ chỗ cạnh thanh máu thì cả cụm xuống dòng 2. Nhờ vậy khi cầm ngang hàng máu không đổi theo chữ giờ (trước T18 là 52-87 px), và thông báo vẫn kết thúc trên mốc màn hình − 140 px. Từ T61 hàng cao 69 px (trước là 72): dòng 2 sát dòng 1 hơn, và chữ giờ chỉ còn biểu tượng nên dòng 1 không bao giờ tràn.
 - **Bảng không bao giờ tràn khỏi màn hình:** đáy cách mép dưới 12 px (ngang 8 px), hoặc phần thanh Home nếu lớn hơn (T30, mục "Vùng an toàn").
 - **Thẻ thú:**
