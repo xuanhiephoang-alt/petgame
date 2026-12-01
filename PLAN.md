@@ -1,160 +1,155 @@
-# PLAN: T38 `npm run typecheck` không kiểm file e2e
+# PLAN: T45 Thêm cỡ laptop cảm ứng vào e2e cỡ chạm
 
-Code đọc ở `70cde91` ("Mark T41 done, extend T41b, start T38"). Nguồn:
-- dòng T38 trong `TASKS.md`;
-- `package.json` (script `typecheck`: `tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client`);
-- `tsconfig.base.json`, `packages/*/tsconfig.json`;
-- `playwright.config.ts`, `scripts/chromium.mjs`, `tests/e2e/*.ts` (7 spec);
-- `.github/workflows/ci.yml`.
+Code đọc ở `beffb7c` ("Mark T38 done, start T45"). Nguồn:
+- dòng T45 trong `TASKS.md`; `docs/design/hud.md`, mục "Cỡ chạm" (T18);
+- `tests/e2e/multiplayer.spec.ts` (chỉ đọc): `touchTargets`, `expectTouchable`, `panelFits`, `openPage`, `sendFrom`, và test `touch targets (${screen.name})` chạy cho `PHONE_SCREENS` (390×844 và 844×390);
+- `tests/e2e/buttons.spec.ts` (T40: test B2 ở 1280×720 `hasTouch` kiểm *cách bấm*, không kiểm *cỡ*);
+- `packages/client/index.html` (CSS vùng chạm `::before` của nút cột phải và 🔗);
+- `docs/architecture.md` (danh sách spec e2e).
 
-**Người làm: coder.**
+**Người làm: coder.** Không có việc hình ảnh.
 
-**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Không chạy `git stash` (pop, apply, drop).
+**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Test mới nằm trong spec mới `tests/e2e/touchTargets.spec.ts`. Không chạy `git stash`.
 
-## Đã chạy thử trước khi lập kế hoạch
+## Test hiện có đo gì
 
-Tsconfig tạm trong scratchpad (`…/scratchpad/t38/tsconfig.json`):
-- kế thừa `tsconfig.base.json` (strict, `noUnusedLocals`, `noUnusedParameters`, `moduleResolution: Bundler`, `allowImportingTsExtensions`);
-- thêm `types: ["node"]` và `lib: ["ES2022", "DOM", "DOM.Iterable"]`;
-- `include` gồm `tests/e2e/*.ts` và `playwright.config.ts`.
+Test `touch targets (phone upright | phone sideways)`:
+- **Phần tử đo** (dưới mỗi phạm vi): `button`, `a[href]`, `input`, `.minimap`, `canvas.doll-preview`, chỉ cái đang hiện (`checkVisibility`). Phần tử trong bảng hoặc trong sảnh được cuộn vào tầm nhìn trước (`scrollIntoView({ block: "nearest" })`).
+- **Cách đo:** vùng chạm thật. Từ tâm phần tử, đi từng px sang trái, phải, lên, xuống (tối đa 60 px mỗi phía) trong khi `elementFromPoint` vẫn trúng phần tử hay con của nó. Vùng chạm vô hình `::before` được tính; phần bị thứ khác đè thì không. Mỗi phần tử phải ≥ 44 × 44, và trang không được cuộn.
+- **Phạm vi:**
+  - sảnh (`#lobby`);
+  - HUD (`.hud`; phải có `.eat-btn`, `.sound-btn`, `.invite-btn`, `.ball-btn`, `.party-btn`, `.base-btn`, `.craft-btn`, `.wardrobe-btn`, `.action-btn`, `.skill-btn`, `.skill-auto`, `.minimap`);
+  - bảng Thú (8 thú, 2 thú đầu đàn), chế độ Thả bớt và hộp xác nhận;
+  - Chế tạo;
+  - Tủ đồ, cả 4 tab.
 
-Lệnh: `npx tsc -p <tsconfig tạm>`. Kết quả **4 lỗi ở 3 file**:
+  Kèm vài kiểm riêng của điện thoại: nút Bóng ở nửa phải và bấm được bằng ngón thứ hai, chiều cao thẻ thú, "Lv" không tách khỏi số.
+- **Ngoại lệ:** không có trong test (điện thoại không có link mời `<a>`, chỉ có nút 🔗). `hud.md` ghi một ngoại lệ: link mời trong ô trạng thái trên desktop *không cảm ứng*.
 
-| File | Chỗ | Lỗi | Vì sao |
+## Đo thử ở 1280×720 trên HEAD
+
+Script Playwright tạm trong scratchpad (`…/scratchpad/t45/measure.spec.ts`, config tạm kế thừa `playwright.config.ts`). Script chép đúng `touchTargets` và đi đúng các bước của test điện thoại: sảnh, vào thế giới, `debug:give` ×2, đặt trại, chế bánh và bóng xịn, 8 thú, một thú làm việc, rồi HUD, bảng Thú, Thả bớt, hộp xác nhận, Chế tạo, Tủ đồ 4 tab. Kết quả:
+
+| Ngữ cảnh | `isTouch` | Chỗ dưới 44 px | Trang cuộn |
 |---|---|---|---|
-| `playwright.config.ts` | 2:39 | TS7016: không có khai báo kiểu cho `./scripts/chromium.mjs` (ngầm là `any`) | file `.mjs` không được đọc khi không bật `allowJs` |
-| `tests/e2e/pwa.spec.ts` | 84:52 | TS2345: `string \| null` không gán được cho `string \| URL` | `getAttribute("src")` có thể là `null`, được truyền thẳng vào `page.evaluate` rồi `new URL(src, …)` |
-| `tests/e2e/pwa.spec.ts` | 105:25 | TS2345: như trên | `await x.getAttribute("src")!`: dấu `!` gắn vào *Promise*, không phải giá trị đã `await` |
-| `tests/e2e/reconnect.spec.ts` | 62:49 | TS6133: tham số `name` không dùng | `openWithSwitch(browser, name, …)` chép từ `multiplayer.spec.ts`, nơi `name` dùng cho `watch(page, name)`; bản chép không có `watch` |
+| 1280×720, `hasTouch: true` (laptop cảm ứng) | đúng (có Đánh, Bắt, 💨, 🔗) | **không có**, ở mọi phạm vi | không |
+| 1280×720, không cảm ứng (desktop) | sai | **chỉ link mời** `<a>` trong `.hud-status` (vùng chạm 121 × 17) | không |
 
-**`tests/e2e/multiplayer.spec.ts`: 0 lỗi.** `buttons.spec.ts`, `lobby.spec.ts`, `rejoin.spec.ts`, `toasts.spec.ts`: 0 lỗi.
+HUD laptop cảm ứng gồm `.eat-btn .sound-btn .invite-btn .base-btn .ball-btn .action-btn .party-btn .skill-btn .skill-auto .minimap .craft-btn .wardrobe-btn`.
 
-Thêm `allowJs: true` (`checkJs: false`) thì lỗi của `playwright.config.ts` hết. `tsc` đọc `scripts/chromium.mjs` và lấy kiểu từ JSDoc của nó (`@param`, `@returns`). Còn 3 lỗi. `--listFilesOnly` cho đúng 9 file của repo: 7 spec, `playwright.config.ts`, `scripts/chromium.mjs`.
+**Kết luận:**
+- **Không cần sửa CSS:** HEAD đã đạt luật ở 1280×720 có cảm ứng.
+- Test mới là **lưới chặn lùi**, nên **qua trên HEAD**. Bằng chứng nó bắt được lỗi là các đột biến CSS chỉ có ở desktop (mục Test): các test điện thoại hiện có không thấy những đột biến đó.
+- Desktop không cảm ứng đúng như `hud.md`: chỉ link mời là ngoại lệ.
 
-**Bản T63 đang cất.** Đã lấy bằng lệnh chỉ đọc `git show 'stash@{0}':tests/e2e/multiplayer.spec.ts` vào scratchpad. `stash@{1}` có cùng nội dung file đó (`cmp`). Kiểm bằng cùng tuỳ chọn, ánh xạ `@playwright/test` và `@colyseus/sdk` về `node_modules` của repo: **0 lỗi**. Khi T63 được trả lại, typecheck mới cũng sẽ qua với bản spec của nó (bản cất hiện tại). Mọi thay đổi sau này cho T63 cũng phải qua typecheck.
-
-**Kết luận:** `multiplayer.spec.ts` không có lỗi, nên **được kiểm như mọi file**, không loại trừ. Không cần chọn giữa (a) và (b), không có phần nào chờ Q1.
-
-**Thời gian:** `npm run typecheck` hiện mất 7,4 s (đo trên container). Riêng lần `tsc` cho e2e mất khoảng 2,0 s (cả `multiplayer.spec.ts` 3 400 dòng). Tổng khoảng 9,5 s.
+**Không trùng T40:** B2 trong `buttons.spec.ts` dùng cùng ngữ cảnh 1280×720 `hasTouch`, nhưng chỉ kiểm nút nào chạy với chuột nào và với chạm (Đánh, Bắt, 💨). Nó không đo vùng chạm. Test mới không kiểm lại cách bấm.
 
 ## Mục tiêu
 
-Lỗi kiểu trong spec e2e và `playwright.config.ts` bị bắt ở `npm run typecheck` (và ở CI, bước "typecheck" chạy trước mọi thứ), thay vì chỉ lộ ra lúc Playwright chạy, hoặc không bao giờ lộ.
+Luật "mọi chỗ chạm ≥ 44 × 44 px ở cả ba khung hình, kể cả desktop" (`hud.md`) có e2e giữ ở khung hình desktop. Có hai phần:
+- laptop cảm ứng: không ngoại lệ;
+- desktop không cảm ứng: đúng một ngoại lệ đã ghi, là link mời.
 
 ## Phạm vi
 
-**Làm:**
-- `tests/e2e/tsconfig.json`;
-- script `typecheck` thêm một `tsc`;
-- sửa 3 lỗi ở `pwa.spec.ts` và `reconnect.spec.ts`;
-- tài liệu.
+**Làm:** spec mới `tests/e2e/touchTargets.spec.ts` với 2 test; tài liệu `hud.md`, `architecture.md`.
 
 **KHÔNG làm:**
-- không sửa `multiplayer.spec.ts`;
-- không thêm dependency;
-- không đổi `tsconfig.base.json`, tsconfig của các package hay `playwright.config.ts` (lỗi của nó chữa bằng `allowJs`);
-- không viết file `.d.ts` cho `scripts/chromium.mjs` (sẽ lệch khi JS đổi; JSDoc đã đủ);
-- không kiểm kiểu các `scripts/*.mjs` khác (ngoài phạm vi; `checkJs: false`).
+- không sửa `multiplayer.spec.ts`, không đổi test điện thoại;
+- không đổi CSS hay code client (không cần, xem đo thử);
+- không kiểm lại cách bấm (đã có ở `buttons.spec.ts`), không kiểm các phần riêng của điện thoại (ngón thứ hai, chiều cao thẻ khi cầm ngang).
 
 ## Thiết kế
 
-### `tests/e2e/tsconfig.json` (mới)
+### `tests/e2e/touchTargets.spec.ts` (mới)
 
-```json
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "types": ["node"],
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "allowJs": true,
-    "checkJs": false
-  },
-  "include": ["*.ts", "../../playwright.config.ts"]
-}
-```
+**Helper chép** từ `multiplayer.spec.ts`, kèm chú thích "Copied because T63 holds multiplayer.spec.ts; to be gathered in T16":
+- `contexts` và `afterEach` đóng context;
+- `openPage` (rút gọn: không cần `watch`);
+- `enterLobby`, `waitForWorld` (bản trong `buttons.spec.ts`/`toasts.spec.ts`);
+- `sendFrom`;
+- `touchTargets` (nguyên văn);
+- `panelFits`;
+- `expectTouchable(page, scope, where, allowed?)`.
 
-**Vì sao từng phần:**
-- **Kế thừa `tsconfig.base.json`:** cùng `strict`, `noUnusedLocals`, `noUnusedParameters`, `moduleResolution: "Bundler"`, `module: "ESNext"`, `allowImportingTsExtensions`, `noEmit`, `skipLibCheck` như ba package, đúng yêu cầu "khớp phần còn lại của repo". Spec import `@playwright/test` và `@colyseus/sdk` bằng tên gói; `Bundler` tìm chúng trong `node_modules` của repo (tsconfig nằm trong repo nên không cần `typeRoots`).
-- **`types: ["node"]`:** spec dùng `Buffer`, `process`, `node:` (ví dụ `pngSize` trong `pwa.spec.ts`).
-- **`lib` có `DOM`:** thân các `page.evaluate` chạy trong trang và dùng `document`, `window`, `performance`.
-- **Kiểu của Playwright:** lấy từ chính gói `@playwright/test` 1.56.1 (`index.d.ts`, đã có trong `node_modules`), qua `import`. Không cần `types` riêng.
-- **`allowJs` + `checkJs: false`:** để `playwright.config.ts` import `./scripts/chromium.mjs` có kiểu (lấy từ JSDoc), mà không kiểm lỗi bên trong file JS.
+`expectTouchable` thêm một tham số tuỳ chọn `allowed?: (t) => boolean` cho ngoại lệ đã ghi. Mặc định không có ngoại lệ nào. JSDoc nói rõ chỉ dùng cho ngoại lệ có trong `hud.md`.
 
-**Playwright có đọc tsconfig này không:** Playwright tự dịch TypeScript và chỉ đọc `paths`/`baseUrl` của tsconfig gần nhất. File này không có hai trường đó, nên cách Playwright chạy spec không đổi. Tester chạy lại toàn bộ e2e để chắc.
+**Hàm dựng cảnh** `buildScene(page)`: đúng các bước dựng cảnh của test điện thoại (bảng `pals` 8 con, 2 thú đầu đàn; `debug:give` ×2, `placeBase`, chế `berry_snack` và `great_ball`, cho thú thứ hai làm việc), rồi chờ `.skill-bar` hiện và `.hud-quest` có chữ.
 
-### Script `typecheck` (`package.json`)
+**Hàm đi qua các phạm vi** `walkScopes(page, press, allowed?)`. `press` là `tap` (laptop cảm ứng) hay `click` (desktop):
+1. sảnh: `expectTouchable(page, "#lobby", "lobby")` có `.style-btn`, `.swatch`, `#name`, `#join-btn`. Phần này chạy trước khi vào thế giới, nên gọi riêng trước `buildScene`;
+2. HUD (`.hud`);
+3. bảng Thú: `expectTouchable` cùng `panelFits(…).inside === true` và không tràn ngang;
+4. Thả bớt;
+5. hộp xác nhận (mở bằng nút Thả của thẻ thú đầu đàn), rồi "Giữ lại";
+6. Chế tạo (vừa màn hình);
+7. Tủ đồ: `debug:wardrobe`, mỗi tab `look`, `outfit`, `hat`, `weapon`, vừa màn hình.
 
-`"typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client && tsc -p tests/e2e"`
+**T1** `touch targets (touch laptop 1280×720): every button in the lobby, the HUD, the panels and the dialog takes a 44×44 px tap`:
+- context `{ viewport: { width: 1280, height: 720 }, hasTouch: true }` (không `isMobile`: laptop dùng bố cục desktop);
+- dùng `tap()`;
+- HUD phải có đủ 12 tên như danh sách laptop cảm ứng ở trên (`expect.arrayContaining`), tức có `.action-btn` và `.invite-btn`: chắc rằng đây đúng là bố cục cảm ứng;
+- **không ngoại lệ nào**.
 
-**CI:** `.github/workflows/ci.yml` đã chạy `npm run typecheck` ở job đầu (trước `npm test`, `npm run build`), nên tự có, không sửa CI. Job e2e chạy riêng sau đó; lỗi kiểu giờ dừng CI trước khi tốn mấy phút e2e.
+**T2** `touch targets (desktop 1280×720, no touch): the same, but the invite link in the status may be small`:
+- context `{ viewport: { width: 1280, height: 720 } }`, dùng `click()`;
+- HUD không có `.action-btn` (kiểm, để chắc đây là bố cục không cảm ứng);
+- `allowed` chỉ cho đúng `a[href]` nằm trong `.hud-status`. Mọi chỗ khác dưới 44 px làm test hỏng;
+- kiểm thêm link mời có mặt (đúng một `.hud-status a[href]` đang hiện), để ngoại lệ không che một thứ đã biến mất.
 
-### Sửa 3 lỗi
+**Thời gian:** đo thử mất khoảng 25 s mỗi ngữ cảnh. Hai test dùng `test.slow()` như test điện thoại.
 
-- **`tests/e2e/pwa.spec.ts`, bước (g)** (khoảng dòng 82-85): đọc `src` ra trước, kiểm nó có, rồi mới truyền vào `evaluate`:
-  ```ts
-  const src = await page.locator("script[type=module][src]").first().getAttribute("src");
-  expect(src, "the lobby's module script").toBeTruthy();
-  const sizes = await page.evaluate((src) => { … new URL(src, location.href) … }, src!);
-  ```
-  Nếu thẻ không có `src`, test hỏng rõ ràng chứ không ném lỗi `new URL(null)` khó hiểu.
-- **`pwa.spec.ts`, bước (d)** (khoảng dòng 105): `new URL((await page.locator(…).first().getAttribute("src"))!, BUILT)`. Đặt ngoặc để `!` gắn vào giá trị đã `await`. Lúc chạy không đổi gì.
-- **`tests/e2e/reconnect.spec.ts`, `openWithSwitch`:** bỏ tham số `name` (bản chép không dùng nó) và bỏ đối số đó ở 2 chỗ gọi. Sửa JSDoc nếu có nhắc. Không đặt `_name`: tham số giữ lại mà không làm gì chỉ để giống bản gốc là thêm việc cho T16. T16 gom helper thì dùng chữ ký của bản gốc.
-
-Sau ba sửa này, `tsc -p tests/e2e` không còn lỗi (đã kiểm: chỉ còn đúng 3 lỗi này sau khi bật `allowJs`).
+**Kiểm kiểu:** từ T38, `npm run typecheck` kiểm `tests/e2e/*.ts`, nên spec mới phải sạch với `strict` và `noUnusedLocals`. Chỉ chép helper thật sự dùng.
 
 ## Kế hoạch triển khai
 
-1. Tạo `tests/e2e/tsconfig.json` như Thiết kế.
-2. `package.json`: thêm `&& tsc -p tests/e2e` vào `typecheck`.
-3. Sửa `pwa.spec.ts` (2 chỗ) và `reconnect.spec.ts` (`openWithSwitch` và 2 chỗ gọi).
-4. **Tài liệu:**
-   - `CLAUDE.md`, bảng "Lệnh", dòng "Kiểm tra kiểu": thêm "(cả `tests/e2e` và `playwright.config.ts`)". CLAUDE.md do agent chính sửa; coder ghi đề xuất vào `PROGRESS.md` nếu không được phép sửa.
-   - `docs/architecture.md`: ở dòng `npm run test:e2e` (hoặc mục kiểm thử) thêm "Spec e2e và `playwright.config.ts` được kiểm kiểu bằng `npm run typecheck` qua `tests/e2e/tsconfig.json` (kế thừa `tsconfig.base.json`, thêm `types: node`, `lib` có DOM, `allowJs` cho `scripts/chromium.mjs`)".
-5. `npm run typecheck` (sạch, ghi thời gian), `npm test`, `npm run test:e2e` (toàn bộ, để chắc tsconfig mới không đổi cách Playwright chạy và hai spec đã sửa vẫn qua).
+1. Tạo `tests/e2e/touchTargets.spec.ts` như Thiết kế.
+2. **`docs/design/hud.md`**, mục "Cỡ chạm":
+   - sau gạch "Đo bằng vùng chạm thật" thêm: "E2E đo ở 390×844 và 844×390 (`multiplayer.spec.ts`), và từ T45 ở 1280×720 có cảm ứng (không ngoại lệ) và không cảm ứng (`touchTargets.spec.ts`)";
+   - gạch "Ngoại lệ duy nhất" thêm: "(test desktop không cảm ứng cho phép đúng chỗ này)".
+3. **`docs/architecture.md`:** dòng `npm run test:e2e` thêm `touchTargets.spec.ts` (T45: cỡ chạm ở 1280×720, có và không cảm ứng; bản chép `touchTargets`, `expectTouchable` có tham số ngoại lệ, `panelFits`).
+4. `npm run typecheck`; `npx playwright test tests/e2e/touchTargets.spec.ts --workers=1`; rồi `npm run test:e2e`.
 
 ## Giao thức
 
-Không liên quan: không đổi code sản phẩm.
+Không liên quan: chỉ thêm test.
 
 ## Test
 
-Không có test mới. Bằng chứng là chính `npm run typecheck` bắt được lỗi, qua các đột biến dưới đây.
+Hai test của Thiết kế. **Cả hai qua trên HEAD** (đã đo). Đây là lưới chặn lùi, nên giá trị của nó được chứng minh bằng đột biến.
 
 ### Đột biến cho tester
 
-Tất cả tạm thời, **không bao giờ trên `multiplayer.spec.ts`**: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi lệnh và kết quả vào `PROGRESS.md`.
+Mỗi đột biến chỉ đổi CSS trong `packages/client/index.html` ở **khung hình desktop** (`@media (min-width: 1025px)`), để các test điện thoại không thấy. Với mỗi cái, chạy `npx playwright test -g "touch targets" --workers=1`. Tất cả tạm thời: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi kết quả (test nào hỏng, thông báo) vào `PROGRESS.md`.
 
-| # | Đột biến | `npm run typecheck` phải |
-|---|---|---|
-| M1 | thêm `const n: number = "a";` vào `tests/e2e/lobby.spec.ts` | hỏng, chỉ đúng file và dòng đó |
-| M2 | thêm một biến không dùng (`const unused = 1;`) vào `tests/e2e/toasts.spec.ts` | hỏng (`noUnusedLocals`) |
-| M3 | đổi `chromiumLaunchOptions()` thành `chromiumLaunchOptions(42)` trong `playwright.config.ts` | hỏng (kiểu lấy từ JSDoc của `scripts/chromium.mjs`). Nếu không hỏng, ghi rõ và kiểm lại `allowJs` |
-| M4 | trả `pwa.spec.ts` về dạng cũ (bỏ hai sửa) | hỏng ở hai chỗ |
-| M5 | bỏ `&& tsc -p tests/e2e` khỏi script | qua (chứng minh M1-M4 bị bắt là nhờ bước mới) |
+| # | Đột biến (trong `@media (min-width: 1025px) { … }` thêm cuối khối `<style>`) | Phải hỏng | Phải qua |
+|---|---|---|---|
+| M1 | `.eat-btn { min-height: 30px; height: 30px; }` | T1, T2 (HUD) | hai test điện thoại |
+| M2 | `.party-close { width: 30px; height: 30px; }` | T1, T2 (bảng Thú, Chế tạo, Tủ đồ) | điện thoại |
+| M3 | `.party-btn::before { display: none; }` (mất vùng chạm vô hình) | T1, T2 (HUD) | điện thoại |
+| M4 | `.invite-btn::before { display: none; }` (nút 🔗 chỉ có ở bố cục cảm ứng) | T1 | T2 (không có nút này), điện thoại |
+| M5 | `.sound-btn { min-height: 30px; min-width: 30px; }` | T2, chứng minh ngoại lệ chỉ cho đúng link mời; T1 | điện thoại |
+| M6 | `.swatch { width: 30px; height: 30px; }` | T1, T2 (sảnh) | điện thoại |
+| M7 | trong T2, bỏ phép kiểm "link mời có mặt" và đổi `allowed` thành "mọi `a[href]`" | không test nào hỏng; ghi lại để reviewer thấy `allowed` cố ý hẹp. Không bắt buộc bắt | — |
 
-**`multiplayer.spec.ts` có được kiểm không:** `npx tsc -p tests/e2e --listFilesOnly | grep multiplayer.spec.ts` phải in ra đường dẫn. Không cần sửa file đó để chứng minh.
-
-**Bản T63:** tester chạy lại phép kiểm của mục "Đã chạy thử" trên bản cất. Lấy file bằng `git show 'stash@{0}':tests/e2e/multiplayer.spec.ts` vào scratchpad; không pop, không apply. Kiểm bằng tsconfig tạm dùng cùng tuỳ chọn với `tests/e2e/tsconfig.json`, cộng `paths` trỏ `@playwright/test` và `@colyseus/sdk` về `node_modules` của repo. Ghi "0 lỗi" (hoặc danh sách) vào `PROGRESS.md`.
+Nếu một đột biến làm test điện thoại hỏng thì media query đang trùng khung hình điện thoại. Ghi lại và chọn mốc rộng hơn (khung ngang là 844 px).
 
 ## Tiêu chí hoàn thành
 
-- [ ] `tests/e2e/tsconfig.json` đúng như Thiết kế; `npm run typecheck` chạy thêm `tsc -p tests/e2e` và sạch.
-- [ ] 7 spec, `playwright.config.ts` và `scripts/chromium.mjs` nằm trong danh sách file của lần kiểm đó (`--listFilesOnly`), kể cả `multiplayer.spec.ts` (không sửa).
-- [ ] 3 lỗi ở `pwa.spec.ts` và `reconnect.spec.ts` đã sửa, không đổi hành vi test.
-- [ ] M1-M5 cho đúng kết quả; bản T63 đang cất kiểm ra 0 lỗi (ghi trong `PROGRESS.md`).
-- [ ] `npm test`, `npm run test:e2e` qua.
-- [ ] Thời gian `npm run typecheck` ghi lại (trước khoảng 7,4 s, sau khoảng 9,5 s).
-- [ ] `git diff --stat` chỉ có `package.json`, `tests/e2e/tsconfig.json`, `tests/e2e/pwa.spec.ts`, `tests/e2e/reconnect.spec.ts`, tài liệu (cộng `PLAN.md`, `PROGRESS.md`). Không có `multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
+- [ ] `tests/e2e/touchTargets.spec.ts` có T1 (1280×720 `hasTouch`, không ngoại lệ) và T2 (1280×720 không cảm ứng, chỉ cho link mời trong `.hud-status`), đi qua sảnh, HUD, bảng Thú, Thả bớt, hộp xác nhận, Chế tạo, Tủ đồ 4 tab.
+- [ ] Helper chép có chú thích cho T16; `expectTouchable` có `allowed` tuỳ chọn và JSDoc.
+- [ ] Hai test qua trên HEAD; đột biến M1-M6 cho đúng kết quả (test desktop hỏng, test điện thoại qua); M7 ghi rõ.
+- [ ] `npm run typecheck` sạch (spec mới được kiểm); `npm run test:e2e` qua.
+- [ ] `hud.md` và `architecture.md` cập nhật như bước 2, 3.
+- [ ] `git diff --stat` chỉ có `tests/e2e/touchTargets.spec.ts`, `docs/design/hud.md`, `docs/architecture.md` (cộng `PLAN.md`, `PROGRESS.md`). Không có `multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`, không có CSS.
 
 ## Rủi ro, câu hỏi mở
 
 Không có mục CHẶN.
 
-1. **T63 khi được trả lại:** bản cất hôm nay qua typecheck. Nếu Q1 dẫn tới sửa thêm spec đó, lần sửa ấy phải giữ typecheck sạch, như mọi code khác.
-2. **Playwright và tsconfig mới:** Playwright đọc tsconfig gần spec chỉ để lấy `paths`/`baseUrl`; file mới không có hai trường đó. Toàn bộ e2e chạy lại (bước 5) để chắc.
-3. **TypeScript 7:** `tsconfig.base.json` hiện không dùng tuỳ chọn bị bỏ (như `baseUrl`), và file mới cũng không thêm.
+1. **Thú hoang cắn trong lúc đo:** test điện thoại cũng đứng ở chỗ xuất hiện và đo bằng `elementFromPoint` trên DOM, nên chữ bay hay nhãn tên có thể nằm đè lên một nút trong chốc lát. Lớp nhãn có `pointer-events: none`, nên `elementFromPoint` bỏ qua nó. Đo thử 2 lần không gặp. Nếu chập chờn, tester ghi lại; cách sửa là đo lại một lần, như test điện thoại vẫn qua ổn.
+2. **Bảng ở 1280×720:** cao 720 px nên bảng Thú 8 thẻ phải cuộn bên trong. `touchTargets` đã cuộn từng phần tử vào tầm nhìn bên trong bảng, và kiểm trang không cuộn. Đo thử: trang không cuộn ở mọi phạm vi.
 
 ## Đề xuất cho `TASKS.md`
 
-- Ghi chú cho T63/Q1: `multiplayer.spec.ts` giờ được typecheck kiểm; bản đang cất đã kiểm 0 lỗi.
-- Ghi chú cho T16: khi gom helper e2e vào một module chung, module đó nằm trong `tests/e2e` nên tự được kiểm.
+Không có việc mới. Ghi chú cho T16: `tests/e2e/touchTargets.spec.ts` có bản chép `openPage`, `enterLobby`, `waitForWorld`, `sendFrom`, `touchTargets`, `expectTouchable` (thêm `allowed`), `panelFits`. Khi gom, giữ tham số `allowed` cho bản dùng chung.
