@@ -1,155 +1,185 @@
-# PLAN: T45 Thêm cỡ laptop cảm ứng vào e2e cỡ chạm
+# PLAN: T46 Hook `debug:clearPals` cho e2e (và T46b)
 
-Code đọc ở `beffb7c` ("Mark T38 done, start T45"). Nguồn:
-- dòng T45 trong `TASKS.md`; `docs/design/hud.md`, mục "Cỡ chạm" (T18);
-- `tests/e2e/multiplayer.spec.ts` (chỉ đọc): `touchTargets`, `expectTouchable`, `panelFits`, `openPage`, `sendFrom`, và test `touch targets (${screen.name})` chạy cho `PHONE_SCREENS` (390×844 và 844×390);
-- `tests/e2e/buttons.spec.ts` (T40: test B2 ở 1280×720 `hasTouch` kiểm *cách bấm*, không kiểm *cỡ*);
-- `packages/client/index.html` (CSS vùng chạm `::before` của nút cột phải và 🔗);
-- `docs/architecture.md` (danh sách spec e2e).
+Code đọc ở `1f1783f` ("Start T46 before T47 (TASKS order)"). Nguồn:
+- dòng T46 và T85 trong `TASKS.md`;
+- `packages/server/src/systems/debug.ts` (`registerDebugHooks`: mẫu của mọi hook `debug:*`);
+- `rooms/GameRoom.ts` (`if (process.env.PETGAME_DEBUG === "1") registerDebugHooks(this)` trong `onCreate`);
+- `systems/wild.ts`:
+  - `removePal`: đường dọn duy nhất (brains, aggro, choáng, trói, bỏ chạy, trong bóng, khiên, chiêu, đường đi); với thú đầu đàn thì hẹn hiện lại sau `ALPHA.respawnMs`; với trùm chỉ tắt `bossReturning`, không hẹn hiện lại;
+  - `tickRespawn` (bù tới `WILD_PAL_TARGET` 80, mỗi `PAL_RESPAWN_MS` 5 s một con, ở chỗ ngẫu nhiên trên đất);
+- `shared/src/combat.ts` (`AGGRESSIVE_SIGHT` 120, `BITE_KNOCKBACK` 16);
+- `GameRoom.test.ts` (test hook `debug:xp`: bật bằng `vi.stubEnv("PETGAME_DEBUG", "1")`, và bản "không có trên server thật");
+- `tests/e2e/reconnect.spec.ts`, `toasts.spec.ts`, `buttons.spec.ts`, `touchTargets.spec.ts`;
+- `docs/architecture.md` (danh sách hook), `CLAUDE.md` (danh sách hook ở mục Kiến trúc).
 
-**Người làm: coder.** Không có việc hình ảnh.
+**Người làm: coder.**
 
-**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Test mới nằm trong spec mới `tests/e2e/touchTargets.spec.ts`. Không chạy `git stash`.
-
-## Test hiện có đo gì
-
-Test `touch targets (phone upright | phone sideways)`:
-- **Phần tử đo** (dưới mỗi phạm vi): `button`, `a[href]`, `input`, `.minimap`, `canvas.doll-preview`, chỉ cái đang hiện (`checkVisibility`). Phần tử trong bảng hoặc trong sảnh được cuộn vào tầm nhìn trước (`scrollIntoView({ block: "nearest" })`).
-- **Cách đo:** vùng chạm thật. Từ tâm phần tử, đi từng px sang trái, phải, lên, xuống (tối đa 60 px mỗi phía) trong khi `elementFromPoint` vẫn trúng phần tử hay con của nó. Vùng chạm vô hình `::before` được tính; phần bị thứ khác đè thì không. Mỗi phần tử phải ≥ 44 × 44, và trang không được cuộn.
-- **Phạm vi:**
-  - sảnh (`#lobby`);
-  - HUD (`.hud`; phải có `.eat-btn`, `.sound-btn`, `.invite-btn`, `.ball-btn`, `.party-btn`, `.base-btn`, `.craft-btn`, `.wardrobe-btn`, `.action-btn`, `.skill-btn`, `.skill-auto`, `.minimap`);
-  - bảng Thú (8 thú, 2 thú đầu đàn), chế độ Thả bớt và hộp xác nhận;
-  - Chế tạo;
-  - Tủ đồ, cả 4 tab.
-
-  Kèm vài kiểm riêng của điện thoại: nút Bóng ở nửa phải và bấm được bằng ngón thứ hai, chiều cao thẻ thú, "Lv" không tách khỏi số.
-- **Ngoại lệ:** không có trong test (điện thoại không có link mời `<a>`, chỉ có nút 🔗). `hud.md` ghi một ngoại lệ: link mời trong ô trạng thái trên desktop *không cảm ứng*.
-
-## Đo thử ở 1280×720 trên HEAD
-
-Script Playwright tạm trong scratchpad (`…/scratchpad/t45/measure.spec.ts`, config tạm kế thừa `playwright.config.ts`). Script chép đúng `touchTargets` và đi đúng các bước của test điện thoại: sảnh, vào thế giới, `debug:give` ×2, đặt trại, chế bánh và bóng xịn, 8 thú, một thú làm việc, rồi HUD, bảng Thú, Thả bớt, hộp xác nhận, Chế tạo, Tủ đồ 4 tab. Kết quả:
-
-| Ngữ cảnh | `isTouch` | Chỗ dưới 44 px | Trang cuộn |
-|---|---|---|---|
-| 1280×720, `hasTouch: true` (laptop cảm ứng) | đúng (có Đánh, Bắt, 💨, 🔗) | **không có**, ở mọi phạm vi | không |
-| 1280×720, không cảm ứng (desktop) | sai | **chỉ link mời** `<a>` trong `.hud-status` (vùng chạm 121 × 17) | không |
-
-HUD laptop cảm ứng gồm `.eat-btn .sound-btn .invite-btn .base-btn .ball-btn .action-btn .party-btn .skill-btn .skill-auto .minimap .craft-btn .wardrobe-btn`.
-
-**Kết luận:**
-- **Không cần sửa CSS:** HEAD đã đạt luật ở 1280×720 có cảm ứng.
-- Test mới là **lưới chặn lùi**, nên **qua trên HEAD**. Bằng chứng nó bắt được lỗi là các đột biến CSS chỉ có ở desktop (mục Test): các test điện thoại hiện có không thấy những đột biến đó.
-- Desktop không cảm ứng đúng như `hud.md`: chỉ link mời là ngoại lệ.
-
-**Không trùng T40:** B2 trong `buttons.spec.ts` dùng cùng ngữ cảnh 1280×720 `hasTouch`, nhưng chỉ kiểm nút nào chạy với chuột nào và với chạm (Đánh, Bắt, 💨). Nó không đo vùng chạm. Test mới không kiểm lại cách bấm.
+**Không được sửa** `tests/e2e/multiplayer.spec.ts`, `packages/client/src/game/labelLayout.ts`, `labelLayout.test.ts`. Không chạy `git stash`. Các test lướt, chiêu và `keys:` cần hook này đều nằm trong `multiplayer.spec.ts`, nên phần dùng hook ở đó tách sang **T46b**, chờ Q1 (T63).
 
 ## Mục tiêu
 
-Luật "mọi chỗ chạm ≥ 44 × 44 px ở cả ba khung hình, kể cả desktop" (`hud.md`) có e2e giữ ở khung hình desktop. Có hai phần:
-- laptop cảm ứng: không ngoại lệ;
-- desktop không cảm ứng: đúng một ngoại lệ đã ghi, là link mời.
+Test và công cụ chụp ảnh (T85) dọn được thú hoang quanh người chơi trước khi đứng lâu một chỗ. Cú cắn (đẩy lùi 16 px) hay trận đánh do thú đi theo gây ra không làm lệch vị trí, thông báo hay cảnh nữa. Hook chỉ có khi `PETGAME_DEBUG=1`, như mọi hook `debug:*`.
 
 ## Phạm vi
 
-**Làm:** spec mới `tests/e2e/touchTargets.spec.ts` với 2 test; tài liệu `hud.md`, `architecture.md`.
+**T46 làm:**
+- hook `debug:clearPals` trong `systems/debug.ts`;
+- test tích hợp;
+- dùng hook trong `tests/e2e/reconnect.spec.ts` (Thiết kế 3);
+- tài liệu (`architecture.md`; câu chính xác cho `CLAUDE.md`).
+
+**T46b (chờ Q1):** gọi `debug:clearPals` trong các test lướt, chiêu và `keys:` của `multiplayer.spec.ts`, ở chỗ chúng đứng tại `{3150, 2500}`.
 
 **KHÔNG làm:**
-- không sửa `multiplayer.spec.ts`, không đổi test điện thoại;
-- không đổi CSS hay code client (không cần, xem đo thử);
-- không kiểm lại cách bấm (đã có ở `buttons.spec.ts`), không kiểm các phần riêng của điện thoại (ngón thứ hai, chiều cao thẻ khi cầm ngang).
+- không đổi `removePal`, `tickRespawn` hay AI;
+- không chặn thú hiện lại;
+- không thêm tin trả lời;
+- không đổi client;
+- không dùng hook trong `scripts/shots` (việc của T85).
 
 ## Thiết kế
 
-### `tests/e2e/touchTargets.spec.ts` (mới)
+### 1. Hook `debug:clearPals`
 
-**Helper chép** từ `multiplayer.spec.ts`, kèm chú thích "Copied because T63 holds multiplayer.spec.ts; to be gathered in T16":
-- `contexts` và `afterEach` đóng context;
-- `openPage` (rút gọn: không cần `watch`);
-- `enterLobby`, `waitForWorld` (bản trong `buttons.spec.ts`/`toasts.spec.ts`);
-- `sendFrom`;
-- `touchTargets` (nguyên văn);
-- `panelFits`;
-- `expectTouchable(page, scope, where, allowed?)`.
+`room.onMessage("debug:clearPals", (client, message?: { radius?: number }) => { … })`, đặt trong `registerDebugHooks`, cạnh `debug:spawnPal`. Như vậy hook chỉ được đăng ký khi `PETGAME_DEBUG === "1"`, cùng một chỗ chặn với mọi hook khác. JSDoc/chú thích tiếng Anh: "Test hook (never enabled in production): takes the wild pals within `radius` of the sender out of the world, so a test can stand still without being bitten; they come back through the normal spawner."
 
-`expectTouchable` thêm một tham số tuỳ chọn `allowed?: (t) => boolean` cho ngoại lệ đã ghi. Mặc định không có ngoại lệ nào. JSDoc nói rõ chỉ dùng cho ngoại lệ có trong `hud.md`.
+**Bảng hằng số** (đầu `debug.ts`, kèm JSDoc; số của công cụ thử, không phải số cân bằng):
 
-**Hàm dựng cảnh** `buildScene(page)`: đúng các bước dựng cảnh của test điện thoại (bảng `pals` 8 con, 2 thú đầu đàn; `debug:give` ×2, `placeBase`, chế `berry_snack` và `great_ball`, cho thú thứ hai làm việc), rồi chờ `.skill-bar` hiện và `.hud-quest` có chữ.
+| Tên | Giá trị | Lý do |
+|---|---|---|
+| `CLEAR_PALS.radius` | 600 | Mặc định: 5 lần tầm nhìn của thú hung dữ (`AGGRESSIVE_SIGHT` 120), và rộng hơn nửa khung hình desktop (640 × 360 px quanh người chơi) theo chiều dọc. Thú ngoài vòng này phải đi khá lâu mới tới. |
+| `CLEAR_PALS.maxRadius` | 2000 | Trần: khoảng một phần ba bề rộng thế giới (6400 px). Một lần gọi không xoá sạch cả bản đồ, nên test không vô tình bỏ mất thú hoang ở chỗ khác. |
 
-**Hàm đi qua các phạm vi** `walkScopes(page, press, allowed?)`. `press` là `tap` (laptop cảm ứng) hay `click` (desktop):
-1. sảnh: `expectTouchable(page, "#lobby", "lobby")` có `.style-btn`, `.swatch`, `#name`, `#join-btn`. Phần này chạy trước khi vào thế giới, nên gọi riêng trước `buildScene`;
-2. HUD (`.hud`);
-3. bảng Thú: `expectTouchable` cùng `panelFits(…).inside === true` và không tràn ngang;
-4. Thả bớt;
-5. hộp xác nhận (mở bằng nút Thả của thẻ thú đầu đàn), rồi "Giữ lại";
-6. Chế tạo (vừa màn hình);
-7. Tủ đồ: `debug:wardrobe`, mỗi tab `look`, `outfit`, `hat`, `weapon`, vừa màn hình.
+**Kiểm đầu vào** (như các hook khác):
+- người gửi phải có `player`, không thì thôi;
+- `message?.radius` là số hữu hạn thì kẹp vào `[0, CLEAR_PALS.maxRadius]`; không phải số, `NaN`, vô cực hay không có thì dùng `CLEAR_PALS.radius`.
 
-**T1** `touch targets (touch laptop 1280×720): every button in the lobby, the HUD, the panels and the dialog takes a 44×44 px tap`:
-- context `{ viewport: { width: 1280, height: 720 }, hasTouch: true }` (không `isMobile`: laptop dùng bố cục desktop);
-- dùng `tap()`;
-- HUD phải có đủ 12 tên như danh sách laptop cảm ứng ở trên (`expect.arrayContaining`), tức có `.action-btn` và `.invite-btn`: chắc rằng đây đúng là bố cục cảm ứng;
-- **không ngoại lệ nào**.
+**Cái gì là "thú hoang" ở đây.** Duyệt `room.state.pals` (chỉ chứa thú hoang; thú đi theo nằm ở `state.companions` nên không bao giờ bị đụng). Chọn con nào thoả **cả bốn**:
+- `!pal.boss`: trùm là duy nhất trong thế giới. `removePal` không hẹn trùm hiện lại (chỉ `defeatBoss` hẹn), nên xoá nó là mất trùm tới khi phòng đóng, làm hỏng nhiệm vụ "hạ trùm" và mọi test trùm.
+- `!pal.alpha`: thú đầu đàn gắn với hang của vùng và nhiệm vụ "thú đầu đàn". `removePal` có hẹn nó hiện lại, nhưng một lần dọn vô tình làm hang trống `ALPHA.respawnMs`. Test nào cần không có thú đầu đàn thì tránh hang, như hôm nay. Chỗ đứng của test (`{3150, 2500}`, giữa đồng cỏ) xa mọi hang.
+- `!room.inBall.has(id)`: thú đang nằm trong bóng (lần bắt trượt đang lắc) là việc bắt đang dở. Kết quả đã gửi, client đang vẽ bóng lắc; xoá đi thì bóng vỡ ra không có thú.
+- `distance(player, pal) <= radius`.
 
-**T2** `touch targets (desktop 1280×720, no touch): the same, but the invite link in the status may be small`:
-- context `{ viewport: { width: 1280, height: 720 } }`, dùng `click()`;
-- HUD không có `.action-btn` (kiểm, để chắc đây là bố cục không cảm ứng);
-- `allowed` chỉ cho đúng `a[href]` nằm trong `.hud-status`. Mọi chỗ khác dưới 44 px làm test hỏng;
-- kiểm thêm link mời có mặt (đúng một `.hud-status a[href]` đang hiện), để ngoại lệ không che một thứ đã biến mất.
+**Cách xoá:**
+- gom id trước, rồi mới gọi `room.wild.removePal(id)` cho từng con (không xoá khỏi `MapSchema` trong lúc đang duyệt);
+- `removePal` là đường dọn đầy đủ hiện có, nên không sót `Map` nào (não AI, aggro, gồng, chiêu đang bay, đường đi).
 
-**Thời gian:** đo thử mất khoảng 25 s mỗi ngữ cảnh. Hai test dùng `test.slow()` như test điện thoại.
+**Thú hiện lại:** theo đường thường. `tickRespawn` bù dần tới `WILD_PAL_TARGET`, mỗi `PAL_RESPAWN_MS` một con, ở chỗ ngẫu nhiên trên đất. Không có vùng cấm quanh người chơi: hook không đổi luật thế giới. Một con mới rơi vào vòng 600 px chỉ khoảng 3,7% mỗi lần (π · 600² so với 6400 × 4800, chưa trừ biển). Test cần yên lâu thì gọi lại hook.
 
-**Kiểm kiểu:** từ T38, `npm run typecheck` kiểm `tests/e2e/*.ts`, nên spec mới phải sạch với `strict` và `noUnusedLocals`. Chỉ chép helper thật sự dùng.
+**Nhiệm vụ, bắt thú, phần thưởng:** `removePal` không phát sự kiện nhiệm vụ, không cho XP, không rơi đồ, không gửi thông báo, không đụng `bossHelpers`. Vì vậy dọn thú:
+- không tiến nhiệm vụ "bắt", "hạ", "thú đầu đàn", "trùm";
+- không đổi đồ hay thú của ai;
+- không phá lần bắt đang lắc (đã loại thú trong bóng).
+
+Thú đi theo đang đánh một con bị dọn thì xử lý như khi con đó bị hạ (`targetPos` trả `undefined`, không ai nhắm tới nó nữa). Test 1 kiểm điều này.
+
+**Gửi gì về:** không gửi gì, như các hook khác. Test đọc state.
+
+### 2. Không bao giờ có trên server thật
+
+Hook nằm trong `registerDebugHooks`, mà `GameRoom` chỉ gọi hàm này khi `PETGAME_DEBUG === "1"`. Test 4 gửi `debug:clearPals` khi không đặt biến này và kiểm không thú nào bị xoá. Không cấu hình deploy nào (`Dockerfile`, `render.yaml`, `fly.toml`) đặt biến đó; tester kiểm lại bằng `grep`.
+
+### 3. Dùng ở đâu ngoài `multiplayer.spec.ts`
+
+Đã xem 4 spec mới:
+
+| Spec | Bị thú hoang làm lệch? | Dùng hook? |
+|---|---|---|
+| `reconnect.spec.ts`, test `a place lost while coming back…` | **Có.** Test dịch người chơi ra `start + (300, 300)`, đọc chỗ đứng `stood`, rồi cắt mạng, mất chỗ, tự vào lại, và kiểm chỗ mới lệch dưới 2 px so với `stood`. Từ T25b, người mất chỗ còn đứng trong thế giới 1,5 s; nếu bị cắn trước khi đọc `stood`, hay trong 1,5 s đó, thì bị đẩy 16 px và test hỏng. Thú đi theo (Leafkit, tự đánh) có thể khiêu khích thú phòng thủ ở gần. | **Có**: gọi ngay sau `debug:teleport`, trước khi đọc `stood` |
+| `toasts.spec.ts` | Ít. Test đẩy thông báo của chính nó và đếm. Một trận đánh gần đó có thể sinh thông báo của game (ngất, thú kiệt sức) chen vào. Test đã chờ hết thông báo trước khi đẩy; chưa thấy hỏng. | Không (để T16 cân nhắc khi gom helper) |
+| `buttons.spec.ts` | Không. Test đếm lời gọi ở client, không đọc vị trí hay máu. | Không |
+| `touchTargets.spec.ts` | Không. Đo DOM; lớp nhãn có `pointer-events: none`. | Không |
+
+**Thay đổi ở `reconnect.spec.ts`** (test `connection: a place lost while coming back…`): ngay sau `await sendFrom(page, "debug:teleport", …)`, thêm `await sendFrom(page, "debug:clearPals");`, kèm chú thích "no wild pal near: a bite would push the player 16 px from where the test reads it standing". Cần dọn cả quanh chỗ mới, nên gọi **sau** khi dịch chuyển, và trước khi chờ người bạn thấy chỗ mới. Không thêm kiểm nào khác.
 
 ## Kế hoạch triển khai
 
-1. Tạo `tests/e2e/touchTargets.spec.ts` như Thiết kế.
-2. **`docs/design/hud.md`**, mục "Cỡ chạm":
-   - sau gạch "Đo bằng vùng chạm thật" thêm: "E2E đo ở 390×844 và 844×390 (`multiplayer.spec.ts`), và từ T45 ở 1280×720 có cảm ứng (không ngoại lệ) và không cảm ứng (`touchTargets.spec.ts`)";
-   - gạch "Ngoại lệ duy nhất" thêm: "(test desktop không cảm ứng cho phép đúng chỗ này)".
-3. **`docs/architecture.md`:** dòng `npm run test:e2e` thêm `touchTargets.spec.ts` (T45: cỡ chạm ở 1280×720, có và không cảm ứng; bản chép `touchTargets`, `expectTouchable` có tham số ngoại lệ, `panelFits`).
-4. `npm run typecheck`; `npx playwright test tests/e2e/touchTargets.spec.ts --workers=1`; rồi `npm run test:e2e`.
+1. **`packages/server/src/systems/debug.ts`:** `CLEAR_PALS` (hằng số cấp module, JSDoc) và hook `debug:clearPals` (Thiết kế 1). Import `distance` từ `@petgame/shared` nếu chưa có.
+2. **`packages/server/src/rooms/GameRoom.test.ts`:** test ở mục Test, đặt cạnh các test hook `debug:xp`.
+3. **`tests/e2e/reconnect.spec.ts`:** một dòng như Thiết kế 3.
+4. **`docs/architecture.md`:** dòng danh sách hook `debug:*` (mục server), thêm sau `emptyHold: …`: "clearPals: `{ radius }` (mặc định 600, tối đa 2000 px) xoá thú hoang quanh người gửi qua `removePal`, trừ trùm, thú đầu đàn và thú đang trong bóng; chúng hiện lại theo đường thường".
+5. **`CLAUDE.md`:** coder không sửa file này. Ghi vào `PROGRESS.md` câu thay thế chính xác dưới đây để agent chính sửa:
+   - Câu hiện có: "Hook thử nghiệm `debug:*` (spawnPal, give, givePal, gear, wardrobe, quest, setTime, teleport, endGrace, emptyHold, xp) chỉ bật khi `PETGAME_DEBUG=1` (Playwright tự đặt). Không bao giờ bật trên server thật."
+   - Câu mới: "Hook thử nghiệm `debug:*` (spawnPal, give, givePal, gear, wardrobe, quest, setTime, teleport, endGrace, emptyHold, xp, clearPals) chỉ bật khi `PETGAME_DEBUG=1` (Playwright tự đặt). Không bao giờ bật trên server thật."
+6. `npm run typecheck`, `npm test`, `npx playwright test tests/e2e/reconnect.spec.ts --workers=1`, rồi `npm run test:e2e`.
 
 ## Giao thức
 
-Không liên quan: chỉ thêm test.
+Một tin client mới chỉ có khi `PETGAME_DEBUG=1`: `"debug:clearPals"`, nội dung `{ radius?: number }`. Không đổi schema, `ClientMessage`, `Profile`. Client của game không gửi tin này; chỉ test gửi qua `room.send`.
 
 ## Test
 
-Hai test của Thiết kế. **Cả hai qua trên HEAD** (đã đo). Đây là lưới chặn lùi, nên giá trị của nó được chứng minh bằng đột biến.
+### Tích hợp (`GameRoom.test.ts`)
+
+Các test bật hook bằng `vi.stubEnv("PETGAME_DEBUG", "1")` trước `setup()` và `vi.unstubAllEnvs()` trong `finally`, như test `debug:xp`. Thú đặt bằng `placeWild(room, species, player, dx)`; trước đó `room.state.pals.clear()` (giữ trùm khi test cần nó: lấy trùm bằng `bossOf(room)` **trước** khi dọn, rồi đặt lại).
+
+- **C1** `the test hook clears the wild pals around the sender, but never the boss, a pack leader, a pal in a ball or anyone's own pal`:
+  - Dựng quanh người chơi:
+    - Emberpup cách 100 px (thú đi theo đang đánh nó: `control.targetPalId` trỏ tới nó, `aggroUntil = Infinity`);
+    - Pebblet cách đúng 600 px (ở biên);
+    - Leafkit cách 700 px;
+    - một thú `alpha = true` cách 80 px;
+    - trùm dời tới cách 150 px;
+    - Bubbloon cách 120 px đang trong bóng (`room.inBall.set(id, now + 5000)`);
+    - một thú đi theo (`giveCompanion`).
+
+    Ghi `player.questIndex`, `questProgress`, gỗ và đá, số thú của người chơi.
+  - Gửi `client.send("debug:clearPals")` (không nội dung), `ticks(room, 2)`.
+  - Mong đợi:
+    - Emberpup và Pebblet không còn trong `state.pals`, và `brains`, `wildAggro` không còn id của chúng;
+    - Leafkit, thú đầu đàn, trùm, Bubbloon trong bóng vẫn còn;
+    - thú đi theo vẫn còn, cùng chủ;
+    - nhiệm vụ, tài nguyên, số thú không đổi;
+    - thêm 10 tick không có lỗi (spy `console.error` không được gọi), và thú đi theo không còn đuổi theo con đã bị dọn.
+- **C2** `the radius is clamped and a bad one falls back to the default`:
+  - `{ radius: 1e9 }`: thú cách 1900 px bị xoá, cách 2100 px còn (trần 2000);
+  - `{ radius: -5 }`: thú cách 30 px còn (bán kính 0);
+  - `{ radius: "far" }`, `{ radius: NaN }`, `{ radius: Infinity }`: dùng mặc định (cách 590 px bị xoá, cách 610 px còn).
+
+  Mỗi trường hợp dựng lại thú.
+- **C3** `cleared pals come back through the normal spawner`: dọn hết quanh người chơi; `room.state.pals.size` nhỏ hơn mục tiêu. Gọi `(room as any).wild.tickRespawn(PAL_RESPAWN_MS)` → có thêm đúng một con. Bộ sinh thú chạy như thường sau khi dọn.
+- **C4** `the clear-pals hook is not there on a real server (PETGAME_DEBUG not 1)`: `vi.stubEnv("PETGAME_DEBUG", undefined)`, thú cách 50 px, gửi `debug:clearPals` với `{ radius: 2000 }`, `ticks(room, 3)` → thú vẫn còn.
+
+### E2E
+
+`reconnect.spec.ts` có thêm một lời gọi (Thiết kế 3); test phải qua như trước. Tester chạy test đó 3 lần (`--repeat-each=3 --workers=1`) và ghi kết quả.
 
 ### Đột biến cho tester
 
-Mỗi đột biến chỉ đổi CSS trong `packages/client/index.html` ở **khung hình desktop** (`@media (min-width: 1025px)`), để các test điện thoại không thấy. Với mỗi cái, chạy `npx playwright test -g "touch targets" --workers=1`. Tất cả tạm thời: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi kết quả (test nào hỏng, thông báo) vào `PROGRESS.md`.
+Tất cả tạm thời: hoàn tác, kiểm bằng `sha256sum` hoặc `git diff --stat`, ghi lệnh và kết quả vào `PROGRESS.md`.
 
-| # | Đột biến (trong `@media (min-width: 1025px) { … }` thêm cuối khối `<style>`) | Phải hỏng | Phải qua |
-|---|---|---|---|
-| M1 | `.eat-btn { min-height: 30px; height: 30px; }` | T1, T2 (HUD) | hai test điện thoại |
-| M2 | `.party-close { width: 30px; height: 30px; }` | T1, T2 (bảng Thú, Chế tạo, Tủ đồ) | điện thoại |
-| M3 | `.party-btn::before { display: none; }` (mất vùng chạm vô hình) | T1, T2 (HUD) | điện thoại |
-| M4 | `.invite-btn::before { display: none; }` (nút 🔗 chỉ có ở bố cục cảm ứng) | T1 | T2 (không có nút này), điện thoại |
-| M5 | `.sound-btn { min-height: 30px; min-width: 30px; }` | T2, chứng minh ngoại lệ chỉ cho đúng link mời; T1 | điện thoại |
-| M6 | `.swatch { width: 30px; height: 30px; }` | T1, T2 (sảnh) | điện thoại |
-| M7 | trong T2, bỏ phép kiểm "link mời có mặt" và đổi `allowed` thành "mọi `a[href]`" | không test nào hỏng; ghi lại để reviewer thấy `allowed` cố ý hẹp. Không bắt buộc bắt | — |
-
-Nếu một đột biến làm test điện thoại hỏng thì media query đang trùng khung hình điện thoại. Ghi lại và chọn mốc rộng hơn (khung ngang là 844 px).
+| # | Đột biến | Phải hỏng |
+|---|---|---|
+| M1 | đăng ký `debug:clearPals` ngoài `registerDebugHooks` (luôn có) | C4 |
+| M2 | bỏ điều kiện `!pal.boss` | C1 (trùm mất) |
+| M3 | bỏ điều kiện `!pal.alpha` | C1 |
+| M4 | bỏ điều kiện thú trong bóng | C1 |
+| M5 | xoá bằng `room.state.pals.delete(id)` thay vì `removePal` | C1 (`brains`/`wildAggro` còn id) |
+| M6 | không kẹp trần | C2 (thú cách 2100 px bị xoá) |
+| M7 | dùng `<` thay `<=` | C1 (Pebblet ở đúng 600 px còn) |
+| M8 | không thay `NaN`/vô cực bằng mặc định | C2 |
+| M9 | lấy tâm ở `(0, 0)` hay ở thú đi theo thay vì người chơi | C1 |
+| M10 | gỡ dòng gọi hook khỏi `reconnect.spec.ts` | không test nào hỏng chắc chắn (hook chỉ bớt rủi ro chập chờn). Ghi rõ; không bắt buộc bắt |
 
 ## Tiêu chí hoàn thành
 
-- [ ] `tests/e2e/touchTargets.spec.ts` có T1 (1280×720 `hasTouch`, không ngoại lệ) và T2 (1280×720 không cảm ứng, chỉ cho link mời trong `.hud-status`), đi qua sảnh, HUD, bảng Thú, Thả bớt, hộp xác nhận, Chế tạo, Tủ đồ 4 tab.
-- [ ] Helper chép có chú thích cho T16; `expectTouchable` có `allowed` tuỳ chọn và JSDoc.
-- [ ] Hai test qua trên HEAD; đột biến M1-M6 cho đúng kết quả (test desktop hỏng, test điện thoại qua); M7 ghi rõ.
-- [ ] `npm run typecheck` sạch (spec mới được kiểm); `npm run test:e2e` qua.
-- [ ] `hud.md` và `architecture.md` cập nhật như bước 2, 3.
-- [ ] `git diff --stat` chỉ có `tests/e2e/touchTargets.spec.ts`, `docs/design/hud.md`, `docs/architecture.md` (cộng `PLAN.md`, `PROGRESS.md`). Không có `multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`, không có CSS.
+- [ ] `debug:clearPals` trong `registerDebugHooks`, `CLEAR_PALS` có JSDoc. Kiểm người gửi, kẹp bán kính, mặc định khi số sai. Xoá qua `removePal` mọi thú hoang trong vòng, trừ trùm, thú đầu đàn và thú trong bóng.
+- [ ] C1-C4 qua; test cũ qua.
+- [ ] `reconnect.spec.ts` gọi hook sau khi dịch chuyển; test qua 3 lần liền.
+- [ ] Bảng đột biến M1-M10 cho đúng kết quả (M10 ghi rõ).
+- [ ] `architecture.md` cập nhật; câu mới cho `CLAUDE.md` ghi trong `PROGRESS.md` (hoặc agent chính đã sửa).
+- [ ] `grep -rn PETGAME_DEBUG Dockerfile render.yaml fly.toml` không ra gì.
+- [ ] `git diff --stat` không có `tests/e2e/multiplayer.spec.ts`, `labelLayout.ts`, `labelLayout.test.ts`.
+- [ ] `npm run typecheck`, `npm test`, `npm run test:e2e` qua.
 
 ## Rủi ro, câu hỏi mở
 
-Không có mục CHẶN.
+Không có mục CHẶN: hook chỉ có trong chế độ thử, không đổi luật hay dữ liệu.
 
-1. **Thú hoang cắn trong lúc đo:** test điện thoại cũng đứng ở chỗ xuất hiện và đo bằng `elementFromPoint` trên DOM, nên chữ bay hay nhãn tên có thể nằm đè lên một nút trong chốc lát. Lớp nhãn có `pointer-events: none`, nên `elementFromPoint` bỏ qua nó. Đo thử 2 lần không gặp. Nếu chập chờn, tester ghi lại; cách sửa là đo lại một lần, như test điện thoại vẫn qua ổn.
-2. **Bảng ở 1280×720:** cao 720 px nên bảng Thú 8 thẻ phải cuộn bên trong. `touchTargets` đã cuộn từng phần tử vào tầm nhìn bên trong bảng, và kiểm trang không cuộn. Đo thử: trang không cuộn ở mọi phạm vi.
+1. **Thú hiện lại hay đi vào vòng** trong lúc test đứng lâu: hook không ngăn được. Ở đồng cỏ hầu hết thú là thụ động hay phòng thủ, nên ít khi tới cắn. Test cần chắc hơn thì gọi lại hook giữa chừng. T85 (ảnh) gọi nó trước mỗi cảnh.
+2. **Thú đầu đàn và trùm không bị dọn:** test đứng gần hang hay núi lửa vẫn có thể bị đánh. Nếu sau này cần, thêm tuỳ chọn riêng (ví dụ `{ leaders: true }`) với luật hiện lại rõ ràng. Không làm bây giờ.
 
 ## Đề xuất cho `TASKS.md`
 
-Không có việc mới. Ghi chú cho T16: `tests/e2e/touchTargets.spec.ts` có bản chép `openPage`, `enterLobby`, `waitForWorld`, `sendFrom`, `touchTargets`, `expectTouchable` (thêm `allowed`), `panelFits`. Khi gom, giữ tham số `allowed` cho bản dùng chung.
+- **T46b (mới), chờ Q1 (T63):** trong `tests/e2e/multiplayer.spec.ts`, gọi `debug:clearPals` sau khi dịch chuyển tới `{3150, 2500}` ở các test lướt, chiêu và `keys:` (cú cắn đẩy lùi 16 px làm lệch phép đo). Không đổi gì khác trong các test đó.
+- **T85:** dùng `debug:clearPals` (mặc định 600 px) trước mỗi cảnh của `npm run shots`, như dòng T85 đã ghi.
