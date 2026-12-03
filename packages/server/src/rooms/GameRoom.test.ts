@@ -36,6 +36,7 @@ import {
   SNACK_XP,
   workerCap,
   PLAYER_MAX_HP,
+  PAL_RESPAWN_MS,
   WEARABLES,
   getWearable,
   BERRY_HEAL,
@@ -312,6 +313,106 @@ describe("progression", () => {
     expect(player.snacks).toBe(0);
     expect([owned.level, owned.xp]).toEqual([7, 0]);
     expect(order).toEqual([`Emberpup ăn ngon lành! +${SNACK_XP} XP`, "LevelUp 6 -> 7"]); // one LevelUp, and it comes last
+  });
+
+  it("the test hook clears the wild pals around the sender, but never the boss, a pack leader, a pal in a ball or anyone's own pal", async () => {
+    vi.stubEnv("PETGAME_DEBUG", "1");
+    try {
+      const { room, client, player } = await setup();
+      const { owned, companion } = await giveCompanion(room, client, player, "emberpup", 6);
+      const inner = room as any;
+      const [bossId, boss] = bossOf(room)!;
+      for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+      boss.x = player.x + 150;
+      boss.y = player.y;
+      const ember = placeWild(room, "emberpup", player, 100);
+      const pebble = placeWild(room, "pebblet", player, 600); // right on the edge
+      const leaf = placeWild(room, "leafkit", player, 700);
+      const leader = placeWild(room, "frostfang", player, 80);
+      room.state.pals.get(leader)!.alpha = true;
+      const ball = placeWild(room, "bubbloon", player, 120);
+      inner.inBall.set(ball, room.clock.currentTime + 5000);
+      // The companion is fighting the first one.
+      const control = inner.controls.get(client.sessionId);
+      control.targetPalId = ember;
+      control.aggroUntil = Infinity;
+      inner.provoke(ember, { kind: "companion", id: owned.id });
+      const before = { quest: [player.questIndex, player.questProgress], wood: player.wood, stone: player.stone, pals: player.pals.length };
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      client.send("debug:clearPals");
+      await ticks(room, 2);
+      for (const gone of [ember, pebble]) {
+        expect(room.state.pals.has(gone)).toBe(false);
+        expect(inner.brains.has(gone)).toBe(false);
+        expect(inner.wildAggro.has(gone)).toBe(false);
+      }
+      for (const stays of [leaf, leader, bossId, ball]) expect(room.state.pals.has(stays), stays).toBe(true);
+      expect(room.state.companions.get(owned.id)).toBe(companion);
+      expect(companion.ownerId).toBe(client.sessionId);
+      expect([[player.questIndex, player.questProgress], player.wood, player.stone, player.pals.length]).toEqual([before.quest, before.wood, before.stone, before.pals]);
+      await ticks(room, 10);
+      expect(errors).not.toHaveBeenCalled();
+      expect(control.targetPalId === ember && room.state.pals.has(ember)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the clear-pals radius is clamped and a bad one falls back to the default", async () => {
+    vi.stubEnv("PETGAME_DEBUG", "1");
+    try {
+      const { room, client, player } = await setup();
+      const bossId = bossOf(room)![0];
+      const fresh = (inside: number, outside: number) => {
+        for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+        return [placeWild(room, "leafkit", player, inside), placeWild(room, "pebblet", player, outside)] as const;
+      };
+      const survivors = async (radius: unknown, inside: number, outside: number) => {
+        const [a, b] = fresh(inside, outside);
+        client.send("debug:clearPals", { radius });
+        await ticks(room, 2);
+        return [room.state.pals.has(a), room.state.pals.has(b)];
+      };
+      expect(await survivors(1e9, 1900, 2100)).toEqual([false, true]); // the cap is 2000
+      expect(await survivors(-5, 30, 30)).toEqual([true, true]); // radius 0
+      for (const bad of ["far", Number.NaN, Number.POSITIVE_INFINITY]) expect(await survivors(bad, 590, 610), String(bad)).toEqual([false, true]); // the default is 600
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("cleared pals come back through the normal spawner", async () => {
+    vi.stubEnv("PETGAME_DEBUG", "1");
+    try {
+      const { room, client, player } = await setup();
+      const bossId = bossOf(room)![0];
+      for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+      for (let i = 0; i < 3; i++) placeWild(room, "leafkit", player, 50 + i * 20);
+      client.send("debug:clearPals");
+      await ticks(room, 2);
+      const left = room.state.pals.size;
+      (room as any).respawnTimer = 0;
+      (room as any).wild.tickRespawn(PAL_RESPAWN_MS);
+      expect(room.state.pals.size).toBe(left + 1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the clear-pals hook is not there on a real server (PETGAME_DEBUG not 1)", async () => {
+    vi.stubEnv("PETGAME_DEBUG", undefined);
+    try {
+      const { room, client, player } = await setup();
+      const bossId = bossOf(room)![0];
+      for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+      const near = placeWild(room, "leafkit", player, 50);
+      client.send("debug:clearPals", { radius: 2000 });
+      await ticks(room, 3);
+      expect(room.state.pals.has(near)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("the test hook that gives XP goes through the real level-up path", async () => {

@@ -141,6 +141,8 @@ test("connection: a place lost while coming back is taken back by the device tok
   // Far from where players appear, and the friend sees them there.
   const start = { x: friend.state.players.get(sessionId)!.x as number, y: friend.state.players.get(sessionId)!.y as number };
   await sendFrom(page, "debug:teleport", { x: start.x + 300, y: start.y + 300 });
+  // No wild pal near: a bite would push the player 16 px from where the test reads it standing.
+  await sendFrom(page, "debug:clearPals");
   await expect.poll(() => Math.hypot(friend.state.players.get(sessionId)!.x - start.x, friend.state.players.get(sessionId)!.y - start.y)).toBeGreaterThan(200);
   await page.waitForTimeout(300); // let the last position patch settle (a teleport is one step, but patches come in order)
   const stood = { x: friend.state.players.get(sessionId)!.x as number, y: friend.state.players.get(sessionId)!.y as number };

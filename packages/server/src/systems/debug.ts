@@ -9,9 +9,18 @@ import {
   MAX_PARTY,
   OwnedPal,
   RESOURCES,
+  distance,
   getSpecies,
 } from "@petgame/shared";
 import type { GameRoom } from "../rooms/GameRoom.ts";
+
+/** Numbers of the debug:clearPals test hook (a test tool, not game balance). */
+const CLEAR_PALS = {
+  /** Default radius (px): 5 times an aggressive pal's sight, and wider than half a desktop screen. */
+  radius: 600,
+  /** The most one call may clear (px): about a third of the world's width, so a call never empties the whole map. */
+  maxRadius: 2000,
+};
 
 /** Test hooks (debug:*). Only registered when PETGAME_DEBUG=1; never on a real server. */
 export function registerDebugHooks(room: GameRoom) {
@@ -30,6 +39,20 @@ export function registerDebugHooks(room: GameRoom) {
     const pal = room.state.pals.get(id)!;
     if (!message?.full) pal.hp = 1;
     room.brains.get(id)!.idleMs = 60_000;
+  });
+  // Test hook (never enabled in production): takes the wild pals within `radius` of the sender out of the world, so a test
+  // can stand still without being bitten; they come back through the normal spawner. The boss, pack leaders and pals in
+  // a ball (a catch under way) stay.
+  room.onMessage("debug:clearPals", (client, message?: { radius?: number }) => {
+    const player = room.state.players.get(client.sessionId);
+    if (!player) return;
+    const asked = message?.radius;
+    const radius = typeof asked === "number" && Number.isFinite(asked) ? Math.max(0, Math.min(CLEAR_PALS.maxRadius, asked)) : CLEAR_PALS.radius;
+    const gone: string[] = [];
+    room.state.pals.forEach((pal, id) => {
+      if (!pal.boss && !pal.alpha && !room.inBall.has(id) && distance(player, pal) <= radius) gone.push(id);
+    });
+    for (const id of gone) room.wild.removePal(id); // ids first: nothing leaves the map while it is walked
   });
   room.onMessage("debug:setTime", (_client, message: { t?: number }) => {
     if (typeof message?.t === "number") room.dayTime = ((message.t % 1) + 1) % 1;
