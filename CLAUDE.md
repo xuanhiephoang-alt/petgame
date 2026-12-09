@@ -30,7 +30,7 @@ scripts/           dev, shots, sprite/photo3d        docs/   tài liệu        
 | Build client | `npm run build` (ra `packages/client/dist`) |
 | Kiểm tra kiểu (cả spec e2e và `playwright.config.ts`) | `npm run typecheck` |
 | Unit + tích hợp | `npm test` (một file: `npx vitest run <đường dẫn>`, lọc: `-t "<tên>"`) |
-| E2E | `npm run test:e2e` (tự bật server 2567 + Vite 5173; một test: `npx playwright test -g "<tên>"`) |
+| E2E | `npm run test:e2e` (tự build client rồi bật server 2567 phục vụ bản build, như `npm run play`; một test: `npx playwright test -g "<tên>"`) |
 | Công cụ photo3d | `cd tools/photo3d && python -m pytest -q` |
 | Ảnh chụp so sánh hình | `npm run shots -- --name <tên>` (ra `shots/<tên>/` + số sprite; `--only world,labels,aim,skills,alpha,toasts`; `--compare <A> <B>` so hai bộ) |
 | Xem mọi hình | `npm run dev` rồi mở `/sprites.html` (`?show=pals\|players\|nature\|skills`) |
@@ -117,7 +117,7 @@ Khi đó: ghi vào `QUESTIONS.md` (ngày, mã nhiệm vụ, câu hỏi, bối c�
 
 - `@playwright/test` được ghim 1.56.1, còn container cloud cài sẵn Chromium khác bản (Chrome 153 ở `/opt/pw-browsers/chromium`, trong khi Playwright 1.56.1 đòi bản 1194). E2E và `npm run shots` tự dùng đường dẫn đó khi có (`scripts/chromium.mjs`), nên cứ chạy thẳng `npm run test:e2e`, không cần `PLAYWRIGHT_BROWSERS_PATH` hay thư mục symlink. **Không chạy `playwright install`.** Ghi đè bằng `PETGAME_CHROMIUM=<đường dẫn tới chrome>`, hoặc `PETGAME_CHROMIUM=playwright` để dùng bản Playwright tự cài (CI đặt sẵn). Đừng đặt `TMPDIR` dài (ví dụ trỏ vào scratchpad) khi chạy: Chrome sẽ báo `Socket path too long` rồi thoát.
 - Container cloud có thể bị thay giữa chừng: mọi file chưa commit và `node_modules` mất, repo trở về commit đã push cuối cùng. Khi thấy `node_modules` trống thì `npm install` lại trước khi làm tiếp.
-- E2E cần cổng 2567 và 5173 trống: tắt server dev trước khi chạy. Chromium vẽ WebGL bằng phần mềm nên game tải chậm (timeout 180 s); chờ `window.__petgame.game.frames` tăng thay vì chờ theo giờ.
+- E2E cần cổng 2567 trống: tắt `npm run dev`/`npm run play` trước khi chạy (e2e không dùng Vite 5173). Đừng chạy `npm run build` hay `npm run shots` song song với e2e: chúng ghi lại `packages/client/dist/` ngay dưới server e2e. Chromium vẽ WebGL bằng phần mềm nên game tải chậm (timeout 180 s); chờ `window.__petgame.game.frames` tăng thay vì chờ theo giờ.
 - `node:sqlite` cần Node ≥ 22.13. Test photo3d cần Python với numpy, pillow, scipy, fast-simplification, pytest.
 - Tạo ảnh bằng AI (Figma/Canva MCP) tốn credit của người dùng: chỉ làm khi nhiệm vụ yêu cầu rõ.
 

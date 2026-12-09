@@ -1,9 +1,8 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { SERVER } from "./helpers.ts";
 
-// The built game on 2567 (the e2e server builds first). Contexts here turn service workers back on: the config
-// blocks them for every other test.
-const BUILT = "http://localhost:2567";
-const VITE = "http://localhost:5173";
+// The built game on 2567, like every e2e test since T16. Contexts here turn service workers back on: the config
+// blocks them for every other test. That Vite dev never registers one is a unit test (src/pwa/register.test.ts).
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -51,14 +50,14 @@ const cachedPaths = (page: Page) =>
   });
 
 test("pwa: the built game lists its icons, and a service worker caches the game shell but never the server's replies", async ({ browser }) => {
-  const { context, page } = await openWithWorkers(browser, `${BUILT}/?quality=low`);
+  const { context, page } = await openWithWorkers(browser, `${SERVER}/?quality=low`);
 
   // (a) icons, fetched outside the service worker
   const manifestHref = await page.locator("link[rel=manifest]").getAttribute("href");
-  const manifest = await (await page.request.get(new URL(manifestHref!, BUILT).href)).json();
+  const manifest = await (await page.request.get(new URL(manifestHref!, SERVER).href)).json();
   const found: string[] = [];
   for (const icon of manifest.icons as { src: string; sizes: string; type: string; purpose: string }[]) {
-    const res = await page.request.get(new URL(icon.src, BUILT).href);
+    const res = await page.request.get(new URL(icon.src, SERVER).href);
     expect(res.status(), icon.src).toBe(200);
     expect(res.headers()["content-type"]).toContain("image/png");
     const [w, h] = pngSize(await res.body());
@@ -67,7 +66,7 @@ test("pwa: the built game lists its icons, and a service worker caches the game 
   }
   expect(found).toEqual(expect.arrayContaining(["any 192x192", "any 512x512", "maskable 512x512"]));
   const appleHref = await page.locator("link[rel=apple-touch-icon]").getAttribute("href");
-  const apple = await page.request.get(new URL(appleHref!, BUILT).href);
+  const apple = await page.request.get(new URL(appleHref!, SERVER).href);
   expect(apple.status()).toBe(200);
   expect(pngSize(await apple.body())).toEqual([180, 180]);
 
@@ -104,7 +103,7 @@ test("pwa: the built game lists its icons, and a service worker caches the game 
   }
 
   // (d) a reload is answered by the worker: the page and its script
-  const entry = new URL((await page.locator("script[type=module][src]").first().getAttribute("src"))!, BUILT).href;
+  const entry = new URL((await page.locator("script[type=module][src]").first().getAttribute("src"))!, SERVER).href;
   const navigation = page.waitForResponse((r) => r.request().isNavigationRequest());
   const script = page.waitForResponse((r) => r.url() === entry);
   await page.reload();
@@ -124,19 +123,4 @@ test("pwa: the built game lists its icons, and a service worker caches the game 
   await waitForWorld(page);
   expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   expect((await cachedPaths(page)).paths.filter((p) => p.startsWith("/matchmake"))).toEqual([]);
-});
-
-test("pwa: Vite dev registers no service worker", async ({ browser }) => {
-  const context = await browser.newContext({ serviceWorkers: "allow" });
-  contexts.push(context);
-  const page = await context.newPage();
-  const asked: string[] = [];
-  page.on("request", (r) => {
-    if (new URL(r.url()).pathname === "/sw.js") asked.push(r.url());
-  });
-  await page.goto(`${VITE}/?quality=low`);
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.waitForLoadState("load");
-  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
-  expect(asked).toEqual([]);
 });

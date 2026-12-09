@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
 import { Client, type Room } from "@colyseus/sdk";
+import { LOBBY_SCRIPT, LOBBY_SLOW_MS } from "./helpers.ts";
 
 const SERVER = "http://localhost:2567";
 
@@ -8,7 +9,7 @@ const SERVER = "http://localhost:2567";
 const contexts: BrowserContext[] = [];
 // Players that joined through the SDK without a page (see `observer`): they leave when the test ends, passed or not.
 const observers: Room[] = [];
-// What the pages did (navigations, errors, Vite messages): printed only when a test fails.
+// What the pages did (navigations, errors): printed only when a test fails.
 const pageLog: string[] = [];
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus && pageLog.length > 0) console.log(`Page log:\n${pageLog.join("\n")}`);
@@ -25,14 +26,14 @@ test.afterEach(async ({}, testInfo) => {
 
 /**
  * Records what a page does into `pageLog`: navigations of the main frame, script errors, console errors,
- * Vite's own messages (it reloads the page when files change) and documents or scripts that failed to load.
+ * and documents or scripts that failed to load.
  */
 function watch(page: Page, tag: string) {
   const note = (text: string) => pageLog.push(`${new Date().toISOString().slice(11, 23)} [${tag}] ${text}`);
   page.on("framenavigated", (frame) => frame === page.mainFrame() && note(`navigated ${frame.url()}`));
   page.on("pageerror", (err) => note(`pageerror ${err.message}`));
   page.on("console", (msg) => {
-    if (msg.type() === "error" || msg.text().startsWith("[vite]")) note(`console.${msg.type()} ${msg.text()}`);
+    if (msg.type() === "error") note(`console.${msg.type()} ${msg.text()}`);
   });
   page.on("requestfailed", (request) => {
     const type = request.resourceType();
@@ -1594,11 +1595,6 @@ test("levels: a big XP gain over several levels still announces the skill learne
   await expect(page.locator(".party-card.follow .skill-chip").nth(1)).not.toHaveClass(/locked/);
 });
 
-/** Where Vite dev serves the lobby script (index.html's module entry); on a build it is /build/index-<hash>.js (T16). */
-const LOBBY_SCRIPT = /\/src\/main\.ts(\?.*)?$/;
-/** How long index.html's load watchdog waits before it says the lobby is still loading (docs/design/multiplayer.md). */
-const LOBBY_SLOW_MS = 15_000;
-
 // No WebGL world is loaded here (the invited room does not exist), so this one is quick.
 test("lobby: nothing is sent before the lobby script is ready, by click or by Enter; the invite and the name are kept", async ({ browser }) => {
   const context = await browser.newContext();
@@ -1609,7 +1605,7 @@ test("lobby: nothing is sent before the lobby script is ready, by click or by En
   let navigations = 0;
   page.on("load", () => navigations++);
 
-  // A slow network: the lobby script (Vite serves it at /src/main.ts) is held back until the test lets go.
+  // A slow network: the lobby script (the build's entry chunk, LOBBY_SCRIPT) is held back until the test lets go.
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(LOBBY_SCRIPT, async (route) => {
@@ -1912,7 +1908,7 @@ test("lobby: a script that cannot load or breaks while starting says so at once,
 });
 
 /** PixiJS 8 loads this chunk on demand in app.init (renderer init: loadEnvironmentExtensions); nothing in the lobby needs it.
-    Vite dev serves it from /node_modules/.vite/deps/, a build from /build/. */
+    The build serves it from /build/. */
 const PIXI_ENV_CHUNK = /\/browserAll-[\w-]+\.js(\?.*)?$/;
 
 test("lobby: when the game cannot start after joining, the lobby says why, the world is left at once, and Tải lại gets back in", async ({ browser }) => {
@@ -2065,7 +2061,7 @@ test("lobby: on a slow network it only says it is still loading, then opens by i
  * - `freeze()` is the other way a connection fails: the sockets open now stay open but nothing crosses them any more
  *   (no close, no word either way), as on a dead mobile link. Tries made after it go through.
  * Not `context.setOffline`: it leaves an open socket open and the server blind to the loss until its ping runs out 6-9 s
- * later, and the Vite dev server may reload the page over its own socket. A message the page sends while it unloads
+ * later. A message the page sends while it unloads
  * (`pagehide`) does not pass through a route, so a test that closes pages must not use this.
  */
 async function openWithSwitch(browser: Browser, name: string, path = "/", options: BrowserContextOptions = {}) {

@@ -1,18 +1,48 @@
-# PROGRESS: T46 Hook `debug:clearPals` cho e2e
+# PROGRESS: T16 E2E chạy trên bản build thay vì Vite dev
 
 ## Vòng 1: coder
-- [x] `packages/server/src/systems/debug.ts`: bảng `CLEAR_PALS` (`radius` 600, `maxRadius` 2000, JSDoc) và hook `debug:clearPals` trong `registerDebugHooks`, cạnh `debug:setTime`: người gửi phải có `player`; `radius` là số hữu hạn thì kẹp vào `[0, 2000]`, còn lại (thiếu, chuỗi, `NaN`, vô cực) dùng 600; gom id trước các thú trong `state.pals` thoả `!boss && !alpha && !inBall.has(id) && distance(player, pal) <= radius`, rồi `room.wild.removePal(id)` cho từng con. Thú hiện lại theo đường thường; không gửi gì về.
-- [x] `GameRoom.test.ts` (cạnh test `debug:xp`): C1 (Emberpup cách 100 px và Pebblet cách đúng 600 px bị xoá và sạch `brains`/`wildAggro`; Leafkit 700 px, thú đầu đàn, trùm, Bubbloon trong bóng và thú đi theo còn; nhiệm vụ, tài nguyên, số thú không đổi; 10 tick sau không lỗi và thú đi theo không còn nhắm con đã dọn), C2 (kẹp trần 2000, bán kính -5, ba giá trị sai về mặc định 600), C3 (bộ sinh thú vẫn thêm đúng một con sau khi dọn), C4 (không có `PETGAME_DEBUG` thì hook không có).
-- [x] `tests/e2e/reconnect.spec.ts`: một lời gọi `debug:clearPals` ngay sau `debug:teleport` trong test `a place lost while coming back…`, kèm chú thích.
-- [x] `docs/architecture.md`: dòng danh sách hook thêm `clearPals`.
-- Câu thay thế cho `CLAUDE.md` (coder không sửa file này, để agent chính): "Hook thử nghiệm `debug:*` (spawnPal, give, givePal, gear, wardrobe, quest, setTime, teleport, endGrace, emptyHold, xp, clearPals) chỉ bật khi `PETGAME_DEBUG=1` (Playwright tự đặt). Không bao giờ bật trên server thật."
-- Lệch kế hoạch: không có.
-- Kiểm nhanh đột biến (đã hoàn tác, `cmp` với bản sao): M2 (bỏ `!pal.boss`), M7 (`<` thay `<=`) và M5 (`state.pals.delete` thay `removePal`) đều làm C1 hỏng. M10 (gỡ lời gọi khỏi `reconnect.spec.ts`) không kiểm; theo kế hoạch không có test nào chắc chắn hỏng. Phần còn lại của bảng M1-M10 là việc của tester.
-- Lệnh đã chạy: typecheck ✓, `npm test` ✓ (834 test), build ✓, `grep -rn PETGAME_DEBUG Dockerfile render.yaml fly.toml` không ra gì, `reconnect.spec.ts --repeat-each=3 --workers=1` ✓ (12/12, gồm 4 test × 3).
-- `npm run test:e2e`: 78 passed, 1 failed là flake đã biết `boss bar (phone upright, notch)` (T63); chạy lại riêng một lần ✓. Không đụng `multiplayer.spec.ts`, `labelLayout*`, `.claude/settings.json`, `CLAUDE.md`; không dependency mới; không commit; không `git stash`.
+- [x] Bước 0, đo "trước" (HEAD `02ed836`, cây sạch, cổng 2567 và 5173 trống): xem bảng dưới.
+- [x] Bước 1: `tests/e2e/helpers.ts` (mới, ngay trong `tests/e2e/`): `SERVER`, `LOBBY_SCRIPT` (`/build/index-<hash>.js`), `LOBBY_SLOW_MS`, `BUILD_DIR`, `lobbyTags(html)`. Không gọi `test`/hook ở cấp module.
+- [x] Bước 2 (một lần): `playwright.config.ts` (`baseURL` 2567, một webServer dạng object, chú thích vì sao không có Vite và vì sao chặn service worker); `tests/e2e/multiplayer.spec.ts` (chỉ các dòng của kế hoạch: import `LOBBY_SCRIPT`/`LOBBY_SLOW_MS` từ `helpers.ts` và xoá khai báo cục bộ, chú thích `watch`, bỏ lọc `[vite]`, chú thích dòng "Vite serves it at…", `PIXI_ENV_CHUNK`, JSDoc `openWithSwitch`); `tests/e2e/lobby.spec.ts` (bỏ `VITE`/`BUILT`/`ENTRY`, một biến thể của test "browser without modules", đường tương đối, `oldBrowserPage(browser, options)`, `holdEntry(page)`); `tests/e2e/pwa.spec.ts` (bỏ test "Vite dev registers no service worker", `BUILT` thành `SERVER` từ `helpers.ts`, giữ bước (g)); `packages/client/src/pwa/register.ts` (chỉ chú thích).
+- [x] Bước 3: `tests/e2e/lobby.spec.ts` thêm test `lobby: a preloaded chunk that cannot load says so at once, keeps the invite, and Tải lại opens the lobby` (canh giữ `LOBBY_SCRIPT`, chặn `preloads[0]`, kiểm thẻ lỗi, focus `#reload-btn`, bỏ chặn rồi Enter). Số request bị chặn thật: **2** (cùng chunk `/build/CanvasPool-….js`, ở cả 3 lần chạy); entry trả 200.
+- [x] Bước 4: `docs/architecture.md` theo mục "Tài liệu" của PLAN (dòng e2e, Helper, Cắt mạng, `watch`, "không sửa file khi e2e chạy", dòng service worker). Không sửa `CLAUDE.md`, `.claude/`.
+- [x] Bước 5: đo "sau" cùng lệnh, cùng số worker.
 
-## Kiểm thử vòng 1 (T46): PASS
-- typecheck ✓   test ✓ (51 file, 834 test)   build ✓   e2e ✓ (79/79; `reconnect.spec.ts --repeat-each=5` 20/20; boss bar không flake)   photo3d (không chạy)
-- Đột biến (hoàn tác bằng bản sao, diff khớp), test bắt được: M1 (đăng ký hook không điều kiện `PETGAME_DEBUG`) -> "the clear-pals hook is not there on a real server (PETGAME_DEBUG not 1)"; M2 (bỏ `!pal.boss`), M3 (bỏ `!pal.alpha`), M4 (bỏ điều kiện thú trong bóng), M5 (`state.pals.delete` thay `removePal`), M7 (`<` thay `<=`) -> "the test hook clears the wild pals around the sender, but never the boss, a pack leader, a pal in a ball or anyone's own pal"; M6 (không kẹp trần) và M8 (không thay `NaN`/vô cực bằng mặc định) -> "the clear-pals radius is clamped and a bad one falls back to the default"; M9 (tâm ở `(0, 0)`) -> cả hai test trên. M10 (gỡ lời gọi `debug:clearPals` khỏi `reconnect.spec.ts`): test `a place lost while coming back` vẫn qua (2/2 lần), như kế hoạch (hook chỉ bớt rủi ro chập chờn). Không cần thêm test.
-- An ninh (đọc mã): hook nằm trong `registerDebugHooks`, mà `GameRoom.ts:264` chỉ gọi khi `process.env.PETGAME_DEBUG === "1"`; hook bỏ qua người gửi không có `player`; `radius` chỉ nhận số hữu hạn và kẹp vào `[0, 2000]` (chuỗi, `NaN`, vô cực, thiếu -> 600), nên không có bán kính khổng lồ; chỉ duyệt `state.pals` (thú hoang), nên không bao giờ đụng thú đi theo (`state.companions`); loại `boss`, `alpha` và thú trong `inBall`; gom id trước rồi `removePal` (không xoá trong lúc duyệt). `grep PETGAME_DEBUG` trên `Dockerfile`, `render.yaml`, `fly.toml`, `.github`: không ra gì; chỉ `docs/deploy.md:63` nhắc để dặn không bao giờ đặt; chỉ `playwright.config.ts` và `scripts/shots.mjs` đặt `PETGAME_DEBUG: "1"`.
-- Ràng buộc: `multiplayer.spec.ts`, labelLayout, `.claude/`, `CLAUDE.md`, `package-lock.json` không đụng; `git stash list` còn 2 mục; không thêm hay sửa test nào. Không commit.
+### Thời gian (cùng lệnh `npx playwright test --reporter=list,json`, máy 4 nhân, 2 worker mặc định)
+| | Trước | Sau |
+|---|---|---|
+| Số worker | 2 | 2 |
+| Số test | 79 (79 qua) | 78 (78 qua) |
+| Dòng tổng của Playwright | 9.2m | 8.6m |
+| Thời gian thật (hiệu `date`) | 554 s | 519 s (93,7 %) |
+| `stats.duration` trong JSON | 553,4 s | 518,6 s |
+| Tổng `duration` các test | 722,2 s | 676,3 s |
+
+Sau ≤ 110 % trước: đạt (nhanh hơn khoảng 6 %). Số "trước" gồm cả 2 test đã bỏ và một test thêm ở "sau", nên không so từng test.
+
+### Kiểm
+- `npm run typecheck` ✓ (gồm `tests/e2e`), `npm test` ✓ (51 file, 834 test), `npm run build` ✓.
+- `npm run test:e2e` (lệnh đo "sau"): 78 passed, 0 failed; flake `boss bar (phone upright, notch)` không xảy ra, nên không phải chạy lại.
+- Trong lúc suite chạy (sau 60 s): dò 5173 cho `ECONNREFUSED`, 2567 `OPEN`.
+- `grep -rnE "5173|VITE" tests/e2e` không ra gì. (`grep -i` ra chữ "invite"; chữ "Vite" còn lại duy nhất trong `tests/e2e` là chú thích `assetsDir` ở `helpers.ts`, và dòng "Vite dev never registers one" ở `pwa.spec.ts`, theo chữ của PLAN.) `LOBBY_SCRIPT =` và `LOBBY_SLOW_MS =` chỉ khai báo ở `helpers.ts`.
+- `npx playwright test lobby.spec.ts pwa.spec.ts --repeat-each=3 --workers=1`: 18/18.
+- Chưa chạy: `-g "lobby:" --repeat-each=2 --workers=1` và đột biến M1-M8 (việc của tester).
+
+### Lệch kế hoạch
+- Không có lệch về hành vi. Hai chi tiết nhỏ: test `modulepreload` không in số request (số đo ghi ở trên, không để `console.log` trong test); `lobbyTags` dùng `match` một regex cho cả `<script>` và `<link>` rồi phân loại theo thẻ.
+- Ghi chú: giữa chừng một lệnh Python sửa file chạy dở (lỗi `ValueError` do chạy lại), đã sửa tiếp bằng lệnh khác; kết quả cuối khớp kế hoạch (đã xem `git diff`).
+- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t16-backup/` (`t16.patch`, `helpers.ts`). Không commit, không `git stash`, không dependency mới.
+
+## Kiểm thử vòng 1 (T16): PASS
+- typecheck ✓ (gồm `tests/e2e`; `tsc -p tests/e2e --listFilesOnly` có `helpers.ts`)   test ✓ (834, 51 file)   build ✓   e2e ✓ (78 qua, 2 worker, 518 s thật, dòng tổng 8.6m; coder: trước 554 s, sau 519 s)   photo3d (không chạy)
+- Tiêu chí hoàn thành: [x] một webServer ở 2567, `baseURL` 2567  [x] `grep -rnE "5173|VITE" tests/e2e` rỗng  [x] giữa lúc chạy dò 5173 = ECONNREFUSED, 2567 OPEN  [x] 78 test; flake `boss bar (phone upright, notch)` không xảy ra  [x] `-g "lobby:" --repeat-each=2 --workers=1`: 28/28  [x] `pwa.spec.ts --repeat-each=3`: 3/3  [x] CLAUDE.md, `.claude/`, `package-lock.json` không đổi; stash rỗng
+- Đột biến (mỗi cái hoàn tác từ bản sao, `diff` sạch):
+  - M1 (`baseURL` 5173): `lobby pwa toasts` 7 hỏng (`ERR_CONNECTION_REFUSED`/`ERR_ABORTED`), 1 qua (test không mở trang: có thể là ca `modulepreload`, chỉ dùng `request`; không phải lỗi).
+  - M2 (`LOBBY_SCRIPT` -> `/src/main.ts`): 5 test `lobby:` hỏng (`Tải lại stays whole`, ca `modulepreload`, 3 test trong `multiplayer.spec.ts`: nothing is sent, a script that cannot load, slow network). Test "without modules" vẫn qua như PLAN đã dự báo.
+  - M3 (regex quá rộng): ca `modulepreload` hỏng ở canh giữ "LOBBY_SCRIPT must match only the entry chunk".
+  - M4 (`preloads[0] + "x"`): ca `modulepreload` hỏng (thẻ lỗi hidden, `toBeVisible`).
+  - M5 (bỏ `addEventListener("error")`): `Tải lại stays whole`, ca `modulepreload`, "a script that cannot load" hỏng.
+  - M6 ("Đang tải..!"): `lobby: nothing is sent` hỏng (Expected "Đang tải...", Received "Đang tải..!"): server phục vụ bản build của cây làm việc.
+  - M7 (bỏ `PROD` guard): unit `register.test.ts > does nothing outside a production build` hỏng, nên bỏ test e2e Vite dev là an toàn.
+  - M8 (`const n: number = "a"` trong `helpers.ts`): `npm run typecheck` báo `tests/e2e/helpers.ts(35,7) TS2322`.
+- Không có lỗi. Không thêm test (mọi đột biến đều bị bắt).

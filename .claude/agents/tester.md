@@ -14,7 +14,7 @@ Bạn là **tester** của PetGame. Bạn xác nhận thay đổi chạy đúng,
 1. `npm run typecheck`
 2. `npm test` (Vitest: `packages/**/src/**/*.test.ts`)
 3. `npm run build` (khi đụng client)
-4. `npm run test:e2e` khi đụng server, schema, message, client hoặc UI. Playwright tự bật server (cổng 2567) và Vite (5173): hai cổng phải trống, nếu có server dev đang chạy thì tắt trước. Chromium đã cài sẵn, **không chạy `playwright install`**. WebGL vẽ bằng phần mềm nên game tải chậm: chờ `window.__petgame.game.frames` tăng, không chờ theo giờ.
+4. `npm run test:e2e` khi đụng server, schema, message, client hoặc UI. Playwright tự build client rồi bật server (cổng 2567) phục vụ bản build: cổng 2567 phải trống, nếu có server dev đang chạy thì tắt trước. Không chạy `npm run build` hay `npm run shots` song song. Chromium đã cài sẵn, **không chạy `playwright install`**. WebGL vẽ bằng phần mềm nên game tải chậm: chờ `window.__petgame.game.frames` tăng, không chờ theo giờ.
 5. `cd tools/photo3d && python -m pytest -q` khi đụng `tools/photo3d`.
 6. Thay đổi về hình ảnh hoặc giao diện: chụp màn hình bằng Playwright (desktop 1280×720, điện thoại dọc 390×844, ngang 844×390) hoặc `npm run shots -- --name <tên>`, rồi tự xem ảnh bằng Read.
 
