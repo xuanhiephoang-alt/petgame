@@ -1,6 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
 import { Client, type Room } from "@colyseus/sdk";
+import { FRAME, HoldQueue, checkHold } from "./holdQueue.ts";
+
+export { FRAME } from "./holdQueue.ts";
 
 /** The e2e server (playwright.config.ts): it builds the client first and serves dist/, like `npm run play`. Same as baseURL. */
 export const SERVER = "http://localhost:2567";
@@ -196,10 +199,7 @@ export async function closedWorld(roomId: string): Promise<void> {
     .toBe("closed");
 }
 
-/** Colyseus frame codes (first byte & 31, @colyseus/shared-types Protocol) that the switch tells apart. */
-export const FRAME = { JOIN_ROOM: 10, ROOM_DATA: 13, ROOM_STATE: 14, ROOM_STATE_PATCH: 15 } as const;
-
-/** How many times each one-shot switch of openWithSwitch has really acted (a test can prove it did). */
+/** What the switches of openWithSwitch really did (a test can prove it): one-shot uses and frames held. */
 export interface SwitchUse {
   hung: number;
   flapped: number;
@@ -221,10 +221,13 @@ export interface SwitchUse {
  *   sees an open socket that never gets JOIN_ROOM (a Wi-Fi login page, a 4G link that died half way).
  * - `flapNext()`: connects to the server and passes what the page sends, but drops the server's first message
  *   (JOIN_ROOM) and closes both ends: the line dies while the server already took the player back.
- * - `holdState(ms, after)` keeps state frames back for `ms` after the first server frame that matches `after` (a frame
- *   code, or text inside a message), as a slow link would: a test that reads state once after that message sees it as it
- *   was. `used.held` counts the frames kept back.
- * `used` counts how many times `hangNext` and `flapNext` really acted, so a test can prove the switch was reached.
+ * - `holdState(ms, after)` keeps state frames back for `ms` after the first server frame that matches `after`, as a slow
+ *   link would. `after` is a frame code other than a state frame (`FRAME.JOIN_ROOM`, `FRAME.ROOM_DATA`; a state code
+ *   throws), or text inside a message. The request is used once, on the first match; a match while a hold runs on that
+ *   socket makes it last until the later end. Messages still pass at once, and when the hold ends every kept frame goes
+ *   out in order (HoldQueue, tests/e2e/holdQueue.ts).
+ * `used` counts what the one-shot switches really did: `hung` and `flapped` (times `hangNext`/`flapNext` acted) and
+ * `held` (state frames `holdState` kept back), so a test can prove a switch was reached.
  * Not `context.setOffline`: it leaves an open socket open and the server blind to the loss until its ping runs out 6-9 s
  * later. A message the page sends while it unloads (`pagehide`) does not pass through a route, so a test that closes
  * pages must not use this.
@@ -250,19 +253,10 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
     const flapping = flap;
     flap = false;
     let dropped = false;
-    // State frames kept back by holdState on this socket, and until when.
-    const queue: (string | Buffer)[] = [];
-    let releaseAt = 0;
-    const flush = () => {
-      if (frozen.has(ws)) return;
-      for (const kept of queue.splice(0)) {
-        try {
-          ws.send(kept);
-        } catch {
-          // The socket has closed: a new try gets the full state.
-        }
-      }
-    };
+    // State frames kept back by holdState on this socket. A frozen socket carries nothing, so what is let out then is dropped.
+    const kept = new HoldQueue<string | Buffer>((frame) => {
+      if (!frozen.has(ws)) ws.send(frame);
+    });
     // Everything crosses both ways (and a close on one side closes the other), unless the socket was frozen.
     ws.onMessage((message) => void (frozen.has(ws) || server.send(message)));
     server.onMessage((message) => {
@@ -276,19 +270,24 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
       }
       const code = typeof message === "string" ? -1 : message[0] & 31;
       const isState = code === FRAME.ROOM_STATE || code === FRAME.ROOM_STATE_PATCH;
-      if (hold && !isState && (typeof hold.after === "number" ? code === hold.after : typeof message !== "string" && message.includes(hold.after))) {
-        releaseAt = Date.now() + hold.ms;
-        setTimeout(flush, hold.ms);
-        hold = undefined;
-      } else if (isState && (queue.length > 0 || Date.now() < releaseAt)) {
-        queue.push(message);
-        used.held++;
+      if (isState) {
+        if (kept.pass(message)) used.held++;
         return;
+      }
+      if (hold && (typeof hold.after === "number" ? code === hold.after : typeof message !== "string" && message.includes(hold.after))) {
+        kept.hold(hold.ms);
+        hold = undefined;
       }
       ws.send(message);
     });
-    ws.onClose((code, reason) => void server.close({ code, reason }).catch(() => {}));
-    server.onClose((code, reason) => void ws.close({ code, reason }).catch(() => {}));
+    ws.onClose((code, reason) => {
+      kept.drop();
+      void server.close({ code, reason }).catch(() => {});
+    });
+    server.onClose((code, reason) => {
+      kept.drop();
+      void ws.close({ code, reason }).catch(() => {});
+    });
   });
   // The SDK opens its socket with `new WebSocket(url, { headers, protocols })` and, because the browser's own class throws
   // on that, falls back to `new WebSocket(url)`. Playwright's stand-in for the class does not throw, and then silently never
@@ -322,6 +321,7 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
       flap = true;
     },
     holdState: (ms: number, after: string | number) => {
+      checkHold(ms, after);
       hold = { ms, after };
     },
     used,

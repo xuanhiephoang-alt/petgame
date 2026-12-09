@@ -4,6 +4,8 @@ import { chromiumLaunchOptions } from "./scripts/chromium.mjs";
 
 export default defineConfig({
   testDir: "tests/e2e",
+  // vitest runs tests/e2e/*.test.ts (pure helpers); Playwright runs the specs only.
+  testMatch: "**/*.spec.ts",
   // Headless Chromium renders WebGL in software, so the game loads slowly.
   timeout: 180_000,
   use: {

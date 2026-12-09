@@ -1115,6 +1115,9 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   // cannot confirm: the dialog's "Thả" is locked at first. Done in one script task, so no timer can unlock it in between.
   const releaseFollower = page.locator(".party-card.follow .party-action.release");
   const dialog = page.locator(".party-confirm-box");
+  // What the page sends from here on: a cancelled dialog sends no release (read at once: recordSends notes it when sent, no
+  // patch to wait for).
+  const sent = await recordSends(page);
   const quick = await page.evaluate(() => {
     (document.querySelector(".party-card.follow .party-action.release") as HTMLButtonElement).click();
     const confirm = document.querySelector(".confirm-release") as HTMLButtonElement;
@@ -1130,6 +1133,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-confirm-warn")).toBeHidden(); // not the last pal
   await expect(page.locator(".confirm-keep")).toBeFocused();
   expect((await party()).ids).toHaveLength(2);
+  expect(await sent()).not.toContain("release");
 
   // The dimmed layer takes every touch: a HUD button under it is out of reach.
   const covered = await page.evaluate(() => {
@@ -1166,6 +1170,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(dialog).toBeHidden();
   await expect(panel).toBeVisible();
   expect((await party()).ids).toHaveLength(2);
+  expect(await sent()).not.toContain("release");
 
   // Q closes the dialog and the panel together; the next time the panel opens it is the plain one (release mode ended with it).
   await releaseFollower.click();
@@ -1189,6 +1194,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-action.release")).toHaveCount(0);
   await toggle.click(); // back to release mode for the rest
   await expect(page.locator(".party-action.release")).toHaveCount(2);
+  expect(await sent()).not.toContain("release");
 
   // By keyboard: Tab goes to "Thả" (once it is unlocked) and Shift+Tab back, Enter on "Thả" confirms. Only the Pebblet goes.
   await releaseFollower.click();
@@ -1203,6 +1209,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(dialog).toBeHidden();
   await expect(page.locator(".hud-toasts")).toContainText("Đã thả Pebblet");
   await expect.poll(async () => (await party()).species).toEqual(["leafkit"]);
+  expect((await sent()).filter((t) => t === "release")).toHaveLength(1); // the recorder does see a release: the "not" checks above are not empty
   await expect.poll(companions).toBe(0);
   expect((await party()).active).toBe("");
   await expect(panel.locator(".party-card")).toHaveCount(1);
@@ -1229,16 +1236,8 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-btn")).toHaveText("🐾 Thú (30/30)");
   await expect(page.locator(".party-btn")).toHaveClass(/full/);
 
-  // A weakened wild pal right beside us, and a record of what the page sends to the server.
+  // A weakened wild pal right beside us (what the page sends is recorded since the dialog: no throw has been sent yet).
   const wildId = await spawnWeakPal(page);
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__sent = [] as string[];
-    const room = w.__petgame.room;
-    const sendOriginal = room.send.bind(room);
-    room.send = (type: string, message?: unknown) => (w.__sent.push(type), sendOriginal(type, message));
-  });
-  const sent = () => page.evaluate(() => (window as any).__sent as string[]);
 
   // E: the player is told at once, no ball is thrown (nothing is sent) and nothing is lost.
   await page.keyboard.press("e");
