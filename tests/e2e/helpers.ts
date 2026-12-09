@@ -196,10 +196,15 @@ export async function closedWorld(roomId: string): Promise<void> {
     .toBe("closed");
 }
 
+/** Colyseus frame codes (first byte & 31, @colyseus/shared-types Protocol) that the switch tells apart. */
+export const FRAME = { JOIN_ROOM: 10, ROOM_DATA: 13, ROOM_STATE: 14, ROOM_STATE_PATCH: 15 } as const;
+
 /** How many times each one-shot switch of openWithSwitch has really acted (a test can prove it did). */
 export interface SwitchUse {
   hung: number;
   flapped: number;
+  /** State frames (full state or patch) that holdState kept back. */
+  held: number;
 }
 
 /**
@@ -216,6 +221,9 @@ export interface SwitchUse {
  *   sees an open socket that never gets JOIN_ROOM (a Wi-Fi login page, a 4G link that died half way).
  * - `flapNext()`: connects to the server and passes what the page sends, but drops the server's first message
  *   (JOIN_ROOM) and closes both ends: the line dies while the server already took the player back.
+ * - `holdState(ms, after)` keeps state frames back for `ms` after the first server frame that matches `after` (a frame
+ *   code, or text inside a message), as a slow link would: a test that reads state once after that message sees it as it
+ *   was. `used.held` counts the frames kept back.
  * `used` counts how many times `hangNext` and `flapNext` really acted, so a test can prove the switch was reached.
  * Not `context.setOffline`: it leaves an open socket open and the server blind to the loss until its ping runs out 6-9 s
  * later. A message the page sends while it unloads (`pagehide`) does not pass through a route, so a test that closes
@@ -226,7 +234,8 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
   let down = false;
   let hang = false;
   let flap = false;
-  const used: SwitchUse = { hung: 0, flapped: 0 };
+  let hold: { ms: number; after: string | number } | undefined;
+  const used: SwitchUse = { hung: 0, flapped: 0, held: 0 };
   const sockets: { page: WebSocketRoute; server: WebSocketRoute }[] = [];
   const frozen = new Set<WebSocketRoute>();
   await context.routeWebSocket(/:2567\//, (ws) => {
@@ -241,6 +250,19 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
     const flapping = flap;
     flap = false;
     let dropped = false;
+    // State frames kept back by holdState on this socket, and until when.
+    const queue: (string | Buffer)[] = [];
+    let releaseAt = 0;
+    const flush = () => {
+      if (frozen.has(ws)) return;
+      for (const kept of queue.splice(0)) {
+        try {
+          ws.send(kept);
+        } catch {
+          // The socket has closed: a new try gets the full state.
+        }
+      }
+    };
     // Everything crosses both ways (and a close on one side closes the other), unless the socket was frozen.
     ws.onMessage((message) => void (frozen.has(ws) || server.send(message)));
     server.onMessage((message) => {
@@ -250,6 +272,17 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
         used.flapped++;
         void server.close().catch(() => {});
         void ws.close({ code: 4010, reason: "test: the line died" }).catch(() => {});
+        return;
+      }
+      const code = typeof message === "string" ? -1 : message[0] & 31;
+      const isState = code === FRAME.ROOM_STATE || code === FRAME.ROOM_STATE_PATCH;
+      if (hold && !isState && (typeof hold.after === "number" ? code === hold.after : typeof message !== "string" && message.includes(hold.after))) {
+        releaseAt = Date.now() + hold.ms;
+        setTimeout(flush, hold.ms);
+        hold = undefined;
+      } else if (isState && (queue.length > 0 || Date.now() < releaseAt)) {
+        queue.push(message);
+        used.held++;
         return;
       }
       ws.send(message);
@@ -287,6 +320,9 @@ export async function openWithSwitch(browser: Browser, name: string, path = "/",
     },
     flapNext: () => {
       flap = true;
+    },
+    holdState: (ms: number, after: string | number) => {
+      hold = { ms, after };
     },
     used,
   };

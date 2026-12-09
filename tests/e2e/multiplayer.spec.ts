@@ -470,7 +470,8 @@ for (const screen of PHONE_SCREENS) {
 }
 
 test("exploring: quest tracker, minimap and opening a treasure chest", async ({ browser }) => {
-  const page = await join(browser, "Explorer");
+  const { page, holdState, used } = await openWithSwitch(browser, "Explorer");
+  await enterLobby(page, "Explorer");
   await waitForWorld(page);
   await expect(page.locator(".hud-quest")).toContainText("Bắt con thú đầu tiên");
   // The minimap enlarges on N and shrinks again.
@@ -481,6 +482,8 @@ test("exploring: quest tracker, minimap and opening a treasure chest", async ({ 
   await expect(page.locator(".minimap")).not.toHaveClass(/big/);
 
   // Walk (teleport, debug hook) onto a chest: it opens and pays out.
+  // The chest's state change is held back 1.5 s after the message, as on a slow link: the read below must wait for it (T98).
+  holdState(1500, "chestOpened");
   const chest = await page.evaluate(() => {
     const room = (window as any).__petgame.room;
     const [id, c] = [...room.state.chests.entries()][0] as [string, { x: number; y: number }];
@@ -488,13 +491,18 @@ test("exploring: quest tracker, minimap and opening a treasure chest", async ({ 
     return id;
   });
   await expect(page.locator(".hud-toasts")).toContainText("Rương báu");
-  const state = await page.evaluate((id) => {
-    const room = (window as any).__petgame.room;
-    const me = room.state.players.get(room.sessionId);
-    return { open: !room.state.chests.has(id), total: me.wood + me.stone + me.berries };
-  }, chest);
+  const read = () =>
+    page.evaluate((id) => {
+      const room = (window as any).__petgame.room;
+      const me = room.state.players.get(room.sessionId);
+      return { open: !room.state.chests.has(id), total: me.wood + me.stone + me.berries };
+    }, chest);
+  // Messages come before the state patch of the same tick (docs/architecture.md): wait for the patch, then check.
+  await expect.poll(async () => (await read()).open, { timeout: 10_000 }).toBe(true);
+  const state = await read();
   expect(state.open).toBe(true);
   expect(state.total).toBeGreaterThan(0);
+  expect(used.held, "the state was really held back after chestOpened").toBeGreaterThan(0);
 });
 
 test("regions: the HUD names the region and gear shows in the status", async ({ browser }) => {
@@ -1907,6 +1915,21 @@ test("lobby: on a slow network it only says it is still loading, then opens by i
   await expect(bare.locator("#load-noscript")).toHaveText("Cần bật JavaScript để chơi PetGame.");
 });
 
+/**
+ * Notes when the page has applied its state again after a reconnection. The SDK calls onReconnect at JOIN_ROOM and the
+ * full state comes only after the page answers it, so "Đã kết nối lại" can show while the state is the one from before
+ * the drop. Call before the connection comes back; poll the returned function to true before reading the state.
+ */
+async function stateBackAfterReconnect(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const w = window as any;
+    const { room } = w.__petgame;
+    w.__stateBack = false;
+    room.onReconnect(() => room.onStateChange.once(() => (w.__stateBack = true)));
+  });
+  return () => page.evaluate(() => (window as any).__stateBack as boolean);
+}
+
 test("connection: a dropped player comes back as themselves, where they stood, with nothing doubled", async ({ browser }) => {
   test.slow();
   const { page, cut, restore } = await openWithSwitch(browser, "Drifter");
@@ -1964,9 +1987,12 @@ test("connection: a dropped player comes back as themselves, where they stood, w
   await page.waitForTimeout(500);
   expect(seen()).toEqual(still);
 
+  const stateBack = await stateBackAfterReconnect(page);
   restore();
   await expect(page.locator(".net-overlay")).toBeHidden({ timeout: 15_000 });
   await expect(page.locator(".hud-toasts")).toContainText("Đã kết nối lại");
+  // The full state comes after JOIN_ROOM: read it only once it is back.
+  await expect.poll(stateBack).toBe(true);
   const back = await page.evaluate(() => {
     const { game, room } = (window as any).__petgame;
     const me = room.state.players.get(room.sessionId);
@@ -2152,6 +2178,9 @@ test("connection: one device, one player; closing the page frees the place at on
   await expect(first.locator(".net-lobby")).toBeFocused();
   // One Twin in the world, not two, with the pal that was caught moments ago.
   expect(await playerCount(second)).toBe(2);
+  // The old Twin leaves and the new one joins in the same patch: wait until the friend has it before counting.
+  const twin = await second.evaluate(() => (window as any).__petgame.room.sessionId as string);
+  await expect.poll(() => friend.state.players.has(twin)).toBe(true);
   expect(friend.state.players.size).toBe(2);
   expect((await partyOf(second)).species).toEqual(["leafkit"]);
   await expect.poll(() => second.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
@@ -2257,11 +2286,14 @@ test("connection: a connection that goes silent without closing is noticed, and 
   });
 
   // No close, no word: the page pings, hears nothing, and within a few seconds takes the connection as lost...
+  const stateBack = await stateBackAfterReconnect(page);
   freeze();
   // ...then the new try goes through, to the same player in the same room: the screen came up and went away again.
   await page.waitForFunction(() => (window as any).__netScreen.length >= 2, undefined, { timeout: 40_000 });
   expect(await page.evaluate(() => (window as any).__netScreen as string[])).toEqual(["Đang kết nối lại…", "hidden"]);
   await expect(page.locator(".hud-toasts")).toContainText("Đã kết nối lại");
+  // The full state comes after JOIN_ROOM: read it only once it is back.
+  await expect.poll(stateBack).toBe(true);
   const back = await page.evaluate(() => {
     const { room } = (window as any).__petgame;
     return { mark: room.__mark as string, sessionId: room.sessionId as string, players: room.state.players.size as number };
@@ -2986,8 +3018,8 @@ test("toasts: the catch and the quest it finishes show together; small notices d
     const shown = await shownToasts(page);
     return shown.some((t) => t.startsWith("Bắt được")) && shown.some((t) => t.startsWith("Xong nhiệm vụ"));
   }, { timeout: 15_000 }).toBe(true));
-  // The one catch is the pal the hook made: nothing else was thrown at.
-  expect((await partyOf(page)).species).toEqual(["emberpup"]);
+  // The one catch is the pal the hook made: nothing else was thrown at. The toasts come before the patch that puts the pal in the party.
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["emberpup"]);
 
   // A level-up with a new skill, then three keys that are refused: the level-up stays, the newest feedback takes the other place.
   await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });

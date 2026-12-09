@@ -65,7 +65,8 @@ test("rejoin: opened at / soon after playing with a friend, a second button take
   await waitForWorld(page);
   expect(await page.evaluate(() => (window as any).__petgame.room.roomId as string)).toBe(roomId);
   await expect.poll(() => playerCount(page)).toBe(2);
-  expect(friend.state.players.size).toBe(2);
+  // The friend's socket has its own order: wait for its patch too.
+  await expect.poll(() => friend.state.players.size).toBe(2);
   const url = new URL(page.url());
   expect(url.searchParams.get("room")).toBe(roomId);
   expect(url.searchParams.get("quality")).toBe("low");

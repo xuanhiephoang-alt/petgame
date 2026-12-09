@@ -1,60 +1,30 @@
-# PROGRESS: T16b Gom helper e2e bị chép vào `tests/e2e/helpers.ts`
+# PROGRESS: T98 E2E chờ bản vá state sau tin của server
 
 ## Vòng 1: coder
-- [x] Bước 0, đo "trước" (HEAD `975813f`, cây sạch, cổng 2567 và 5173 trống): xem bảng dưới.
-- [x] Bước 1: `tests/e2e/helpers.ts` thêm đủ API của Thiết kế 1 (`contexts`, `observers`, `cleanUpAfterEach`, `watch`, `PHONE`, `newContext`, `openPage`, `enterLobby` (có `press`), `join`, `waitForWorld`, `playerCount`, `sendFrom`, `recordSends`, `observer`, `closedWorld`, `SwitchUse`, `openWithSwitch` gộp, `Target`, `touchTargets`, `expectTouchable(…, allowed)`, `panelFits`, `shownToasts`, `LONGEST_TOASTS`, `boxesOf`). Không gọi hook ở cấp module (`cleanUpAfterEach` chỉ định nghĩa).
-- [x] Bước 2a `toasts.spec.ts`, 2b `buttons.spec.ts`, 2c `pwa.spec.ts` (bước (g) giữ nguyên), 2d `lobby.spec.ts` (dùng `newContext` cho cả file), 2e `touchTargets.spec.ts` (`&& t.onTop`, `openPage(browser, "/", "Ngón to", options)`), 2f `rejoin.spec.ts` (`boxesOf(page, BOXED)`), 2g `reconnect.spec.ts` (`openWithSwitch(browser, "Drifter")` / `(browser, "Phone", "/", {...})`, hai câu `expect(used.…)`). Mỗi spec chạy riêng sau khi đổi: qua. Xoá chú thích "Copied from / to be gathered".
-- [x] Bước 3: `multiplayer.spec.ts`: xoá bản gốc `SERVER`, `contexts`, `observers`, `pageLog`, `afterEach`, `watch`, `openPage`, `enterLobby`, `join`, `waitForWorld`, `playerCount`, `touchTargets`, `expectTouchable`, `panelFits`, `sendFrom`, `recordSends`, `openWithSwitch`, `observer`, `closedWorld`, `shownToasts`, `LONGEST_TOASTS`; import từ `helpers.ts`; gọi `cleanUpAfterEach()`. Phần thêm vào file chỉ là khối import và lời gọi đó; mọi test giữ nguyên chữ. Chú thích "Pages render WebGL in software…" nằm ở JSDoc của `contexts`. `-g "connection:|touch targets|lobby:|toasts|eating|keys:"`: 32/32.
-- [x] Bước 4: `packages/client/src/net/connection.ts` (`export` + JSDoc cho `serverUrl`), `connection.test.ts` (`describe("serverUrl")`, 4 `it`, `vi.stubEnv` cho `VITE_SERVER_URL` và `PROD`).
-- [x] Bước 5: `playwright.config.ts` ghim `CLIENT_DIST` (đường dẫn tuyệt đối từ `import.meta.url`) trong `env` của webServer.
-- [x] Bước 6: `docs/architecture.md` (dòng e2e, Helper, `reconnect.spec.ts`, Cắt mạng, câu "Server e2e build client…" kèm cảnh báo không build song song, cái giá của bỏ Vite dev, `CLIENT_DIST`); `docs/design/hud.md` dòng 177 (một câu).
-- [x] Bước 7: đo "sau" cùng lệnh, cùng 2 worker.
-- `used.flapped` ở test 1 đếm ra **1** (không phải 2), nên không cần phương án `toBeGreaterThanOrEqual`.
-
-### Thời gian (cùng lệnh `npx playwright test --reporter=list,json`, 4 nhân, 2 worker)
-| | Trước | Sau |
-|---|---|---|
-| Số worker | 2 | 2 |
-| Số test | 78 (77 qua, 1 hỏng: flake `boss bar (phone upright, notch)`) | 78 (78 qua) |
-| Dòng tổng Playwright | 8.6m | 8.5m |
-| Thời gian thật | 520 s | 512 s (98,5 %) |
-| `stats.duration` trong JSON | 518,8 s | 512,0 s |
-| Tổng `duration` các test | 678,5 s | 663,1 s |
-
-Flake `boss bar (phone upright, notch)` hỏng ở lần đo "trước"; chạy lại riêng một lần: qua. Ở lần đo "sau" không hỏng. Thời gian "trước" tính cả lượt hỏng; không chạy lại cả suite.
+- [x] Bước 1: `tests/e2e/helpers.ts`: `FRAME`, `SwitchUse.held`, `holdState(ms, after)` trong `openWithSwitch` (hàng đợi khung state theo từng socket, khung khớp đi ngay, xả bằng `setTimeout`, bỏ qua khi `freeze`), JSDoc có mục `holdState`.
+- [x] Bước 2, tái hiện trên mã cũ: R1 mở bằng `openWithSwitch` + `holdState(1500, "chestOpened")`, giữ phần đọc một lần cũ: `npx playwright test -g "exploring:" --repeat-each=3 --workers=1` **hỏng 3/3** ở `expect(state.open).toBe(true)` (nhận `false`).
+- [x] Bước 3: R1 sửa (`expect.poll` tới khi `open` true, rồi đọc lại, giữ hai `expect` cũ, thêm `used.held > 0`): qua 3/3; sau đó `--repeat-each=10 --workers=1`: **10/10**.
+- [x] Bước 4: R2 (`expect.poll` trên `partyOf(page).species`), R3 (`rejoin.spec.ts`, `expect.poll` trên `friend.state.players.size`), W1 và W2 (`stateBackAfterReconnect` cục bộ trong `multiplayer.spec.ts`, đặt trước `restore()`/`freeze()`, `expect.poll(stateBack)` sau toast), W3 (chờ `friend.state.players.has(twin)` rồi giữ `size` bằng 2). Các spec chạy riêng: qua (4 test multiplayer + 5 rejoin).
+- [x] Bước 5: `docs/architecture.md`: câu thứ tự tin/bản vá và danh sách export ở dòng "Helper", `holdState`/`used.held` ở dòng "Cắt mạng".
+- Kiểm nhanh D5 (W1): `holdState(3000, 10)` trước `restore()` và thêm `expect(__stateBack).toBe(true)` trước phần đọc: (b) giữ `expect.poll(stateBack)` qua; (a) bỏ nó **hỏng** (nhận `false`). (Chỉ thêm `holdState` mà không thêm câu kiểm `__stateBack` thì cả hai đều qua, vì state cũ trùng mong đợi, đúng như PLAN mô tả.) Đã hoàn tác bằng bản sao. D1-D4, D6, D7: để tester.
+- Không tái hiện tất định: R3 (observer SDK, không qua route), W3 (như vậy).
+- Lệch kế hoạch: không có. `reconnect.spec.ts` không đổi; không sửa gì trong `packages/`, `CLAUDE.md`, `.claude/`.
 
 ### Kiểm
-- `npm run typecheck` ✓, `npm test` ✓ (51 file, 838 test: +4 `serverUrl`), `npm run build` ✓, `npx playwright test --list`: 78 test trong 8 file.
-- `npm run test:e2e` (đo "sau"): 78/78. `reconnect.spec.ts --repeat-each=3 --workers=1`: 12/12.
-- `grep` định nghĩa trùng (lệnh trong PLAN): rỗng. `grep -c "^cleanUpAfterEach();"`: mỗi spec đúng 1. `helpers.ts` chỉ có định nghĩa `cleanUpAfterEach`. `grep "gathered\|Copied from" tests/e2e`: rỗng.
-- Đột biến (hoàn tác bằng bản sao; chưa chạy riêng `git diff` sạch cho từng cái, cuối cùng các file về đúng bản đã kiểm):
-  - D1a (`pointer-events: none` trên link): test desktop **hỏng** (`a "http://localhost:2567/?q" 0x0 under div.hud-status`). D1b (bỏ `&& t.onTop`): **qua**.
-  - D2 (bỏ nhánh flap): test 1 hỏng (`used.flapped` 0, mong 1). D3 (bỏ nhánh hang): test 2 hỏng ở `used.hung`; bỏ luôn câu `expect(used.hung…)` thì test 2 **qua** (lỗ hổng cũ lọt, đúng như PLAN).
-  - D4 (bỏ `frozen.has(ws)` chiều server về trang): `connection: a connection that goes silent…` **hỏng** (timeout `waitForFunction`).
-  - D5 (log trong hook): 5 dòng `cleanup …lobby.spec.ts` và 1 dòng `cleanup …pwa.spec.ts` trong một worker.
-  - D6 (`const n: number = "a"`): typecheck hỏng ở `tests/e2e/helpers.ts`.
-  - D7: (a) it 3 và 4 hỏng, (b) it 4 hỏng, (c) it 1 hỏng, (d) it 2 hỏng.
-  - D8: với dòng ghim, `CLIENT_DIST=/nonexistent` pwa **qua**; bỏ dòng ghim: **hỏng**.
+- `npm run typecheck` ✓, `npm test` ✓ (838 test), `npm run build` ✓.
+- `-g "exploring:" --repeat-each=10 --workers=1`: 10/10.
+- `npm run test:e2e` (2 worker, cổng 2567 và 5173 trống trước khi chạy, không chạy gì song song): **78/78**, dòng tổng 8.8m, thời gian thật **531 s** (T16b đo 512 s; chênh nằm trong dao động giữa các lần chạy, phần thêm chắc chắn của T98 chỉ khoảng 1,5 s), tổng `duration` các test 690,2 s. Flake `boss bar (phone upright, notch)` không xảy ra.
+- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t98-backup/`. Không commit, không `git stash`.
 
-### Lệch kế hoạch
-- Không có lệch về hành vi. Nhỏ: `lobby.spec.ts` dùng `newContext` cho mọi context của file (chọn một cách cho cả file, PLAN cho phép); các đột biến D1-D8 đã làm luôn ở đây (PLAN giao tester, nhưng bước 2e/2g/3-5 bảo chạy tại chỗ), tester có thể làm lại.
-- `git diff` thân test của `multiplayer.spec.ts`: chỉ khối import và dòng `cleanUpAfterEach();`.
-- Sao lưu sau từng bước: `/tmp/claude-0/s/327752083339/scratchpad/t16b-backup/` (`t16b.patch` và bản chép các file e2e). Không commit, không `git stash`, không đụng `CLAUDE.md` và `.claude/`, không dependency mới.
-
-## Kiểm thử vòng 1 (T16b): PASS
-- typecheck ✓   test ✓ (838, 51 file)   build ✓   e2e ✓ (78; lần chạy cả suite có 2 hỏng chập chờn, chạy lại riêng đều qua, xem dưới)   photo3d (không chạy)
-- Hành vi không đổi: khai báo `test(...)` của 8 spec giống hệt HEAD (so từng file, trừ dòng `test.afterEach` cục bộ đã xoá); `--list`: 78 test; `grep` định nghĩa trùng rỗng; `grep -c "^cleanUpAfterEach();"` mỗi spec đúng 1; `helpers.ts` chỉ định nghĩa `cleanUpAfterEach`; `grep "gathered|Copied from"` rỗng. `git diff 189f399` thân test: chỉ `&& t.onTop`, hai `expect(used.…)`, lời gọi đổi dạng (`openWithSwitch(browser, "Drifter")`/`"Phone"`, `boxesOf(page, BOXED)`, `openPage(browser, "/", "Ngón to", options)`, `newContext`) và vài chú thích mở đầu. Bản `openWithSwitch`, `enterLobby`, `openPage`, `touchTargets`... trong `helpers.ts` khớp bản cũ.
+## Kiểm thử vòng 1 (T98): PASS
+- typecheck ✓   test ✓ (838)   build ✓   e2e ✓ (78/78)   photo3d (không chạy)
+- Không sửa gì trong `packages/`; `CLAUDE.md`, `.claude/`, `package-lock.json` không đổi; stash rỗng, không dùng `git stash`.
+- Cuộc đua rương (độc lập): R1 đọc một lần cũ + `holdState(1500, "chestOpened")` hỏng 3/3 (`--repeat-each=3 --workers=1`, `expect(state.open).toBe(true)` nhận false). Bản sửa: `--repeat-each=10 --workers=1` qua 10/10.
 - Đột biến (hoàn tác từ bản sao, `diff` sạch):
-  - D1a hỏng (`a "http://localhost:2567/?q" 0x0 under div.hud-status`); D1b qua.
-  - D2 test 1 `reconnect` hỏng (`used.flapped` 0, mong 1); D3 test 2 hỏng ở `used.hung`; bỏ luôn `expect(used.hung…)` thì 4/4 qua (lỗ hổng cũ lọt, đúng PLAN).
-  - D4 `connection: a connection that goes silent…` hỏng (TimeoutError `waitForFunction` 40 s).
-  - D5 `cleanup lobby.spec.ts` x5 + `cleanup pwa.spec.ts` x1 trong một worker.
-  - D6 `tests/e2e/helpers.ts(396,7) TS2322`.
-  - D7 a: it 3, 4 hỏng; b: it 4; c: it 1; d: it 2.
-  - D8 a qua; b hỏng.
-- E2E cả suite: 2 worker, 532 s thật (dòng tổng 8.8m); coder trước 520 s, sau 512 s; hơn "sau" 4 % và hơn "trước" 2,3 %, trong ngưỡng 110 %. 76 qua, 2 hỏng:
-  - `boss bar (phone upright, notch)` (flake đã biết): chạy lại riêng, qua.
-  - `exploring: quest tracker, minimap and opening a treasure chest` (`multiplayer.spec.ts:496`, `state.open` false): CHẬP CHỜ MỚI, chưa thấy trong số đo của coder. Thân test không đổi trong T16b; chạy lại 1 lần qua, rồi `--repeat-each=6` qua 6/6. Nghi do thời gian rương mở (server) dưới tải 2 worker, không do refactor. Nên theo dõi.
-- `reconnect.spec.ts --repeat-each=5`: 20/20.
-- Ràng buộc: `CLAUDE.md`, `.claude/`, `package.json`, `package-lock.json` không đổi; không dependency mới; stash rỗng, không dùng `git stash`.
+  - D1 hỏng 3/3. D2 (`"chestOpenedX"`) hỏng ở `used.held … toBeGreaterThan(0)` (nhận 0). D3 (gửi khung state ngay, vẫn `held++`) qua 3/3, hết tái hiện.
+  - D4 (R2, `holdState(4000, "questDone")`): (a) đọc `partyOf` một lần hỏng (`[]` so với `["emberpup"]`); (b) bản sửa qua.
+  - D5 (W1, `holdState(3000, FRAME.JOIN_ROOM)` + `__stateBack`): (b) giữ `expect.poll(stateBack)` qua; (a) bỏ nó hỏng (nhận false). D6 (W2) cùng kết quả.
+  - D7 (id chờ `"nobody"`): hỏng ở `expect.poll` (hết 5000 ms). D8 (R3): không tái hiện được, theo PLAN.
+- Thân test không đổi nghĩa (`git diff 20dfa54`): mọi `expect` cũ còn nguyên; chỉ thêm `expect.poll`/chờ, `stateBackAfterReconnect`, `used.held > 0`, đổi `join` thành `openWithSwitch` + `enterLobby` ở test rương. `helpers.ts` chỉ thêm `FRAME`, `held`, `holdState`.
+- E2E cả suite: 2 worker, 511 s thật (dòng tổng 8.5m), 78/78, không flake (flake `boss bar` và `exploring:` đều không xảy ra). Coder đo 531 s; T16b 512 s.
 - Không thêm test (mọi đột biến bị bắt).
