@@ -1,120 +1,10 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { cleanUpAfterEach, enterLobby, expectTouchable, openPage, panelFits, sendFrom, waitForWorld, type Target } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T45: touch targets at 1280x720, with touch (a touch laptop: the touch layout, no exceptions) and without (a desktop:
 // one written exception, the invite link in the status). The phone sizes are measured in multiplayer.spec.ts.
-// Helpers below are copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16.
-
-const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-/** A new device with its own context; the page loads at "/" with the cheap picture quality. */
-async function openPage(browser: Browser, options: BrowserContextOptions): Promise<Page> {
-  const context = await browser.newContext(options);
-  contexts.push(context);
-  const page = await context.newPage();
-  await page.goto("/?quality=low");
-  return page;
-}
-
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-const sendFrom = (page: Page, type: string, message: object = {}) =>
-  page.evaluate(([t, m]) => (window as any).__petgame.room.send(t, m), [type, message] as [string, object]);
-
-interface Target {
-  name: string;
-  text: string;
-  box: number[];
-  onTop: boolean;
-  under: string;
-  hit: { width: number; height: number };
-  /** Whether a link of the status line (the one written exception on a desktop). */
-  inStatus: boolean;
-  tag: string;
-}
-
-/**
- * Every touch target a finger can reach under `scope` (buttons, links, inputs, the minimap, the explorer preview) and
- * its hit area: how far from its centre, left-right and up-down, a tap still lands on it (`elementFromPoint`), so an
- * invisible hit area (::before) counts and whatever lies on top does not. A target in a scrolling panel or the lobby
- * is scrolled into view inside it first ("nearest": a panel that fits the screen never scrolls the page).
- */
-const touchTargets = (page: Page, scope: string) =>
-  page.evaluate((scope) => {
-    const targets: Target[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>(`${scope} :is(button, a[href], input, .minimap, canvas.doll-preview)`)) {
-      if (!el.checkVisibility({ checkVisibilityCSS: true })) continue;
-      if (el.closest(".party-panel, #lobby")) el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      const r = el.getBoundingClientRect();
-      const cx = Math.round(r.left + r.width / 2);
-      const cy = Math.round(r.top + r.height / 2);
-      const isMe = (x: number, y: number) => {
-        const top = document.elementFromPoint(x, y);
-        return !!top && (top === el || el.contains(top));
-      };
-      const top = document.elementFromPoint(cx, cy);
-      const onTop = isMe(cx, cy);
-      // Counts the pixels from the centre along one axis while a tap would still land on the element (at most 60 a side).
-      const reach = (dx: number, dy: number) => {
-        let n = 0;
-        while (n < 60 && isMe(cx + dx * (n + 1), cy + dy * (n + 1))) n++;
-        return n;
-      };
-      const name = el.id ? `#${el.id}` : el.classList[0] ? `.${el.classList[0]}` : el.tagName.toLowerCase();
-      targets.push({
-        name,
-        text: (el.textContent ?? "").trim().slice(0, 24),
-        box: [r.left, r.top, r.width, r.height].map(Math.round),
-        onTop,
-        under: onTop ? "" : `${top?.tagName.toLowerCase()}.${top?.className}`,
-        hit: onTop ? { width: reach(-1, 0) + reach(1, 0) + 1, height: reach(0, -1) + reach(0, 1) + 1 } : { width: 0, height: 0 },
-        inStatus: el.tagName === "A" && !!el.closest(".hud-status"),
-        tag: el.tagName.toLowerCase(),
-      });
-    }
-    return { targets, scrolled: document.scrollingElement!.scrollTop, width: innerWidth, height: innerHeight };
-  }, scope);
-
-/**
- * Checks every touch target under `scope` takes a 44×44 px tap and the page itself did not scroll; returns the target
- * names. `allowed` names a target that may be smaller: only for an exception written in docs/design/hud.md, and as
- * narrow as that exception. By default there is none.
- */
-async function expectTouchable(page: Page, scope: string, where: string, allowed?: (t: Target) => boolean): Promise<string[]> {
-  const found = await touchTargets(page, scope);
-  expect(found.targets.length, `${where}: touch targets found`).toBeGreaterThan(0);
-  const small = found.targets
-    .filter((t) => (t.hit.width < 44 || t.hit.height < 44) && !(allowed?.(t) ?? false))
-    .map((t) => `${t.name} "${t.text}" ${t.hit.width}x${t.hit.height}${t.onTop ? "" : ` under ${t.under}`}`);
-  expect(small, `${where} (${found.width}x${found.height}): touch targets under 44 px`).toEqual([]);
-  expect(found.scrolled, `${where}: the page scrolled`).toBe(0);
-  return found.targets.map((t) => t.name);
-}
-
-/** Whether a panel lies wholly on screen and has no sideways overflow. */
-const panelFits = (page: Page, selector: string) =>
-  page.evaluate((selector) => {
-    const el = document.querySelector<HTMLElement>(selector)!;
-    const r = el.getBoundingClientRect();
-    return { inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, sideways: el.scrollWidth > el.clientWidth, box: [r.left, r.top, r.right, r.bottom].map(Math.round) };
-  }, selector);
 
 /** How the test presses: a tap on a touch laptop, a click on a desktop. */
 type Press = (target: Locator) => Promise<void>;
@@ -124,7 +14,7 @@ type Press = (target: Locator) => Promise<void>;
  * tabs, checking every touch target on the way. Returns the names the HUD has.
  */
 async function walkScopes(browser: Browser, options: BrowserContextOptions, press: Press, allowed?: (t: Target) => boolean): Promise<{ page: Page; hudNames: string[] }> {
-  const page = await openPage(browser, options);
+  const page = await openPage(browser, "/", "Ngón to", options);
   await page.locator("#join-btn:enabled").waitFor();
   await page.locator(".lobby-look:not([hidden]) .doll-preview").waitFor();
   expect(await expectTouchable(page, "#lobby", "lobby", allowed)).toEqual(expect.arrayContaining([".style-btn", ".swatch", "#name", "#join-btn"]));
@@ -203,8 +93,9 @@ test("touch targets (touch laptop 1280×720): every button in the lobby, the HUD
 
 test("touch targets (desktop 1280×720, no touch): the same, but the invite link in the status may be small", async ({ browser }) => {
   test.slow();
-  // The one exception written in docs/design/hud.md: a link in the status line, for a mouse.
-  const inviteLink = (t: Target) => t.tag === "a" && t.inStatus;
+  // The one exception written in docs/design/hud.md: a link in the status line, for a mouse, and only while nothing lies on it
+  // (a covered link still fails).
+  const inviteLink = (t: Target) => t.tag === "a" && t.inStatus && t.onTop;
   const { page, hudNames } = await walkScopes(browser, { viewport: { width: 1280, height: 720 } }, (l) => l.click(), inviteLink);
   expect(hudNames).not.toContain(".action-btn"); // no touch buttons: this is the mouse layout
   // The exception must not hide a link that went missing.

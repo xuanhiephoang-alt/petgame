@@ -1,44 +1,9 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { cleanUpAfterEach, enterLobby, newContext, recordSends, sendFrom, waitForWorld } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T40: the buttons used on the move press only with the main pointer button, and work by keyboard (Enter) too.
-// Helpers below are copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16.
-
-const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-const sendFrom = (page: Page, type: string, message: object = {}) =>
-  page.evaluate(([t, m]) => (window as any).__petgame.room.send(t, m), [type, message] as [string, object]);
-
-/** Notes the type of every message the page sends (as `window.__sent`). */
-async function recordSends(page: Page): Promise<() => Promise<string[]>> {
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__sent = [] as string[];
-    const room = w.__petgame.room;
-    const sendOriginal = room.send.bind(room);
-    room.send = (type: string, message?: unknown) => (w.__sent.push(type), sendOriginal(type, message));
-  });
-  return () => page.evaluate(() => (window as any).__sent as string[]);
-}
 
 /**
  * Counts what the buttons do: the HUD's actions call `game.controls.<name>()` and `game.skillBar.press()` when pressed,
@@ -61,8 +26,7 @@ async function countPresses(page: Page): Promise<(name: string) => Promise<numbe
 
 /** A new device in a world of its own, with an Emberpup following (so the skill bar shows), and the game drawn. */
 async function openWorld(browser: Browser, name: string, options: BrowserContextOptions) {
-  const context = await browser.newContext(options);
-  contexts.push(context);
+  const context = await newContext(browser, options);
   const page = await context.newPage();
   await page.goto("/?quality=low");
   await enterLobby(page, name);

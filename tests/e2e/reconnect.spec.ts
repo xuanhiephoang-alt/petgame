@@ -1,129 +1,14 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
-import { Client, type Room } from "@colyseus/sdk";
+import { expect, test } from "@playwright/test";
+import { Client } from "@colyseus/sdk";
+import { SERVER, cleanUpAfterEach, contexts, enterLobby, observer, observers, openWithSwitch, sendFrom, waitForWorld } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T24: a connection that dies while coming back, and a reconnection try that never answers.
-// The helpers below are copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16.
-
-const SERVER = "http://localhost:2567";
-
-const contexts: BrowserContext[] = [];
-// Players that joined through the SDK without a page (see `observer`): they leave when the test ends, passed or not.
-const observers: Room[] = [];
-test.afterEach(async () => {
-  for (const other of observers.splice(0)) {
-    try {
-      void other.leave(); // not awaited: a room that has already left never answers again
-    } catch {
-      // Its socket was already closed.
-    }
-  }
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-/** Types the name and presses "Vào chơi" once the lobby is unlocked (a press before that would reload the page). */
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-/** Waits until the world is drawn and the lobby has gone; fails at once if the lobby shows a card instead. */
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-const sendFrom = (page: Page, type: string, message: object = {}) =>
-  page.evaluate(([t, m]) => (window as any).__petgame.room.send(t, m), [type, message] as [string, object]);
-
-/** Joins a world as one more player through the SDK, without a page. What it sees is what the server shares with everyone. */
-async function observer(roomId: string, name: string): Promise<Room> {
-  const room = await new Client(SERVER).joinById(roomId, { name });
-  observers.push(room);
-  return room;
-}
-
-/**
- * Opens the game in a fresh browser context (a new device) with a switch on its connection to the server, as in
- * multiplayer.spec.ts (see there for why `routeWebSocket` and the init script):
- * - `cut()` closes the page's sockets with code 4010 and turns away every try, until `restore()` lets the next one through.
- * Two more switches, each for the next connection only (once `restore()` has let it through):
- * - `hangNext()`: the socket opens for the page but is never connected to the server and nothing is sent: the page
- *   sees an open socket that never gets JOIN_ROOM (a Wi-Fi login page, a 4G link that died half way).
- * - `flapNext()`: connects to the server and passes what the page sends, but drops the server's first message
- *   (JOIN_ROOM) and closes both ends: the line dies while the server already took the player back.
- */
-async function openWithSwitch(browser: Browser, path = "/", options: BrowserContextOptions = {}) {
-  const context = await browser.newContext(options);
-  contexts.push(context);
-  let down = false;
-  let hang = false;
-  let flap = false;
-  const sockets: { page: WebSocketRoute; server: WebSocketRoute }[] = [];
-  await context.routeWebSocket(/:2567\//, (ws) => {
-    if (down) return void ws.close({ code: 4010, reason: "test: network down" });
-    if (hang) {
-      hang = false;
-      return; // opened for the page, connected to nothing
-    }
-    const server = ws.connectToServer();
-    sockets.push({ page: ws, server });
-    const flapping = flap;
-    flap = false;
-    let dropped = false;
-    ws.onMessage((message) => void server.send(message));
-    server.onMessage((message) => {
-      if (flapping && !dropped) {
-        dropped = true;
-        void server.close().catch(() => {});
-        void ws.close({ code: 4010, reason: "test: the line died" }).catch(() => {});
-        return;
-      }
-      ws.send(message);
-    });
-    ws.onClose((code, reason) => void server.close({ code, reason }).catch(() => {}));
-    server.onClose((code, reason) => void ws.close({ code, reason }).catch(() => {}));
-  });
-  // The SDK falls back to `new WebSocket(url)` when the browser's class throws on its options; Playwright's stand-in does
-  // not throw and then never connects: this makes it throw like the real one.
-  await context.addInitScript(() => {
-    const Standin = window.WebSocket;
-    window.WebSocket = class extends Standin {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        if (protocols !== undefined && typeof protocols === "object" && !Array.isArray(protocols)) throw new SyntaxError("The subprotocol is invalid.");
-        super(url, protocols);
-      }
-    };
-  });
-  const page = await context.newPage();
-  await page.goto(path + (path.includes("?") ? "&" : "?") + "quality=low");
-  return {
-    page,
-    cut: async () => {
-      down = true;
-      await Promise.all(sockets.splice(0).map(({ server }) => server.close({ code: 4010, reason: "test: network down" }).catch(() => {})));
-    },
-    restore: () => {
-      down = false;
-    },
-    hangNext: () => {
-      hang = true;
-    },
-    flapNext: () => {
-      flap = true;
-    },
-  };
-}
 
 test("connection: a place lost while coming back is taken back by the device token, where the player stood; a second loss within a minute says so instead", async ({ browser }) => {
   test.slow();
-  const { page, cut, restore, flapNext } = await openWithSwitch(browser);
+  const { page, cut, restore, flapNext, used } = await openWithSwitch(browser, "Drifter");
   // Counts loads after the first one (openWithSwitch has already loaded the page).
   let loads = 0;
   page.on("load", () => loads++);
@@ -156,6 +41,7 @@ test("connection: a place lost while coming back is taken back by the device tok
   // The page reloads by itself, enters the same world without a press, and stands where it stood.
   await expect.poll(() => loads, { timeout: 60_000 }).toBe(1);
   await waitForWorld(page);
+  expect(used.flapped, "the flap switch acted on the try after restore").toBe(1);
   expect(page.url()).toContain(`room=${roomId}`);
   const back = await page.evaluate(() => (window as any).__petgame.room.sessionId as string);
   expect(back).not.toBe(sessionId);
@@ -190,7 +76,7 @@ test("connection: a place lost while coming back is taken back by the device tok
 test("connection: a try that opens and never answers is dropped and tried again, so the player is back long before 30 s", async ({ browser }) => {
   test.slow();
   // A phone held upright.
-  const { page, cut, restore, hangNext } = await openWithSwitch(browser, "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, cut, restore, hangNext, used } = await openWithSwitch(browser, "Phone", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Counts loads after the first one (openWithSwitch has already loaded the page).
   let loads = 0;
   page.on("load", () => loads++);
@@ -227,6 +113,7 @@ test("connection: a try that opens and never answers is dropped and tried again,
 
   // The hung try is dropped after about 8 s and the next one gets in: back well inside 20 s, as the same session.
   await expect(page.locator(".net-overlay")).toBeHidden({ timeout: 20_000 });
+  expect(used.hung, "the hang switch acted on the try after restore").toBe(1);
   expect(Date.now() - restoredAt).toBeLessThan(20_000);
   expect(await page.evaluate(() => (window as any).__sawLost)).toBe(false);
   expect(loads).toBe(0);

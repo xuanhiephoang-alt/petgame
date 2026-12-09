@@ -174,7 +174,7 @@ Bảng đóng (bằng bất kỳ cách nào) thì focus rời bảng, phím th�
 Đặt ra ở nhiệm vụ T18 (số đo trong `PLAN.md` của commit kế hoạch T18).
 
 - **Mọi chỗ ngón tay chạm được có vùng chạm ít nhất 44×44 px, ở cả ba khung hình, kể cả desktop**: sảnh, HUD, các bảng, hộp xác nhận. Lý do: máy tính bảng và laptop cảm ứng cũng nhận bố cục desktop.
-  - Ngoại lệ duy nhất: link mời trong ô trạng thái desktop. Nó chỉ hiện trên máy không có màn hình cảm ứng; máy cảm ứng có nút 🔗 Mời bạn. (Test desktop không cảm ứng cho phép đúng chỗ này.)
+  - Ngoại lệ duy nhất: link mời trong ô trạng thái desktop. Nó chỉ hiện trên máy không có màn hình cảm ứng; máy cảm ứng có nút 🔗 Mời bạn. (Test desktop không cảm ứng cho phép đúng chỗ này, và chỉ khi không gì đè lên link: link bị che vẫn làm test hỏng, T16b.)
 - **Hai cách:**
   - Tăng cỡ thật khi có chỗ: nút trong bảng, tab Tủ đồ, ô màu, nút kiểu tóc, ô tên, 🔊, Tự động, nút Bóng, ✕ đóng bảng.
   - Vùng chạm vô hình cao 44 px quanh nút nhỏ hình, khi tăng cỡ làm vỡ bố cục gọn: bốn nút cột phải và 🔗 Mời bạn. Hai vùng chạm không được chồng nhau, nên bốn nút cột phải cách nhau 48 px.

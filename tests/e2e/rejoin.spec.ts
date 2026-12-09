@@ -1,76 +1,9 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
-import { Client, type Room } from "@colyseus/sdk";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { PHONE, boxesOf, cleanUpAfterEach, closedWorld, enterLobby, newContext, observer, playerCount, waitForWorld } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T79: opened at "/" soon after playing with friends, the lobby offers a second button back to that world.
-
-const SERVER = "http://localhost:2567";
-
-// Copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16.
-const contexts: BrowserContext[] = [];
-// Players that joined through the SDK without a page: they leave when the test ends, passed or not.
-const observers: Room[] = [];
-test.afterEach(async () => {
-  for (const other of observers.splice(0)) {
-    try {
-      void other.leave();
-    } catch {
-      // Its socket was already closed.
-    }
-  }
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-/** A phone held upright, with touch. */
-const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-
-async function newContext(browser: Browser, options: BrowserContextOptions = {}): Promise<BrowserContext> {
-  const context = await browser.newContext(options);
-  contexts.push(context);
-  return context;
-}
-
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-const playerCount = (page: Page) => page.evaluate(() => (window as any).__petgame.room.state.players.size as number);
-
-async function observer(roomId: string, name: string): Promise<Room> {
-  const room = await new Client(SERVER).joinById(roomId, { name });
-  observers.push(room);
-  return room;
-}
-
-/** Waits until a world is closed: joining it by id is refused as "not found" (522, not "is locked"). */
-async function closedWorld(roomId: string) {
-  await expect
-    .poll(
-      async () => {
-        try {
-          const probe = await new Client(SERVER).joinById(roomId, { name: "Probe" });
-          await probe.leave();
-          return "open";
-        } catch (err: any) {
-          return err?.code === 522 && !/is locked/.test(String(err?.message)) ? "closed" : `other: ${err?.code} ${err?.message}`;
-        }
-      },
-      { intervals: [1500], timeout: 30_000 },
-    )
-    .toBe("closed");
-}
 
 type Stored = { room: string; friends: boolean; seen: number };
 const worlds = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("petgame:worlds") ?? "null") as Stored[]);
@@ -280,24 +213,12 @@ test("rejoin: the time is written when the page turns hidden while connected, an
 });
 
 const BOXED = ["#lobby h1", "#look", "#name", "#join-btn", "#rejoin-btn"];
-/** Rounded [x, y, width, height] of the lobby's parts (zeros when hidden). */
-const boxes = (page: Page) =>
-  page.evaluate(
-    (sel) =>
-      Object.fromEntries(
-        sel.map((s) => {
-          const r = document.querySelector(s)!.getBoundingClientRect();
-          return [s, [r.x, r.y, r.width, r.height].map(Math.round)];
-        }),
-      ),
-    BOXED,
-  );
 
 test("rejoin: the lobby does not move while joining by the second button, keyboard focus stays on it, and sideways it shares the row of Vào chơi", async ({ browser }) => {
   test.slow();
   const SIDEWAYS = { width: 844, height: 390 };
   const plainPage = await lobbyAt(await newContext(browser, { viewport: SIDEWAYS }));
-  const plain = await boxes(plainPage);
+  const plain = await boxesOf(plainPage, BOXED);
   const offer = await newContext(browser, { viewport: SIDEWAYS, hasTouch: true });
   await offer.addInitScript(() => {
     localStorage.setItem("petgame:worlds", JSON.stringify([{ room: "r1", friends: true, seen: Date.now() - 60_000 }]));
@@ -306,7 +227,7 @@ test("rejoin: the lobby does not move while joining by the second button, keyboa
   // Part 1: with the button the lobby keeps the height it has without it, and the button shares the row.
   const withBtn = await lobbyAt(offer);
   await expect(withBtn.locator("#rejoin-btn")).toBeVisible();
-  const own = await boxes(withBtn);
+  const own = await boxesOf(withBtn, BOXED);
   expect(own["#lobby h1"]).toEqual(plain["#lobby h1"]);
   expect(own["#look"]).toEqual(plain["#look"]);
   expect([own["#name"][0], own["#name"][1], own["#name"][3]]).toEqual([plain["#name"][0], plain["#name"][1], plain["#name"][3]]);
@@ -327,7 +248,7 @@ test("rejoin: the lobby does not move while joining by the second button, keyboa
     await page.setViewportSize({ width, height });
     const rejoin = page.locator("#rejoin-btn");
     await expect(rejoin, label).toBeVisible();
-    const before = await boxes(page);
+    const before = await boxesOf(page, BOXED);
 
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
@@ -351,11 +272,11 @@ test("rejoin: the lobby does not move while joining by the second button, keyboa
     await expect(page.locator("#join-btn"), label).toHaveText("Đang vào...");
     await expect(rejoin, label).toBeVisible();
     await expect(rejoin, label).toHaveAttribute("aria-disabled", "true");
-    expect(await boxes(page), label).toEqual(before);
+    expect(await boxesOf(page, BOXED), label).toEqual(before);
     if (how === "keys") await expect(rejoin, label).toBeFocused();
     await press();
     await expect(page.locator("#join-btn"), label).toHaveText("Đang vào...");
-    expect(await boxes(page), label).toEqual(before);
+    expect(await boxesOf(page, BOXED), label).toEqual(before);
 
     release();
     await expect(page.locator("#join-status"), label).toContainText("Thế giới này đã đóng");

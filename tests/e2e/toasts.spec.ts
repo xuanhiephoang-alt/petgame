@@ -1,44 +1,13 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import { LONGEST_TOASTS, cleanUpAfterEach, enterLobby, newContext, shownToasts, waitForWorld } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T31: where toasts stand while one fades, and what a turning screen does to them.
-// Helpers below are copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16.
-
-const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-/** The texts of the toasts being shown (not fading out), in the order shown. */
-const shownToasts = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud-toasts > .toast:not(.out)")].map((el) => el.textContent ?? ""));
-
-/** The two longest high toasts there are (the boss reward as the server words it, and a level-up with two new skills). */
-const LONGEST_TOASTS = [
-  "Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Emberpup +250 XP",
-  "Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết",
-];
 
 /** A new device in a world of its own, drawn, with the toast of arriving in a region gone. */
 async function openWorld(browser: Browser, name: string, options: BrowserContextOptions): Promise<Page> {
-  const context = await browser.newContext(options);
-  contexts.push(context);
+  const context = await newContext(browser, options);
   const page = await context.newPage();
   await page.goto("/?quality=low");
   await enterLobby(page, name);

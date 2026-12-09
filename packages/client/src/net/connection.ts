@@ -3,7 +3,11 @@ import { GameState, ROOM_NAME, WORLD_LIMIT_ERROR, WORLD_LIMIT_STATUS, type JoinO
 
 export type GameRoom = Room<any, GameState>;
 
-function serverUrl(): string {
+/**
+ * Where the game server is: VITE_SERVER_URL when set (client on its own CDN), the page's own origin on a build (the
+ * server serves it), else Vite dev: the same host on port 2567, http or https like the page.
+ */
+export function serverUrl(): string {
   const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
   if (fromEnv) return fromEnv;
   // A production build is served by the game server itself: same origin.

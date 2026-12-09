@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 import { chromiumLaunchOptions } from "./scripts/chromium.mjs";
 
 export default defineConfig({
@@ -28,6 +29,9 @@ export default defineConfig({
     // 60 s. The caps themselves are tested in packages/server/src/worldLimits.test.ts. The IPv6 /48 cap is lifted
     // too: the browser may reach localhost over ::1, which is one /48 block (0:0:0::/48).
     env: {
+      // The build just made, whatever CLIENT_DIST the shell has (packages/server/src/index.ts reads it); absolute, as the
+      // server starts in packages/server.
+      CLIENT_DIST: fileURLToPath(new URL("./packages/client/dist", import.meta.url)),
       PETGAME_DEBUG: "1",
       PETGAME_DB: ":memory:",
       PETGAME_MAX_WORLDS: "1000",

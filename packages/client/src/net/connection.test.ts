@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MatchMakeError } from "@colyseus/sdk";
 import { WORLD_LIMIT_ERROR } from "@petgame/shared";
-import { inviteLink, joinFailure, lobbyUrl } from "./connection.ts";
+import { inviteLink, joinFailure, lobbyUrl, serverUrl } from "./connection.ts";
 
 /** Pretends the page is open at `href`: lobbyUrl reads the global `location`, which Node does not have (a URL has the same parts). */
 function pageAt(href: string) {
@@ -92,5 +92,42 @@ describe("inviteLink", () => {
     const url = new URL(inviteLink("abc"));
     expect(url.searchParams.get("room")).toBe("abc");
     expect(url.searchParams.get("quality")).toBe("low");
+  });
+});
+
+describe("serverUrl", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("is VITE_SERVER_URL when it is set, whatever the page and the build", () => {
+    vi.stubEnv("VITE_SERVER_URL", "https://game.example:8443");
+    vi.stubEnv("PROD", true);
+    pageAt("http://localhost:2567/");
+    expect(serverUrl()).toBe("https://game.example:8443");
+  });
+
+  it("is the page's own origin on a build", () => {
+    vi.stubEnv("VITE_SERVER_URL", "");
+    vi.stubEnv("PROD", true);
+    pageAt("https://petgame.example/?room=abc");
+    expect(serverUrl()).toBe("https://petgame.example");
+    pageAt("http://192.168.1.20:2567/");
+    expect(serverUrl()).toBe("http://192.168.1.20:2567");
+  });
+
+  it("is port 2567 of the page's host on Vite dev over http", () => {
+    vi.stubEnv("VITE_SERVER_URL", "");
+    vi.stubEnv("PROD", false);
+    pageAt("http://192.168.1.20:5173/?quality=low");
+    expect(serverUrl()).toBe("http://192.168.1.20:2567");
+  });
+
+  it("is port 2567 of the page's host on Vite dev over https, with https", () => {
+    vi.stubEnv("VITE_SERVER_URL", "");
+    vi.stubEnv("PROD", false);
+    pageAt("https://dev.local:5173/");
+    expect(serverUrl()).toBe("https://dev.local:2567");
   });
 });

@@ -1,68 +1,69 @@
 PASS
-# REVIEW: T16 E2E chạy trên bản build thay vì Vite dev, vòng 1
+# REVIEW: T16b Gom helper e2e bị chép vào `tests/e2e/helpers.ts`, vòng 1
 
 ## Kết luận
-Thay đổi đúng PLAN.md, gọn, không làm thừa. Config chỉ còn một webServer: build cây làm việc rồi mới bật server 2567. `LOBBY_SCRIPT` khai báo một chỗ và có canh giữ hỏng to, rõ lý do. Ca `modulepreload` mới thật sự chặn một chunk. Phần sửa trong `multiplayer.spec.ts` đúng các dòng được phép. Không còn lỗi phải sửa. Có ba góp ý về tài liệu; nên áp dụng khi commit, nhưng không chặn.
+Refactor đúng PLAN.md, giữ nguyên hành vi. Helper chung khớp từng chữ với bản gốc; khác bản gốc chỉ ở `export` và ở chỗ gộp `openWithSwitch`, mà phần gộp này cũng đúng thiết kế. Thân test chỉ có các thay đổi được phép (Thiết kế 3). Flake mới `exploring: quest tracker…` là một cuộc đua có sẵn giữa tin nhắn và patch state, không do T16b. Đề xuất mở việc riêng.
 
 ## Lỗi phải sửa
 Không có.
 
-## Đã kiểm (tóm tắt theo yêu cầu)
-1. **Config** (`playwright.config.ts`)
-   - Một webServer với `npm run build && npm run start --workspace=@petgame/server`. Dấu `&&` bảo đảm build xong mới bật server; build hỏng thì server không bật và Playwright báo lỗi.
-   - `vite build` để `emptyOutDir` mặc định (bật), nên `dist/build` không còn chunk cũ.
-   - `reuseExistingServer: false`: khi `npm run dev` hoặc `npm run play` đang giữ 2567, Playwright từ chối chạy thay vì phục vụ một `dist` cũ.
-   - `env` giữ nguyên (`PETGAME_DEBUG=1`, DB `:memory:`, ba trần thế giới 1000). Playwright gộp `env` này với `process.env`.
-   - Timeout 180 s đủ cho build (khoảng 2 s) cộng thời gian khởi động server.
-   - `serviceWorkers: "block"` áp dụng cả cho `browser.newContext()`. Bằng chứng: `page.goto("/…")` theo `baseURL` chạy được trong những context đó. Giờ chặn là bắt buộc vì bản build đăng ký worker; chú thích đã nói đúng như vậy.
-   - CI không cần sửa. Job `e2e` chạy `npm run test:e2e` với `PETGAME_CHROMIUM: playwright`, build đi qua webServer.
-   - `npx playwright test --list` cho 78 test trong 8 file. Không còn `5173`/`VITE`/`[vite]` trong `tests/e2e`.
-2. **`LOBBY_SCRIPT` và ca `modulepreload`**
-   - Regex có thể khớp nhầm một chunk tải lười khác cũng tên `index-<hash>.js`, ví dụ khi sau này import động một file `index.ts`. Hiện `dist/build` chỉ có một file như vậy.
-   - Canh giữ bắt đủ các hướng hỏng:
-     - entry đổi tên (ví dụ `main-*`): hỏng ở "LOBBY_SCRIPT must match the module script";
-     - thêm một chunk `index-*` tải lười: canh giữ `readdirSync` hỏng. Nó dùng cùng mẫu với regex và cùng cấp thư mục, nên đếm đúng những gì regex khớp được;
-     - preload bị khớp nhầm: hỏng (M3 chứng minh);
-     - `base` đổi sang tương đối: `pathname === chunk` không khớp, nên `blocked = 0` và test hỏng.
-   - `lobbyTags` đọc thuộc tính theo tên nên không phụ thuộc thứ tự. Nếu thuộc tính không có dấu nháy thì trả rỗng, và canh giữ hỏng to, không qua âm thầm.
-   - Test không thể qua mà không chặn gì:
-     - `blocked >= 1`;
-     - chữ "Không tải được game" + "Kiểm tra mạng" chỉ đến từ nhánh `HTMLScriptElement` tải hỏng của bộ canh tải. Lỗi của thẻ `<link>` bị bỏ qua, và thẻ "Vẫn đang tải…" có chữ khác;
-     - entry phải trả 200.
-
-     Vậy thẻ lỗi đến từ sự kiện `error` của entry khi chunk con thiếu. Đó đúng là điều T15 cần.
-3. **Bỏ test e2e "Vite dev registers no service worker"**: unit test đủ.
-   - `registerServiceWorker` chỉ được gọi ở một chỗ (`main.ts:292`), và lệnh return sớm theo `PROD` là dòng đầu của hàm.
-   - Unit test "does nothing outside a production build" kiểm cả việc không đọc `navigator.serviceWorker` lẫn không gắn listener, và M7 bắt được.
-4. **Mất gì khi bỏ Vite dev**: xem góp ý 1. Không có lỗi phải sửa ở mục này.
-5. **`multiplayer.spec.ts`**: diff chỉ có:
-   - import từ `./helpers.ts`;
-   - bỏ khai báo `LOBBY_SCRIPT`/`LOBBY_SLOW_MS` cục bộ;
-   - bỏ bộ lọc `[vite]` cùng hai chú thích của `watch`;
-   - chú thích dòng giữ script sảnh;
-   - chú thích `PIXI_ENV_CHUNK`;
-   - JSDoc `openWithSwitch`.
-
-   Đúng danh sách ở bước 2, không đụng vùng trùm/thông báo (T63).
-6. **Tài liệu**
-   - `architecture.md` đúng với mã: server `start` là `tsx src/index.ts` không `watch`, `baseURL` và các trần đều khớp.
-   - Chữ PLAN đề xuất cho dòng E2E của `CLAUDE.md`, dòng "E2E cần cổng…" và `tester.md` cũng khớp mã: e2e chỉ dùng 2567, còn `npm run dev:client` một mình (5173) không xung đột.
-   - Có một thiếu sót; xem góp ý 2.
-7. **Ràng buộc**: `CLAUDE.md`, `.claude/`, `package.json`, `package-lock.json` không đổi; không thêm dependency; `git stash list` rỗng.
+## Đã kiểm
+1. **Hành vi không đổi**
+   - `git diff 975813f` của 8 spec, phần dòng thêm vào gồm:
+     - khối import và `cleanUpAfterEach();`;
+     - `&& t.onTop`;
+     - hai câu `expect(used.…)`;
+     - lời gọi đổi dạng: `openWithSwitch(browser, "Drifter")` / `"Phone"`, `boxesOf(page, BOXED)`, `openPage(browser, "/", "Ngón to", options)`, `newContext(...)` thay cho `browser.newContext` + `contexts.push`;
+     - chú thích mở đầu.
+   - Trong `multiplayer.spec.ts` chỉ thêm import và `cleanUpAfterEach();`. Các hunk bị xoá đúng các khối PLAN liệt kê (3-95, 427-485, 1392, 1448, 2054-2143, 2507, 3116).
+   - `lobby.spec.ts`: `calm` không còn `contexts.push(calm.context())` thừa, nên không bị đẩy vào `contexts` hai lần.
+   - `touchTargets`, `expectTouchable`, `panelFits`, `Target`: `diff` với bản `touchTargets.spec.ts` cũ chỉ khác chữ `export`.
+   - `watch`, `openPage`, `enterLobby`, `join`, `waitForWorld`, `playerCount`: giống bản `multiplayer.spec.ts`. `openPage` gọi `newContext`, tương đương `browser.newContext` + `contexts.push`.
+   - `boxesOf`: là thân của `boxes` cũ, chỉ thêm tham số selector.
+   - `touchTargets.spec.ts`: `openPage` mới mở `"/?quality=low"`, đúng URL của bản cũ; chỉ thêm `watch`.
+2. **`openWithSwitch` gộp**
+   - Thứ tự xử lý: `down` (đóng 4010), rồi `hang` (trả về, không nối server, `used.hung++`), rồi nối server.
+   - Chiều trang → server bị chặn theo `frozen`. Chiều server → trang: chặn theo `frozen` trước, rồi đến nhánh flap (`used.flapped++`, đóng hai đầu), rồi chuyển tin. `onClose` hai chiều như cũ.
+   - Socket bị treo không vào `sockets`, giống bản `reconnect.spec.ts` cũ.
+   - Khi không bật công tắc nào, hành vi giống hệt cả hai bản cũ.
+   - `used` là object sống; hai test đọc nó sau khi trang đã vào lại / overlay đã ẩn.
+   - Ba đột biến D2, D3, D4 đều bị bắt. Riêng D3 chứng minh lỗ hổng cũ: trước T16b, bỏ nhánh `hang` mà test 2 vẫn qua.
+3. **`cleanUpAfterEach()`**
+   - Hàm chỉ đăng ký `test.afterEach` khi được gọi. Mỗi spec gọi đúng một lần ở cấp file (`grep -c` cho 1/1 ở cả 8 file), nên hook gắn vào suite gốc của từng file.
+   - `helpers.ts` không gọi hook ở cấp module. D5 xác nhận hook chạy cho cả `lobby.spec.ts` lẫn `pwa.spec.ts` trong cùng một worker.
+   - Không spec nào dùng `configure`/`fullyParallel`/`beforeAll`. Mỗi worker chạy tuần tự, nên dùng chung `contexts`/`observers`/`pageLog` ở cấp module là an toàn.
+   - Thân hook giữ thứ tự cũ: in log, cho observer rời, đóng context.
+   - `grep` tìm định nghĩa trùng (lệnh của PLAN) in rỗng.
+4. **Flake `exploring: quest tracker, minimap and opening a treasure chest`** (`multiplayer.spec.ts:496`): không do T16b. Lý do:
+   - Trong `systems/world.ts:97-102`, `openChest` xoá rương khỏi state rồi gửi ngay `broadcast(ChestOpened)` và `notify` (`client.send`). Tin nhắn đi ngay, còn patch state (rương mất, gỗ/đá/quả tăng) chỉ đi ở lượt patch kế tiếp (mặc định khoảng 50 ms).
+   - Test chờ toast "Rương báu" rồi đọc `room.state.chests` **một lần** (`page.evaluate`). Đọc ngay sau khi toast hiện mà patch chưa tới thì `open` là false. Máy bận (2 worker, WebGL phần mềm) làm việc này dễ xảy ra hơn.
+   - T16b không đổi thân test này và không đổi gì trên đường chạy của nó. Hook dọn dẹp của `multiplayer.spec.ts` giống hệt bản cũ. `watch` chỉ ghi vào một mảng.
+   - Xem đề xuất ở góp ý 1.
+5. **`serverUrl`**
+   - Mã chạy chỉ đổi ở chỗ thêm `export` và JSDoc.
+   - 4 unit test phủ đủ ba nhánh: `VITE_SERVER_URL`, `PROD`, dev http/https. Mọi ca đều stub `VITE_SERVER_URL` rõ ràng, nên biến có sẵn của máy không lọt vào test. `afterEach` gỡ stub.
+   - Đã chạy `npx vitest run packages/client/src/net/connection.test.ts`: 15/15. D7 a-d đều bị bắt.
+6. **`CLIENT_DIST`**
+   - Đường dẫn tuyệt đối qua `import.meta.url`, trùng giá trị mặc định của `index.ts:12`. Vì vậy khi shell không đặt biến này thì không có gì thay đổi.
+   - `env` của webServer được ưu tiên hơn `process.env`. D8 xác nhận dòng ghim có tác dụng.
+7. **Tài liệu**
+   - `architecture.md` có đủ:
+     - cái giá của việc bỏ Vite dev: stack đã nén; đường dev chỉ còn unit `serverUrl`, `register.test.ts` và test CORS của server, ba thứ này đều có thật;
+     - cảnh báo không chạy `npm run build`/`npm run shots` song song với e2e;
+     - lý do ghim `CLIENT_DIST`;
+     - dòng Helper (`cleanUpAfterEach`, `newContext`, `PHONE`, `recordSends`, `boxesOf`, `LONGEST_TOASTS`, `expectTouchable(…, allowed)`);
+     - dòng `reconnect.spec.ts` và dòng Cắt mạng (`hangNext`, `flapNext`, `used`).
+   - Câu trong `hud.md` đúng với `inviteLink = t.tag === "a" && t.inStatus && t.onTop`, và D1a/D1b chứng minh.
+8. **Ràng buộc**: so với HEAD, `CLAUDE.md`, `.claude/`, `package.json`, `package-lock.json` không đổi; không thêm dependency; `git stash list` rỗng. Thời gian cả suite 512-532 s, so với 520 s trước đó, nằm trong ngưỡng 110 %.
 
 ## Góp ý không bắt buộc
-1. **Ghi lại cái giá của việc bỏ Vite dev.** Hiện chỉ PLAN.md nói tới, `docs/architecture.md` chưa có. Nên thêm một câu vào dòng e2e:
-   - stack lỗi trang là của mã đã nén, vì bản build không có sourcemap; ảnh hưởng nhỏ vì `watch` chỉ ghi `err.message`;
-   - đường chạy riêng của `npm run dev` không còn e2e nào đi qua.
-
-   Lưu ý: PLAN (Thiết kế 1) nói "URL server khi dev (`connection.test.ts`)" là **không đúng**. Nhánh dev của `serverUrl()` (`packages/client/src/net/connection.ts:6-14`, gọi chéo origin tới `hostname:2567`) không có unit test nào. CORS của `/resume` và `/matchmake` thì đã có test server (`http.test.ts:79`, `worldLimits.test.ts:423`). Đề xuất thêm vào TASKS (hoặc T16b): export `serverUrl` rồi thử ba nhánh (`VITE_SERVER_URL`, `PROD`, dev http/https) bằng `vi.stubEnv`.
-2. **Chạy build song song với e2e.** Dòng mới trong `architecture.md` ("sửa client, server hay shared trong lúc chạy không ảnh hưởng lượt đang chạy") đúng với việc sửa file nguồn. Nhưng giờ mọi test đọc `packages/client/dist`. Chạy `npm run build` hay `npm run shots` (không có `--no-build`; shots dùng cổng khác nên chạy song song được) trong lúc e2e chạy sẽ xoá rồi viết lại `dist/` dưới chân server e2e:
-   - có lúc thiếu file;
-   - chunk có hash mới khi nguồn đã đổi, nên trang đang mở tải lười chunk cũ thì gặp 404;
-   - test hỏng chập chờn mà khó hiểu.
-
-   Đề xuất nối thêm vào câu đó: "nhưng đừng chạy `npm run build`/`npm run shots` cùng lúc: chúng xoá và viết lại `dist/` mà server e2e đang phục vụ". Câu này cũng nên vào dòng "Môi trường và lưu ý" của `CLAUDE.md` khi agent chính sửa dòng "E2E cần cổng…".
-3. **Ghi chú M1 trong PROGRESS.md đoán sai test nào qua.** Test duy nhất còn qua dưới M1 là `pwa.spec.ts`, vì nó mở trang bằng `${SERVER}` tuyệt đối. Ca `modulepreload` gọi `request.get("/")` theo `baseURL`, nên dưới M1 nó hỏng. Kết luận của M1 vẫn đúng; nên sửa câu ghi chú cho chính xác.
-4. `multiplayer.spec.ts` JSDoc `openWithSwitch`: sau khi bỏ mệnh đề, dòng "later. A message the page sends while it unloads" bị ngắn; nên ngắt dòng lại (T16b có thể làm).
-5. Chú thích "to be gathered in T16" trong các spec (ví dụ `lobby.spec.ts:7`) giờ nên ghi là T16b. PLAN đã để T16b xoá cùng bản chép, nên chỉ cần nhớ khi làm T16b.
-6. Nếu shell của người chạy có biến `CLIENT_DIST`, server e2e sẽ phục vụ thư mục đó thay vì bản vừa build, vì `index.ts:12` và Playwright gộp `process.env`. Trường hợp hiếm. Muốn chặn thì đặt `CLIENT_DIST` rõ ràng trong `env` của webServer, hoặc ghi một dòng trong tài liệu.
+1. **Việc mới cho TASKS.md** (sửa test, ngoài phạm vi T16b vì PLAN cấm đổi thân test): "test `exploring: quest tracker…` đọc state ngay sau toast nên đua với patch". Cách sửa: thay lần đọc `page.evaluate` duy nhất ở `multiplayer.spec.ts:489-496` bằng
+   ```ts
+   await expect.poll(() => page.evaluate((id) => { … return { open: …, total: … }; }, chest))
+     .toEqual({ open: true, total: expect.any(Number) });
+   ```
+   rồi kiểm `total > 0`. Gọn hơn nữa: `expect.poll` riêng cho `open` rồi cho `total`.
+   - Nên rà thêm các test khác có cùng mẫu "chờ toast/tin nhắn rồi đọc `room.state` một lần". Chúng có cùng cuộc đua.
+   - Có thể ghi một câu vào `architecture.md`, mục e2e: tin nhắn của server đến trước patch state của cùng tick, nên đọc state sau một toast phải dùng `expect.poll`.
+2. Trong `reconnect.spec.ts`, chú thích mở đầu "T24: …" nằm sau `cleanUpAfterEach();`, còn các spec khác để chú thích ngay sau import rồi mới gọi hàm. Chỉ là thứ tự cho đồng đều, không ảnh hưởng gì.
+3. Dòng "Helper" trong `architecture.md` chưa nhắc `watch`, `sendFrom`, `playerCount`, `contexts`/`observers` là export của `helpers.ts`; `observer`/`closedWorld` thì đã có ở dòng Cắt mạng. Có thể thêm cho đủ ở lần sửa tài liệu sau.

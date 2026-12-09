@@ -1,98 +1,30 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Client, type Room } from "@colyseus/sdk";
-import { LOBBY_SCRIPT, LOBBY_SLOW_MS } from "./helpers.ts";
+import {
+  LOBBY_SCRIPT,
+  LOBBY_SLOW_MS,
+  LONGEST_TOASTS,
+  SERVER,
+  cleanUpAfterEach,
+  closedWorld,
+  contexts,
+  enterLobby,
+  expectTouchable,
+  join,
+  observer,
+  observers,
+  openPage,
+  openWithSwitch,
+  panelFits,
+  playerCount,
+  recordSends,
+  sendFrom,
+  shownToasts,
+  waitForWorld,
+  watch,
+} from "./helpers.ts";
 
-const SERVER = "http://localhost:2567";
-
-// Pages render WebGL in software here; close them after each test so they
-// do not keep eating CPU and starve the next test.
-const contexts: BrowserContext[] = [];
-// Players that joined through the SDK without a page (see `observer`): they leave when the test ends, passed or not.
-const observers: Room[] = [];
-// What the pages did (navigations, errors): printed only when a test fails.
-const pageLog: string[] = [];
-test.afterEach(async ({}, testInfo) => {
-  if (testInfo.status !== testInfo.expectedStatus && pageLog.length > 0) console.log(`Page log:\n${pageLog.join("\n")}`);
-  pageLog.length = 0;
-  for (const other of observers.splice(0)) {
-    try {
-      void other.leave(); // not awaited: a room that has already left never answers again
-    } catch {
-      // Its socket was already closed.
-    }
-  }
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-/**
- * Records what a page does into `pageLog`: navigations of the main frame, script errors, console errors,
- * and documents or scripts that failed to load.
- */
-function watch(page: Page, tag: string) {
-  const note = (text: string) => pageLog.push(`${new Date().toISOString().slice(11, 23)} [${tag}] ${text}`);
-  page.on("framenavigated", (frame) => frame === page.mainFrame() && note(`navigated ${frame.url()}`));
-  page.on("pageerror", (err) => note(`pageerror ${err.message}`));
-  page.on("console", (msg) => {
-    if (msg.type() === "error") note(`console.${msg.type()} ${msg.text()}`);
-  });
-  page.on("requestfailed", (request) => {
-    const type = request.resourceType();
-    if (type === "document" || type === "script") note(`requestfailed ${type} ${request.url()} ${request.failure()?.errorText}`);
-  });
-}
-
-/**
- * Opens the game in a fresh browser context (an empty localStorage: a new device); `tag` names the page in the log.
- * `options` shape the device (a phone's screen and touch, say); by default it is the desktop browser.
- */
-async function openPage(browser: Browser, path = "/", tag = "page", options: BrowserContextOptions = {}, before?: (page: Page) => Promise<void>): Promise<Page> {
-  const context = await browser.newContext(options);
-  contexts.push(context);
-  const page = await context.newPage();
-  watch(page, tag);
-  await before?.(page); // e.g. a notch (`safeArea`): set before the page loads
-  // Software-rendered WebGL here: skip post-processing so tests stay fast.
-  await page.goto(path + (path.includes("?") ? "&" : "?") + "quality=low");
-  return page;
-}
-
-/**
- * Types the name and presses "Vào chơi". The lobby is ready when the button is enabled: index.html keeps it locked
- * until main.ts has attached the submit handler, and a press before that would make the browser submit the form
- * itself (the page reloads with an empty name box and the world is never entered).
- * `press` is how to go in: the button, or Enter in the name box (the keyboard way: the form submits itself and the
- * `submit` handler takes it).
- */
-async function enterLobby(page: Page, name: string, press: "click" | "enter" = "click") {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  if (press === "enter") await page.locator("#name").press("Enter");
-  else await page.click("#join-btn");
-}
-
-async function join(browser: Browser, name: string, path = "/", options: BrowserContextOptions = {}, before?: (page: Page) => Promise<void>): Promise<Page> {
-  const page = await openPage(browser, path, name, options, before);
-  await enterLobby(page, name);
-  return page;
-}
-
-/**
- * Waits until the world is drawn and the lobby has gone (main.ts removes it once Game.create is done); fails at once
- * if the lobby shows a card (#join-status) instead.
- */
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
-}
-
-const playerCount = (page: Page) =>
-  page.evaluate(() => (window as any).__petgame.room.state.players.size as number);
+cleanUpAfterEach();
 
 test("5 players share one world and a 6th is turned away, and gets in once a place is free", async ({ browser }) => {
   const host = await join(browser, "Host");
@@ -423,66 +355,6 @@ for (const screen of PHONE_SCREENS) {
     await expect(page.locator(".eat-btn")).toHaveClass(/cooling/);
   });
 }
-
-/**
- * Every touch target a finger can reach under `scope` (buttons, links, inputs, the minimap, the explorer preview) and
- * its hit area: how far from its centre, left-right and up-down, a tap still lands on it (`elementFromPoint`), so an
- * invisible hit area (::before) counts and whatever lies on top does not. A target in a scrolling panel or the lobby
- * is scrolled into view inside it first ("nearest": a panel that fits the screen never scrolls the page).
- */
-const touchTargets = (page: Page, scope: string) =>
-  page.evaluate((scope) => {
-    const targets: { name: string; text: string; box: number[]; onTop: boolean; under: string; hit: { width: number; height: number } }[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>(`${scope} :is(button, a[href], input, .minimap, canvas.doll-preview)`)) {
-      if (!el.checkVisibility({ checkVisibilityCSS: true })) continue;
-      if (el.closest(".party-panel, #lobby")) el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      const r = el.getBoundingClientRect();
-      const cx = Math.round(r.left + r.width / 2);
-      const cy = Math.round(r.top + r.height / 2);
-      const isMe = (x: number, y: number) => {
-        const top = document.elementFromPoint(x, y);
-        return !!top && (top === el || el.contains(top));
-      };
-      const top = document.elementFromPoint(cx, cy);
-      const onTop = isMe(cx, cy);
-      // Counts the pixels from the centre along one axis while a tap would still land on the element (at most 60 a side).
-      const reach = (dx: number, dy: number) => {
-        let n = 0;
-        while (n < 60 && isMe(cx + dx * (n + 1), cy + dy * (n + 1))) n++;
-        return n;
-      };
-      const name = el.id ? `#${el.id}` : el.classList[0] ? `.${el.classList[0]}` : el.tagName.toLowerCase();
-      targets.push({
-        name,
-        text: (el.textContent ?? "").trim().slice(0, 24),
-        box: [r.left, r.top, r.width, r.height].map(Math.round),
-        onTop,
-        under: onTop ? "" : `${top?.tagName.toLowerCase()}.${top?.className}`,
-        hit: onTop ? { width: reach(-1, 0) + reach(1, 0) + 1, height: reach(0, -1) + reach(0, 1) + 1 } : { width: 0, height: 0 },
-      });
-    }
-    return { targets, scrolled: document.scrollingElement!.scrollTop, width: innerWidth, height: innerHeight };
-  }, scope);
-
-/** Checks every touch target under `scope` takes a 44×44 px tap and the page itself did not scroll; returns the target names. */
-async function expectTouchable(page: Page, scope: string, where: string): Promise<string[]> {
-  const found = await touchTargets(page, scope);
-  expect(found.targets.length, `${where}: touch targets found`).toBeGreaterThan(0);
-  const small = found.targets
-    .filter((t) => t.hit.width < 44 || t.hit.height < 44)
-    .map((t) => `${t.name} "${t.text}" ${t.hit.width}x${t.hit.height}${t.onTop ? "" : ` under ${t.under}`}`);
-  expect(small, `${where} (${found.width}x${found.height}): touch targets under 44 px`).toEqual([]);
-  expect(found.scrolled, `${where}: the page scrolled`).toBe(0);
-  return found.targets.map((t) => t.name);
-}
-
-/** Whether a panel lies wholly on screen and has no sideways overflow. */
-const panelFits = (page: Page, selector: string) =>
-  page.evaluate((selector) => {
-    const el = document.querySelector<HTMLElement>(selector)!;
-    const r = el.getBoundingClientRect();
-    return { inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, sideways: el.scrollWidth > el.clientWidth, box: [r.left, r.top, r.right, r.bottom].map(Math.round) };
-  }, selector);
 
 for (const screen of PHONE_SCREENS) {
   test(`touch targets (${screen.name}): every button in the lobby, the HUD, the panels and the dialog takes a 44×44 px tap; the party panel fits with 8 pals`, async ({ browser }) => {
@@ -1389,10 +1261,6 @@ const partyOf = (page: Page) =>
     };
   });
 
-/** Sends a message to the server as the page's player would (the room is exposed on `window.__petgame` for tests). */
-const sendFrom = (page: Page, type: string, message: object = {}) =>
-  page.evaluate(([t, m]) => (window as any).__petgame.room.send(t, m), [type, message] as [string, object]);
-
 /**
  * A weakened wild pal right beside the page's player (test-only hook: 40 px to the right, 1 HP, standing still for 60 s;
  * `species` picks which, else the region decides), and its id: the one pal that is new and at 1 HP (wild pals appear at
@@ -1443,18 +1311,6 @@ async function throwingAt<T>(page: Page, palId: string, wait: () => Promise<T>):
   } finally {
     clearInterval(thrower);
   }
-}
-
-/** Starts a record of the messages this page sends to the server; returns a function that reads their types so far. */
-async function recordSends(page: Page): Promise<() => Promise<string[]>> {
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__sent = [] as string[];
-    const room = w.__petgame.room;
-    const sendOriginal = room.send.bind(room);
-    room.send = (type: string, message?: unknown) => (w.__sent.push(type), sendOriginal(type, message));
-  });
-  return () => page.evaluate(() => (window as any).__sent as string[]);
 }
 
 /**
@@ -2051,97 +1907,6 @@ test("lobby: on a slow network it only says it is still loading, then opens by i
   await expect(bare.locator("#load-noscript")).toHaveText("Cần bật JavaScript để chơi PetGame.");
 });
 
-/**
- * Opens the game in a fresh browser context (a new device) with a switch on its connection to the server, to cut the
- * network the way a phone losing its signal would. Playwright's `routeWebSocket` sits between the page and the real
- * server (it has to be set up before the page loads: the SDK takes the WebSocket class when its module is loaded).
- * - `cut()` closes the page's sockets with code 4010 (what the browser's own "offline" event makes the SDK do), so the
- *   server learns of it at once, and from then on turns away every try to connect, until...
- * - `restore()` lets the next try through.
- * - `freeze()` is the other way a connection fails: the sockets open now stay open but nothing crosses them any more
- *   (no close, no word either way), as on a dead mobile link. Tries made after it go through.
- * Not `context.setOffline`: it leaves an open socket open and the server blind to the loss until its ping runs out 6-9 s
- * later. A message the page sends while it unloads
- * (`pagehide`) does not pass through a route, so a test that closes pages must not use this.
- */
-async function openWithSwitch(browser: Browser, name: string, path = "/", options: BrowserContextOptions = {}) {
-  const context = await browser.newContext(options);
-  contexts.push(context);
-  let down = false;
-  const sockets: { page: WebSocketRoute; server: WebSocketRoute }[] = [];
-  const frozen = new Set<WebSocketRoute>();
-  await context.routeWebSocket(/:2567\//, (ws) => {
-    if (down) return void ws.close({ code: 4010, reason: "test: network down" });
-    const server = ws.connectToServer();
-    sockets.push({ page: ws, server });
-    // Everything crosses both ways (and a close on one side closes the other), unless the socket was frozen.
-    ws.onMessage((message) => void (frozen.has(ws) || server.send(message)));
-    server.onMessage((message) => void (frozen.has(ws) || ws.send(message)));
-    ws.onClose((code, reason) => void server.close({ code, reason }).catch(() => {}));
-    server.onClose((code, reason) => void ws.close({ code, reason }).catch(() => {}));
-  });
-  // The SDK opens its socket with `new WebSocket(url, { headers, protocols })` and, because the browser's own class throws
-  // on that, falls back to `new WebSocket(url)`. Playwright's stand-in for the class does not throw, and then silently never
-  // connects to the server: this makes it throw like the real one. It must come after the route, to wrap the stand-in.
-  await context.addInitScript(() => {
-    const Standin = window.WebSocket;
-    window.WebSocket = class extends Standin {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        if (protocols !== undefined && typeof protocols === "object" && !Array.isArray(protocols)) throw new SyntaxError("The subprotocol is invalid.");
-        super(url, protocols);
-      }
-    };
-  });
-  const page = await context.newPage();
-  watch(page, name);
-  await page.goto(path + (path.includes("?") ? "&" : "?") + "quality=low");
-  return {
-    page,
-    cut: async () => {
-      down = true;
-      await Promise.all(sockets.splice(0).map(({ server }) => server.close({ code: 4010, reason: "test: network down" }).catch(() => {})));
-    },
-    restore: () => {
-      down = false;
-    },
-    freeze: () => sockets.forEach(({ page: socket }) => frozen.add(socket)),
-  };
-}
-
-/**
- * Joins a world as one more player through the SDK, without a page (so without WebGL). What it sees is what the server
- * shares with everyone, so it can tell what the other players' pages do to the world. It leaves when the test ends.
- */
-async function observer(roomId: string, name: string): Promise<Room> {
-  const room = await new Client(SERVER).joinById(roomId, { name });
-  observers.push(room);
-  return room;
-}
-
-/**
- * Waits until a world is closed: joining it by id is refused as "not found" (522, not "is locked"). Send
- * `debug:emptyHold { ms: 0 }` and leave first, or the world stays open for the full hold. A probe that gets in leaves
- * at once; the polls are further apart than the world takes to close, so a probe never holds it open.
- * Waits up to 30 s: if the leave message sent as a page unloads (`pagehide`) is lost, the server takes it for a dropped
- * connection and waits 20 s to reconnect before the world is empty, then closes it within about 1 s.
- */
-async function closedWorld(roomId: string) {
-  await expect
-    .poll(
-      async () => {
-        try {
-          const probe = await new Client(SERVER).joinById(roomId, { name: "Probe" });
-          await probe.leave();
-          return "open";
-        } catch (err: any) {
-          return err?.code === 522 && !/is locked/.test(String(err?.message)) ? "closed" : `other: ${err?.code} ${err?.message}`;
-        }
-      },
-      { intervals: [1500], timeout: 30_000 },
-    )
-    .toBe("closed");
-}
-
 test("connection: a dropped player comes back as themselves, where they stood, with nothing doubled", async ({ browser }) => {
   test.slow();
   const { page, cut, restore } = await openWithSwitch(browser, "Drifter");
@@ -2503,10 +2268,6 @@ test("connection: a connection that goes silent without closing is noticed, and 
   });
   expect(back).toEqual({ mark: "before-silence", sessionId, players: 1 });
 });
-
-/** The texts of the toasts being shown (not fading out), in the order shown. */
-const shownToasts = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud-toasts > .toast:not(.out)")].map((el) => el.textContent ?? ""));
 
 /**
  * The boxes of the toasts, of the HUD parts shown and of my name tag, the right edge of the HUD column and the screen size,
@@ -3112,12 +2873,6 @@ test("short sideways phone (667×375): a full status panel breaks between counts
   await expect(page.locator(".hud-health .hud-actions .invite-btn")).toHaveCount(1);
   await expect(page.locator(".hud-status button")).toHaveCount(0);
 });
-
-/** The two longest high toasts there are (the boss reward as the server words it, and a level-up with two new skills). */
-const LONGEST_TOASTS = [
-  "Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Emberpup +250 XP",
-  "Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết",
-];
 
 /**
  * Upright phones where two toasts may not fit above my name (T62). Per case: the quest (0 = a 57 px tracker, 3 = 86 px),

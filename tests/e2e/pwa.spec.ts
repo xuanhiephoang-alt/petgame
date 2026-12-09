@@ -1,38 +1,16 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { SERVER } from "./helpers.ts";
+import { SERVER, cleanUpAfterEach, enterLobby, newContext, waitForWorld } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // The built game on 2567, like every e2e test since T16. Contexts here turn service workers back on: the config
 // blocks them for every other test. That Vite dev never registers one is a unit test (src/pwa/register.test.ts).
 
-const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
 async function openWithWorkers(browser: Browser, url: string): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ serviceWorkers: "allow" });
-  contexts.push(context);
+  const context = await newContext(browser, { serviceWorkers: "allow" });
   const page = await context.newPage();
   await page.goto(url);
   return { context, page };
-}
-
-// Copied from multiplayer.spec.ts because T63 holds that file; to be gathered into one module in T16/T20.
-async function enterLobby(page: Page, name: string) {
-  await page.locator("#join-btn:enabled").waitFor();
-  await page.fill("#name", name);
-  await expect(page.locator("#name")).toHaveValue(name);
-  await page.click("#join-btn");
-}
-
-async function waitForWorld(page: Page) {
-  const state = await page.waitForFunction(() => {
-    const card = document.getElementById("join-status");
-    if (card && !card.hidden) return card.textContent;
-    return !document.getElementById("lobby") && (window as any).__petgame?.room?.state?.players?.size > 0 ? "ok" : false;
-  });
-  const value = await state.jsonValue();
-  if (value !== "ok") throw new Error(`Still in the lobby: ${value}`);
 }
 
 /** Width and height from the IHDR chunk of a PNG. */

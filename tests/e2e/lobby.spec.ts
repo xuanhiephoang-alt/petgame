@@ -1,19 +1,13 @@
 import { readdirSync } from "node:fs";
-import { expect, test, type BrowserContext, type BrowserContextOptions, type Browser, type Page } from "@playwright/test";
-import { BUILD_DIR, LOBBY_SCRIPT, LOBBY_SLOW_MS, lobbyTags } from "./helpers.ts";
+import { expect, test, type BrowserContextOptions, type Browser, type Page } from "@playwright/test";
+import { BUILD_DIR, LOBBY_SCRIPT, LOBBY_SLOW_MS, PHONE, cleanUpAfterEach, lobbyTags, newContext } from "./helpers.ts";
+
+cleanUpAfterEach();
 
 // T44: the lobby's load watchdog and the nomodule script. No world is entered, so nothing here needs WebGL.
 // Playwright has only Chromium-like engines that all run modules, so "a browser without modules" is made by rewriting
 // the HTML before the page gets it (see oldBrowserPage). Everything runs on the build the e2e server serves.
 
-// Copied from multiplayer.spec.ts and rejoin.spec.ts because T63 holds multiplayer.spec.ts; to be gathered in T16.
-const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((c) => c.close()));
-});
-
-/** A phone held upright, with touch. */
-const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const SIZES = [
   { name: "phone sideways", width: 844, height: 390 },
   { name: "phone upright", width: 390, height: 844 },
@@ -37,8 +31,7 @@ interface Rewrites {
  */
 async function oldBrowserPage(browser: Browser, options: { keepModules?: boolean } & BrowserContextOptions = {}) {
   const { keepModules, ...contextOptions } = options;
-  const context = await browser.newContext(contextOptions);
-  contexts.push(context);
+  const context = await newContext(browser, contextOptions);
   const page = await context.newPage();
   const rewrites: Rewrites = { modules: 0, nomodule: 0, inset: 0, min: 0 };
   await page.route(
@@ -162,8 +155,7 @@ async function expectReloadWordWhole(page: Page, label: string) {
 }
 
 test("lobby: Tải lại stays whole on its line, the alert is assertive, and after a false alarm the focus goes to the name box", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE });
-  contexts.push(context);
+  const context = await newContext(browser, { ...PHONE });
   const page = await context.newPage();
   const release = await holdEntry(page);
   await page.route("**/no-such-file.js", (route) => route.abort());
@@ -200,8 +192,7 @@ test("lobby: Tải lại stays whole on its line, the alert is assertive, and af
   await expect(page.locator("#name")).toBeFocused();
 
   // Control: no false alarm, the watchdog leaves the focus alone.
-  const calm = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-  contexts.push(calm.context());
+  const calm = await (await newContext(browser, { viewport: { width: 1280, height: 720 } })).newPage();
   await calm.goto("/?quality=low");
   await expect(calm.locator("#join-btn")).toBeEnabled({ timeout: 120_000 });
   await expect(calm.locator("#name")).not.toBeFocused();
@@ -245,8 +236,7 @@ test("lobby: a preloaded chunk that cannot load says so at once, keeps the invit
   expect(preloads.filter((href) => LOBBY_SCRIPT.test(href)), "LOBBY_SCRIPT must match only the entry chunk: tighten it").toEqual([]);
   expect(readdirSync(BUILD_DIR).filter((f) => /^index-[\w-]+\.js$/.test(f)), "dist/build must hold one index-*.js: tighten LOBBY_SCRIPT").toHaveLength(1);
 
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  contexts.push(context);
+  const context = await newContext(browser, { viewport: { width: 1280, height: 720 } });
   const page = await context.newPage();
   const chunk = preloads[0];
   const isChunk = (url: URL) => url.pathname === chunk;
