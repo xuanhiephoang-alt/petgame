@@ -26,7 +26,7 @@ export interface FocusOrigin {
   inputWasKey: boolean;
   /** A panel put the focus back after a redraw (see refocus): the new element stands in for the old one. */
   refocused: boolean;
-  /** The element that had the focus before got it from a key press. */
+  /** The element that had the focus before got it from a key press (Keyboard: keyFocused !== null). */
   previousByKeyboard: boolean;
 }
 
@@ -60,10 +60,11 @@ export class Keyboard {
   private held = new Set<string>();
   /** Whether the latest new input was a key press, not an auto-repeat (true), or a pointer (false). */
   private lastInputKey = false;
-  /** The element that got the focus from a key press, if the last focus change was one. */
+  /**
+   * The target of the latest focusin if a key press (or a refocus of a key's focus) put it there, else null: so "the
+   * focus now got it from a key" is keyFocused !== null.
+   */
   private keyFocused: Element | null = null;
-  /** The element that had the focus last. */
-  private lastFocused: Element | null = null;
   /** Reused every call so the per-frame check allocates nothing. */
   private focusState: KeyFocusState = { dialogOpen: false, focusInOpenPanel: false, focusByKeyboard: false };
 
@@ -78,10 +79,9 @@ export class Keyboard {
       const byKey = focusByKeyboard({
         inputWasKey: this.lastInputKey,
         refocused: refocusing,
-        previousByKeyboard: !!this.lastFocused && this.lastFocused === this.keyFocused,
+        previousByKeyboard: this.keyFocused !== null,
       });
       this.keyFocused = byKey ? target : null;
-      this.lastFocused = target;
     }, true);
 
     // Space (attack) and the other action keys belong to the game, not to the HUD button clicked last.

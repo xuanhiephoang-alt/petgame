@@ -1,42 +1,44 @@
 PASS
-# REVIEW: T20b (Phần B của T20: focus bảng Thú khi vẽ lại, thú cấp 30), vòng 3
+# REVIEW: T20c (dọn nhỏ sau T20b), vòng 1
 
 ## Kết luận
-Lỗi vòng 2 đã được sửa đúng chỗ. Chỉ khi bảng tự đặt lại focus lúc vẽ lại (`putFocus` → `refocus`) thì focus mới giữ nguồn gốc cũ; mọi lần đổi focus khác, kể cả hộp xác nhận đóng, vẫn theo phím vừa bấm như luật T19. Tôi đã kiểm lại trên bản build cả lỗi vòng 1, lỗi vòng 2 và các đường mới. Không còn lỗi phải sửa.
+Bỏ `lastFocused` không đổi hành vi. JSDoc và chú thích mới khớp với code. Đoạn "Reached with Tab" sau khi siết đã thực sự đi qua `refocus` theo đường phím, nên M4 không còn lọt. Không có lỗi phải sửa.
 
 ## Lỗi phải sửa (FAIL khi còn mục này)
-Không còn.
+Không có.
 
 ## Góp ý không bắt buộc
-- **`tests/e2e/multiplayer.spec.ts:1508-1509`:** chú thích còn nói "(Keyboard clears it on both)", nhưng vòng 3 đã bỏ việc xoá `lastFocused` khi Tab hoặc `pointerdown`.
-  - Hai đoạn bên dưới vẫn đúng và vẫn có ích: chúng canh rằng một phần tử đã mất không làm sai lần Tab hay cú bấm sau đó.
-  - Chỉ cần sửa lại lý do, ví dụ: "only a redraw's `refocus` carries the origin over".
-- **`packages/client/src/ui/keyboard.ts`, `lastFocused` thừa:** `keyFocused` luôn hoặc bằng đích của lần `focusin` gần nhất, hoặc là `null`. Vì vậy `!!lastFocused && lastFocused === keyFocused` tương đương `keyFocused !== null`.
-  - Có thể bỏ `lastFocused` và dùng `previousByKeyboard: this.keyFocused !== null`.
-  - Nếu giữ lại thì nó chỉ giữ một nút đã gỡ cho đến lần đổi focus kế tiếp: một cây DOM nhỏ, không tích luỹ, không phải rò bộ nhớ.
-- **`multiplayer.spec.ts:1567`:** `.confirm-keep.focus()` không làm gì, vì `openConfirm` đã đặt focus vào nút đó. Có thể bỏ, hoặc ghi chú rằng nó chỉ để chắc chắn.
-- **Sau khi commit:** khi có thời gian, theo dõi `boss bar (phone upright)`. Coder thấy nó hỏng một lần mà không giữ thông báo lỗi; tester chạy lại 10/10 qua. Nếu hỏng lại thì ghi lỗi vào TASKS.md.
+- **`redraw()` chỉ đợi state, chưa đợi DOM** (`tests/e2e/multiplayer.spec.ts`, test "a redraw keeps how the focus got there…").
+  - `redraw()` đợi XP trong state đổi. Còn bảng chỉ vẽ lại khi `hudBridge.updateHud` chạy ở khung hình kế tiếp. Với WebGL phần mềm, khoảng cách này có thể dài hơn một lần `page.evaluate`.
+  - Hệ quả: các kiểm ngay sau `redraw()`, như `paused()` và `.party-action:focus` có đúng 1, có thể chạy trước khi bảng vẽ lại.
+  - Với code đúng, test không thể hỏng oan, vì trước và sau khi vẽ lại kết quả như nhau. Nhưng với đột biến (M2, M4) thì có lúc lọt. Tester bắt được cả hai, nên đây không phải lỗi.
+  - Cách siết: đánh dấu nút đang có focus trước khi vẽ lại, ví dụ `document.activeElement.dataset.old = "1"`. Rồi `waitForFunction` cho tới khi phần tử có focus là một nút mới (`!document.activeElement.dataset.old`). Hoặc đợi chữ XP trên thẻ đổi.
+- **`blur()` trước đoạn "vanished" che một hành vi có từ T19.**
+  - Hành vi: bấm chuột vào chính nút đang có focus do phím thì không có `focusin`. Do đó `keyFocused` giữ nguyên và phím thế giới vẫn dừng.
+  - Điều này lệch với câu trong `docs/design/hud.md`: "Bấm chuột hay chạm vào nút trong bảng không làm tạm dừng".
+  - Lỗi không do T20c gây ra. `blur` ở đây hợp lý, vì đoạn đó kiểm chuyện khác (phần tử đã mất không làm sai lần focus sau).
+  - Nên ghi thành việc mới, ưu tiên thấp, trong TASKS.md. Ví dụ: `pointerdown` trên phần tử đang có focus thì đặt `keyFocused = null`. Kèm một e2e: Tab tới nút, bấm chuột vào nút đó, rồi kiểm `paused()` là `false`.
 
 ## Đã kiểm (để tham khảo)
-- **Câu 1, các đường của cờ `refocus`:**
-  - Spec tạm `/tmp/claude-0/s/327752083339/scratchpad/e2e/repro.spec.ts`, chạy trên bản build:
-    - hộp mở bằng chuột rồi Escape, hoặc Enter trên "Giữ lại": `paused: true`;
-    - bấm chuột "Thả bớt", bấm W, rồi 3 lần vẽ lại liên tiếp: `paused: false`;
-    - thả hết thú từ chỗ khác theo đường chuột: focus ở ✕, `paused: false`;
-    - cùng việc đó theo đường Tab: focus ở ✕, `paused: true`.
-  - Chạm trên điện thoại: `pointerdown` đặt `lastInputKey = false`, nên đường chạm không bao giờ thành "do phím".
-  - `focus()` không bắn `focusin`:
-    - `putFocus` đã bỏ qua khi phần tử đã có focus;
-    - khi trang không có focus, `focusin` (nếu có) đến sau lúc cờ đã tắt, nên theo `lastInputKey`. Giá trị này là `false` sau `blur`, khớp luật "focus trả lại khi quay về không do phím".
-  - `focusin` lồng nhau lúc cờ bật: client không có listener `focus`, `focusout` hay `blur` nào đổi focus. Cờ được tắt trong `finally`.
-- **Câu 3, tài liệu:**
-  - Đoạn T19 (điểm 2: "Escape đóng hộp xác nhận thì focus về 'Thả bớt'" thì phím dừng) và đoạn mới về `refocus` trong `docs/design/hud.md` khớp nhau và khớp code.
-  - Dòng `keyboard.ts` trong `docs/architecture.md` đúng.
-- **Câu 4, không hồi quy:**
-  - Server: `feed` ở `MAX_LEVEL` bị từ chối trước khi trừ bánh; thưởng trùm bỏ "+XP".
-  - Client: ẩn nút Cho ăn cho thú cấp 30.
-  - `focusAfterDraw` qua F1-F10. Bốn góp ý T20 vẫn giữ.
-  - `npm run typecheck` sạch. Unit client `ui/` và `notices.test.ts`: 121/121. Bốn test server liên quan: qua.
-  - `schema.ts`, `messages.ts`, `persistence/`, `package*.json`, `CLAUDE.md`, `.claude/` không đổi. Stash rỗng.
-  - E2E thành 80 test (PLAN ghi 78), vì thêm 2 test cho hai lỗi đã sửa. Đây là lệch hợp lý.
-- **Lệch kế hoạch:** việc đổi `keyboard.ts` đã có lý do trong PROGRESS.md (Vòng sửa 2, 3). Đột biến M1, M2 và đột biến quên tắt cờ đều bị test bắt.
+- **Câu 1, tương đương ở mọi đường:**
+  - `keyFocused` chỉ được gán ở một chỗ: trong `focusin`, bằng đích của lần đó hoặc `null`. Trước T20c, `lastFocused` luôn là đích của lần `focusin` gần nhất. Vì vậy lúc nào cũng có `keyFocused ∈ {lastFocused, null}`. Suy ra `!!lastFocused && lastFocused === keyFocused` ⇔ `keyFocused !== null`.
+  - Lúc khởi động: cả hai cùng là `null`.
+  - Focus về `body` và phần tử cũ bị gỡ: không có `focusin`, nên cả hai không đổi.
+  - Refocus: chuỗi giữ nguồn gốc như trước.
+  - `pointerdown` và Tab (từ vòng 3 của T20b): không đụng tới biến nào trong hai biến này.
+  - Tôi không tìm thấy đường nào khác nhau.
+- **Câu 2, chú thích:**
+  - JSDoc `keyFocused` ("target of the latest focusin… else null") đúng.
+  - `FocusOrigin.previousByKeyboard` ghi đúng chỗ gọi.
+  - Chú thích "Only a redraw's refocus carries the origin over…" đúng với code.
+  - `grep lastFocused` trong `packages/*/src`, `docs`, `tests`: rỗng.
+- **Câu 3, đoạn test được siết:**
+  - Có nghĩa: Tab lần hai rơi vào nút trên thẻ, là nút bị thay khi vẽ lại, nên test đi qua `refocus` với `previousByKeyboard`. Theo PROGRESS.md, M4 và M5 đều bị bắt.
+  - Không giòn: thứ tự Tab ("Thả bớt", ✕, rồi nút dùng được đầu tiên của thẻ) cố định trong DOM. Tôi chạy độc lập hai test focus: 2/2 qua.
+  - `blur` là cần, xem góp ý ở trên.
+- **Câu 4:** `toBeFocused` trên `.confirm-keep` kiểm thật việc `openConfirm` đặt focus vào nút đó. Nó thay một lệnh `focus()` vốn không làm gì. M6 bị bắt.
+- **Câu 5, ràng buộc trong CLAUDE.md:**
+  - Chỉ đổi `keyboard.ts`, `multiplayer.spec.ts` và `PROGRESS.md`. `shared`, `server`, `docs`, `CLAUDE.md`, `.claude/`, `package*.json` không đổi. Stash rỗng.
+  - `tsc` cho client và e2e sạch. `keyboard.test.ts` cộng `party.test.ts`: 17/17.
+  - Không nới test nào. Số e2e vẫn 80.
+  - Lệch kế hoạch (siết test có sẵn) đã có lý do trong PROGRESS.md.

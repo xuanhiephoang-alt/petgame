@@ -1499,14 +1499,20 @@ test("party: a redraw keeps how the focus got there: a click's keeps the keys on
   expect(await assignments()).toBe(assigned);
 
   // Reached with Tab, then a redraw: the keys stay off, as before.
+  // (Tab twice: the first goes to ✕, which a redraw leaves alone; the second lands on a card's button, which it replaces.)
   await page.locator(".party-release-toggle").focus();
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".pals-panel .party-card .party-action:focus")).toHaveCount(1);
   await expect.poll(paused).toBe(true);
   await redraw();
+  await expect(page.locator(".pals-panel .party-card .party-action:focus")).toHaveCount(1);
   expect(await paused()).toBe(true);
+  // Leave nothing focused, so a click below lands on a button that did not have the focus already.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
 
-  // The origin is carried over only from an element that is still the latest: a vanished one must not leak into a Tab or a
-  // click that comes later (Keyboard clears it on both). Three pals, so two are left after one is let go.
+  // Only a redraw's refocus carries the origin over: a focus whose element then vanished must not leak into a Tab or a
+  // click that comes later (both follow the input that made them). Three pals, so two are left after one is let go.
   await sendFrom(page, "debug:givePal", { species: "pebblet", level: 5 });
   await sendFrom(page, "debug:givePal", { species: "bubbloon", level: 5 });
   await expect.poll(async () => (await partyOf(page)).ids).toHaveLength(4);
@@ -1564,7 +1570,7 @@ test("party: a dialog opened with the mouse and closed with a key stops the worl
   // Enter on "Giữ lại" (focused by the dialog, which a click opened): the same.
   await page.locator(".party-card .party-action.release").click();
   await expect(dialog).toBeVisible();
-  await page.locator(".confirm-keep").focus();
+  await expect(page.locator(".confirm-keep")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(toggle).toBeFocused();
