@@ -1474,14 +1474,15 @@ test("party: a redraw keeps how the focus got there: a click's keeps the keys on
     const { room } = (window as any).__petgame;
     return room.state.players.get(room.sessionId).pals.map((p: any) => p.assignment).join(",");
   });
-  const xps = () => page.evaluate(() => {
-    const { room } = (window as any).__petgame;
-    return room.state.players.get(room.sessionId).pals.map((p: any) => p.xp).join(",");
-  });
+  // Marks the focused card button, then waits for a focused card button without the mark: the panel was drawn again.
   const redraw = async () => {
-    const before = await xps();
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".pals-panel .party-card"))).toBe(true);
+    await page.evaluate(() => ((document.activeElement as HTMLElement).dataset.old = "1"));
     await sendFrom(page, "debug:xp", { amount: 1 });
-    await expect.poll(xps).not.toBe(before);
+    await page.waitForFunction(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a?.closest(".pals-panel .party-card") && a.dataset.old === undefined;
+    });
   };
 
   // Clicked with the mouse, then a world key, then a redraw: the keys stay on and Space attacks.
@@ -1508,8 +1509,6 @@ test("party: a redraw keeps how the focus got there: a click's keeps the keys on
   await redraw();
   await expect(page.locator(".pals-panel .party-card .party-action:focus")).toHaveCount(1);
   expect(await paused()).toBe(true);
-  // Leave nothing focused, so a click below lands on a button that did not have the focus already.
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
 
   // Only a redraw's refocus carries the origin over: a focus whose element then vanished must not leak into a Tab or a
   // click that comes later (both follow the input that made them). Three pals, so two are left after one is let go.
@@ -1540,6 +1539,63 @@ test("party: a redraw keeps how the focus got there: a click's keeps the keys on
   await cards.first().locator(".party-action:not([disabled])").first().click();
   expect(await paused()).toBe(false);
   await redraw();
+  expect(await paused()).toBe(false);
+});
+
+test("party: a click or a tap on the button the keyboard focused gives the world's keys back", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Pointer", "/", { viewport: { width: 1280, height: 720 }, hasTouch: true });
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 5 });
+  await sendFrom(page, "debug:givePal", { species: "emberpup", level: 5 });
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit", "emberpup"]);
+  const sent = await recordSends(page);
+  const paused = () => page.evaluate(() => (window as any).__petgame.game.keyboard.paused() as boolean);
+  const toggle = page.locator(".party-release-toggle");
+  await page.locator(".party-btn").tap();
+  await expect(toggle).toBeVisible();
+  // The keyboard brings the focus to "Thả bớt": the keys are the panel's.
+  const byKey = async () => {
+    await page.locator(".party-btn").focus();
+    await page.keyboard.press("Tab");
+    await expect(toggle).toBeFocused();
+    await expect.poll(paused).toBe(true);
+  };
+
+  // (A) A mouse click on that very button: no focusin, yet the keys run again.
+  await byKey();
+  await toggle.click();
+  await expect(toggle).toBeFocused();
+  expect(await paused()).toBe(false);
+  await toggle.click(); // release mode off again
+
+  // (B) The same by touch.
+  await byKey();
+  await toggle.tap();
+  expect(await paused()).toBe(false);
+  await toggle.tap();
+
+  // (C) The same on a card's button, whose click redraws the panel: the redraw keeps the mouse's origin.
+  await byKey();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const focused = page.locator(".pals-panel .party-card .party-action:focus");
+  await expect(focused).toHaveCount(1);
+  await expect.poll(paused).toBe(true);
+  await page.evaluate(() => ((document.activeElement as HTMLElement).dataset.old = "1"));
+  await focused.click();
+  await page.waitForFunction(() => {
+    const a = document.activeElement as HTMLElement | null;
+    return !!a?.closest(".pals-panel .party-card") && a.dataset.old === undefined;
+  });
+  expect(await paused()).toBe(false);
+  await page.keyboard.press(" ");
+  await expect.poll(sent).toContain("attack");
+
+  // (D) A tap on a HUD button outside the panel (a regression check).
+  await byKey();
+  await page.locator(".btn-attack").tap();
   expect(await paused()).toBe(false);
 });
 

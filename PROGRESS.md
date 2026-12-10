@@ -1,34 +1,35 @@
 # PROGRESS
 
-## T20c: coder (dọn nhỏ sau T20b)
-- [x] `tests/e2e/multiplayer.spec.ts`: sửa chú thích "(Keyboard clears it on both)" thành "(both follow the input that made them)" theo PLAN.
-- [x] `packages/client/src/ui/keyboard.ts`: bỏ `lastFocused` (trường, gán trong `focusin`); caller truyền `previousByKeyboard: this.keyFocused !== null`; JSDoc của `keyFocused` và `FocusOrigin.previousByKeyboard` cập nhật. Chữ ký `focusByKeyboard`, `refocus`, `putFocus` không đổi. `grep -rn lastFocused docs packages/*/src tests`: không còn.
-- [x] `.confirm-keep.focus()` thay bằng `await expect(page.locator(".confirm-keep")).toBeFocused();`.
-- Lệch kế hoạch (siết test có sẵn, không thêm test; vẫn 80 test): đột biến M4 (`previousByKeyboard: false`) ban đầu KHÔNG làm hỏng test nào, vì trong đoạn "Reached with Tab" Tab chỉ tới ✕, nút mà lần vẽ lại không thay, nên không có `refocus`. Sửa đoạn đó trong "a redraw keeps how the focus got there…": Tab hai lần (tới nút trên thẻ, bị thay khi vẽ lại), kiểm `.party-action:focus` còn một trước và sau khi vẽ lại, rồi `blur` trước đoạn "vanished" (nếu không, cú bấm đầu rơi đúng nút đang có focus do phím nên không có `focusin` mới và `paused` đúng là `true`).
+## T20d: coder (một lần nhấn chuột hoặc chạm kết thúc focus do phím)
+- [x] `packages/client/src/ui/keyboard.ts`: listener `pointerdown` đặt thêm `this.keyFocused = null` (kèm chú thích); JSDoc của `keyFocused` ghi "A pointerdown anywhere also clears it". Không đổi `focusByKeyboard`, `FocusOrigin`, `refocus`, `worldKeysPaused`, `party.ts`.
+- [x] `tests/e2e/multiplayer.spec.ts`:
+  - "a redraw keeps how the focus got there…": `redraw()` đánh dấu `data-old` lên nút đang có focus rồi đợi một nút thẻ có focus không còn dấu (bỏ `xps()`); bỏ đoạn `blur` T20c thêm; giữ hai `blur` trong khối "vanished".
+  - Test mới "party: a click or a tap on the button the keyboard focused gives the world's keys back" (trang 1280×720, `hasTouch`): (A) chuột vào đúng "Thả bớt" do Tab, (B) chạm, (C) Tab thêm hai lần tới nút thẻ, bấm chuột vào chính nó, bảng vẽ lại, `paused()` false và Space gửi `attack`, (D) chạm `.btn-attack`. Thứ tự Tab `.party-btn` → "Thả bớt" → ✕ → nút thẻ đúng như giả định.
+- [x] Tài liệu: `docs/design/hud.md` (gạch đầu dòng T20d), `docs/architecture.md` (dòng `keyboard.ts`).
 
 ### Đột biến (hoàn tác từ bản sao, `cmp` sạch cho keyboard.ts, party.ts, multiplayer.spec.ts)
-Lệnh: `npx playwright test -g "a redraw keeps how the focus|a dialog opened with the mouse" --workers=1`
+Lệnh: `npx playwright test -g "gives the world's keys back|a redraw keeps how the focus" --workers=1`
 | # | Đột biến | Kết quả |
 |---|---|---|
-| M1 | luật "cũ bị ẩn/gỡ thì thừa hưởng" (cần `lastFocused` tạm) | HỎNG: "a dialog opened…" ở `paused()` true sau Escape (dòng 1568); "a redraw keeps…" ở đoạn chuột (dòng 1528) |
-| M2 | `putFocus` gọi `el.focus()` | HỎNG: "a redraw keeps…" ở `paused()` false sau chuột, W, vẽ lại (dòng 1496) |
-| M3 | `refocus` không tắt cờ | HỎNG: "a redraw keeps…" ở đoạn Tab (dòng 1507) |
-| M4 | `previousByKeyboard: false` | HỎNG sau khi siết test: "a redraw keeps…" ở `paused()` true sau vẽ lại (dòng 1510) |
+| MD1 | bỏ `this.keyFocused = null` | HỎNG: test mới `paused()` false (dòng 1570, đoạn A); "a redraw keeps…" cũng hỏng (dòng 1527) |
+| MD2 | chỉ xoá khi `pointerType === "mouse"` | HỎNG: test mới ở đoạn B (dòng 1576); test cũ qua |
+| MD3 | `putFocus` gọi `el.focus()`, `--repeat-each=5` | HỎNG 5/5 ở `paused()` false sau chuột, W, `redraw()` (dòng 1497) |
+| MD4 | `previousByKeyboard: false`, `--repeat-each=5` | HỎNG 5/5 ở "Reached with Tab, then a redraw" (dòng 1511) |
+| MD5 | `render()` bỏ `putFocus` | HỎNG trong `redraw()`: ở câu kiểm đầu hàm (focus không còn ở nút thẻ, dòng 1479), không phải ở hết giờ `waitForFunction`; vẫn là `redraw()` chặn |
 
 ### Kiểm tra
-- typecheck ✓, test ✓ (867 test, 54 file), build ✓, `--list`: 80 test, 8 file.
-- E2E đầy đủ: 80 passed, 9 phút 18 giây; `boss bar (phone upright…)` không hỏng lần này.
-- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t20c-backup/` (bản gốc và `good/`).
+- typecheck ✓, `npm test` ✓ (867 test, 54 file; `keyboard.test.ts` và `party.test.ts` không sửa, 17 test qua), build ✓, `--list`: 81 test.
+- E2E đầy đủ: 81 passed, 9 phút 49 giây; `boss bar (phone upright)` không hỏng.
+- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t20d-backup/`.
 
-## Kiểm thử vòng 1 (T20c): PASS
-- typecheck ✓   test ✓ (867, 54 file)   build ✓   e2e ✓ (80/80, 12,3 phút với `--trace retain-on-failure`; log ở `/tmp/claude-0/s/327752083339/scratchpad/e2e-T20c.log`)   photo3d (không chạy)
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch; `keyboard.ts`, `party.ts`):
-  - M1 (luật "ẩn/gỡ thì thừa hưởng" dựng tạm): "a redraw keeps…" hỏng ở dòng 1528, "a dialog opened with the mouse…" hỏng ở dòng 1568.
-  - M2 (`putFocus` gọi `el.focus()`): hỏng ở dòng 1496. M3 (`refocus` không tắt cờ): hỏng ở dòng 1507.
-  - M4 (`previousByKeyboard: false`): hỏng ở dòng 1510. M5 (`previousByKeyboard: true`): hỏng ở dòng 1492.
-  - M6 (`openConfirm` bỏ `keepButton.focus()`): hỏng ở `toBeFocused` dòng 1573.
-  - Không đột biến nào lọt. `keyboard.test.ts` + `party.test.ts`: 17/17 qua, không sửa.
-- Đoạn test coder siết ("Reached with Tab"): có nghĩa. Trước đó Tab chỉ tới ✕ (nút vẽ lại không thay), nên M4 lọt; giờ Tab hai lần tới nút trên thẻ (bị thay khi vẽ lại) và kiểm `.party-action:focus` = 1 trước/sau vẽ lại. `blur` cuối đoạn là cần thiết (cú bấm sau đó phải rơi vào nút chưa có focus). Thứ tự Tab (✕ rồi nút đầu thẻ) là cố định trong DOM nên không giòn; `--repeat-each=5 --workers=1` cho hai test focus: 10/10.
-- Theo dõi boss bar: `boss bar (phone upright)` `--repeat-each=10 --workers=1 --trace retain-on-failure`: 10/10 qua (log `boss-bar.log`), và qua trong lần chạy đầy đủ (80/80). Không có lỗi để ghi.
-- Tiêu chí: `grep lastFocused packages docs` rỗng; không còn "Keyboard clears it on both"; không còn `confirm-keep").focus()` (là `toBeFocused`); `--list` 80 test; chỉ đổi `keyboard.ts` và `multiplayer.spec.ts` (cộng `PROGRESS.md`), `keyboard.test.ts` không đổi; chữ ký `focusByKeyboard`/`FocusOrigin`/`refocus` giữ nguyên.
-- Ràng buộc: `CLAUDE.md`, `.claude/`, `package-lock.json` không đổi; không `git stash`; không còn tiến trình nền. Ghi chú: lần chạy e2e đầu (có `tee`) bị `timeout 598` cắt ở test 68/80 (không lỗi), chạy lại đầy đủ ở nền cho kết quả trên.
+## Kiểm thử vòng 1 (T20d): PASS
+- typecheck ✓   test ✓ (867, 54 file)   build ✓   e2e ✓ (81/81, 14,0 phút với `--trace retain-on-failure`, log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T20d.log`; `boss bar (phone upright)` không hỏng)   photo3d (không chạy)
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch):
+  - MD1 (bỏ `keyFocused = null` ở `pointerdown`): test mới hỏng ở (A), dòng 1570.
+  - MD2 (chỉ xoá khi `pointerType === "mouse"`): hỏng ở (B) chạm, dòng 1576.
+  - MD3 (`putFocus` gọi `el.focus()`, `--repeat-each=5`): "a redraw keeps…" hỏng 5/5 ở dòng 1497 (`paused()` false).
+  - MD4 (`previousByKeyboard: false`, `--repeat-each=5`): hỏng 5/5 ở dòng 1511 (`paused()` true).
+  - MD5 (`render()` bỏ `putFocus`): hỏng ở câu kiểm đầu của `redraw()` (dòng 1479, focus không còn trên thẻ), không phải ở chỗ hết giờ: vẫn bị bắt, và sớm hơn dự kiến của PLAN (không phải lỗi).
+- `--repeat-each=5 --workers=1` cho test mới và "a redraw keeps…": 10/10.
+- Không hồi quy (10/10 qua): "by touch alone", "keys: a dialog or a panel…", `touch (phone …)`, `buttons (…)` (Đánh, Bắt), "a dialog opened with the mouse…", "hands the focus back", "let a pal go". Hộp xác nhận mở bằng phím rồi bấm chuột "Giữ lại" (probe tạm, đã xoá): đang mở `paused` true; sau khi đóng bằng chuột `paused` false và focus về "Thả bớt": đúng luật (chuột trả phím cho thế giới).
+- Tiêu chí: chỉ đổi `keyboard.ts`, `multiplayer.spec.ts`, `hud.md`, `architecture.md` (cộng `PROGRESS.md`); `--list` 81 test; không nới test (đoạn `blur` bị bỏ vì `pointerdown` giờ xử lý đúng trường hợp đó, và `redraw()` chặt hơn). `CLAUDE.md`, `.claude/`, `package-lock.json` không đổi; không `git stash`; không còn tiến trình nền.

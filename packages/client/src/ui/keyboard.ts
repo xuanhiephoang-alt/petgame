@@ -62,7 +62,7 @@ export class Keyboard {
   private lastInputKey = false;
   /**
    * The target of the latest focusin if a key press (or a refocus of a key's focus) put it there, else null: so "the
-   * focus now got it from a key" is keyFocused !== null.
+   * focus now got it from a key" is keyFocused !== null. A pointerdown anywhere also clears it.
    */
   private keyFocused: Element | null = null;
   /** Reused every call so the per-frame check allocates nothing. */
@@ -73,7 +73,12 @@ export class Keyboard {
     window.addEventListener("keydown", (e) => {
       if (!e.repeat) this.lastInputKey = true;
     }, true);
-    window.addEventListener("pointerdown", () => (this.lastInputKey = false), true);
+    // A press of any pointer is a new input: even on the element the keyboard focused (no focusin then), the focus is
+    // no longer the keyboard's, so the world's keys run again (T20d).
+    window.addEventListener("pointerdown", () => {
+      this.lastInputKey = false;
+      this.keyFocused = null;
+    }, true);
     document.addEventListener("focusin", (e) => {
       const target = e.target as Element;
       const byKey = focusByKeyboard({

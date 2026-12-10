@@ -170,6 +170,7 @@ Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng
 - Mở bảng bằng chuột rồi vẫn đi, đánh như thường. Space sau cú bấm chuột vẫn là đánh, không bấm lại nút vừa bấm.
 - Lý do: người chơi desktop hay mở Chế tạo hay Tủ đồ trong lúc đi tới trại. Nếu cú bấm chuột làm dừng phím thì họ phải bấm ra thế giới mới đi tiếp được.
 - Người dùng bàn phím thì cần Tab, Space, Enter cho bảng. Vì vậy chỉ focus do bàn phím mới dừng phím. Cách nhận biết thao tác gần nhất là phím hay `pointerdown`, không dùng `:focus-visible`: Chromium bật nó khi bấm bất kỳ phím nào, kể cả W.
+- Kể cả bấm hay chạm vào đúng nút đang có focus do phím (T20d): mọi lần nhấn chuột, chạm hay bút, ở đâu cũng vậy, làm focus hiện tại thôi tính là do phím, nên phím thế giới chạy lại. Muốn bảng giữ phím lần nữa thì Tab (hoặc một phím làm bảng trả focus). Lần vẽ lại sau đó giữ nguồn gốc "chuột" như mọi focus do chuột.
 
 **Ngoài phạm vi, giữ như cũ:**
 - Nút HUD ngoài bảng (🔊, 🫐 Ăn, nút cột phải, thanh chiêu) không làm tạm dừng.
