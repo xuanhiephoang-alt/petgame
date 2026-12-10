@@ -35,6 +35,7 @@ export const NOTICES = {
   released: (name: string): NoticeMessage => ({ kind: "done", text: `Đã thả ${name}. Tạm biệt! 👋` }),
   noSnacks: (icon: string, name: string): NoticeMessage => ({ kind: "refused", text: `Hết ${icon} ${name}` }),
   fed: (name: string, xp: number): NoticeMessage => ({ kind: "done", text: `${name} ăn ngon lành! +${xp} XP` }),
+  palMaxLevel: (name: string, level: number): NoticeMessage => ({ kind: "refused", text: `${name} đã đạt cấp tối đa (${level}), không cần ăn thêm` }),
   palResting: (name: string, seconds: number): NoticeMessage => ({ kind: "refused", text: `${name} đang nghỉ, còn ${seconds} giây` }),
 
   // systems/skills.ts

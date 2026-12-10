@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { worldKeysPaused } from "./keyboard.ts";
+import { focusByKeyboard, worldKeysPaused } from "./keyboard.ts";
 
 describe("worldKeysPaused", () => {
   it("pauses in an open dialog whatever the focus", () => {
@@ -24,5 +24,18 @@ describe("worldKeysPaused", () => {
 
   it("does not pause with nothing going on", () => {
     expect(worldKeysPaused({ dialogOpen: false, focusInOpenPanel: false, focusByKeyboard: false })).toBe(false);
+  });
+});
+
+describe("focusByKeyboard", () => {
+  it("follows the latest input when the focus was not put back by a redraw", () => {
+    expect(focusByKeyboard({ inputWasKey: true, refocused: false, previousByKeyboard: false })).toBe(true);
+    expect(focusByKeyboard({ inputWasKey: false, refocused: false, previousByKeyboard: true })).toBe(false);
+  });
+
+  it("hands the old focus's origin to the element put back by a redraw, whatever key was pressed since", () => {
+    expect(focusByKeyboard({ inputWasKey: true, refocused: true, previousByKeyboard: false })).toBe(false);
+    expect(focusByKeyboard({ inputWasKey: false, refocused: true, previousByKeyboard: true })).toBe(true);
+    expect(focusByKeyboard({ inputWasKey: true, refocused: true, previousByKeyboard: true })).toBe(true);
   });
 });

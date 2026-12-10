@@ -120,7 +120,8 @@ test("a captured pal follows the player and shows in the party panel", async ({ 
   await expect.poll(async () => (await me()).assignments).toContain("work");
 
   // Everything comes back after a reload (same device token in localStorage).
-  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
+  // Coming back on this device ends the old session and saves it before the profile is read (onJoin → endSession →
+  // removePlayer; a drop also saves at its shelter): no need to wait out the 2 s batch.
   await page.reload();
   await enterLobby(page, "Tamer");
   await waitForWorld(page);
@@ -571,7 +572,8 @@ test("explorer: a look picked in the lobby, clothes and weapons from the wardrob
   expect([13, Math.round(13 * 1.6)]).toContain(hit); // the bow's damage, or a critical hit
 
   // After a reload the lobby shows the same look and the clothes are kept.
-  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
+  // Coming back on this device ends the old session and saves it before the profile is read (onJoin → endSession →
+  // removePlayer; a drop also saves at its shelter): no need to wait out the 2 s batch.
   await page.reload();
   await expect(page.locator('.style-btn.active[data-hair="curly"]')).toBeVisible();
   await enterLobby(page, "Stylist");
@@ -601,8 +603,8 @@ test("gameplay: chop a tree, dash, and knock out a dizzy pal", async ({ browser 
     return { index: t.index as number };
   });
   await page.waitForTimeout(800);
-  // Space hits the nearest wild pal within its weapon's reach (48 px bare-handed) before it chops: press only while none is within 100 px,
-  // so a wandering pal (95 px/s at most) cannot step into reach before the press lands.
+  // Space hits the nearest wild pal within its weapon's reach (48 px bare-handed) before it chops: press only
+  // while none is within 100 px, so a wandering pal (95 px/s at most) cannot step into reach before the press lands.
   const wildPalsNear = (radius: number) => page.evaluate((radius) => {
     const { room } = (window as any).__petgame;
     const p = room.state.players.get(room.sessionId);
@@ -839,7 +841,8 @@ test("pack leaders: a caught leader keeps its ★ on its card, its name tag and 
   await expect(page.locator(".labels > .label.companion.alpha", { hasText: "Frostfang" })).toHaveText("★ Lv 19 Frostfang");
 
   // After a reload (the same device), it is still one.
-  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
+  // Coming back on this device ends the old session and saves it before the profile is read (onJoin → endSession →
+  // removePlayer; a drop also saves at its shelter): no need to wait out the 2 s batch.
   await page.reload();
   await enterLobby(page, "Thuần");
   await waitForWorld(page);
@@ -1215,6 +1218,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect.poll(async () => (await partyOf(page)).ids).toHaveLength(0);
   await expect(page.locator(".party-empty")).toBeVisible();
   await expect(toggle).toBeHidden();
+  await expect(page.locator(".pals-panel .party-close")).toBeFocused(); // "Thả bớt" had it and is gone: ✕ takes it, not the page
 
   // 30 pals fill the party: the button turns yellow and says so.
   await page.keyboard.press("Escape");
@@ -1291,8 +1295,10 @@ async function spawnFullPal(page: Page, species: string): Promise<string> {
     });
     return found;
   }, before);
-  await expect.poll(spawned).toHaveLength(1);
-  return (await spawned())[0];
+  // Keeps the value the poll saw: no second read.
+  let found: string[] = [];
+  await expect.poll(async () => (found = await spawned())).toHaveLength(1);
+  return found[0];
 }
 
 /**
@@ -1389,6 +1395,31 @@ test("party: the dialog hands the focus back, closes with its pal and keeps its 
   await page.keyboard.press("q");
   await expect(panel).toBeVisible();
   await expect(page.locator(".party-action.release")).toHaveCount(0);
+
+  // The list drawn again keeps the keyboard where it was: the same pal's card, or the next card when that pal is gone, or ✕ once none is left.
+  const action = (palId: string, act: string) => page.locator(`.party-card[data-pal-id="${palId}"] .party-action[data-action="${act}"]`);
+  const [, bubbloon] = (await partyOf(page)).ids; // leaf is ids[0]
+  // Not in the panel: a redraw does not pull the focus in.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await sendFrom(page, "summon", { palId: bubbloon });
+  await expect(action(bubbloon, "rest")).toBeVisible(); // drawn again
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await sendFrom(page, "summon", { palId: leaf }); // back as it was: Leafkit follows, Bubbloon rests
+  await expect(action(leaf, "rest")).toBeVisible();
+  // By keys: from "Thả bớt", Tab past ✕ to the Leafkit's first usable button, "Cho về" ("Làm việc" is locked: no camp).
+  await toggle.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(action(leaf, "rest")).toBeFocused();
+  await page.keyboard.press("Enter"); // sent back: its card is drawn again, "Đi theo" in place of "Cho về"
+  await expect(action(leaf, "summon")).toBeFocused();
+  // Its pal let go from elsewhere: the card now first (the Bubbloon's) takes the focus.
+  await sendFrom(page, "release", { palId: leaf });
+  await expect(action(bubbloon, "summon")).toBeFocused();
+  // The last one goes too: the panel says it is empty and ✕ has the focus.
+  await sendFrom(page, "release", { palId: bubbloon });
+  await expect(page.locator(".party-empty")).toBeVisible();
+  await expect(page.locator(".pals-panel .party-close")).toBeFocused();
 });
 
 test("party: by touch alone a pal is let go; the dimmed layer takes the taps meant for what lies under it", async ({ browser }) => {
@@ -1429,6 +1460,124 @@ test("party: by touch alone a pal is let go; the dimmed layer takes the taps mea
   await expect(page.locator(".party-action.release")).toHaveCount(1); // still in release mode, to let more go
 });
 
+test("party: a redraw keeps how the focus got there: a click's keeps the keys on, a Tab's keeps them off", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Origin");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 5 });
+  await sendFrom(page, "debug:givePal", { species: "emberpup", level: 5 });
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit", "emberpup"]);
+  const sent = await recordSends(page);
+  const paused = () => page.evaluate(() => (window as any).__petgame.game.keyboard.paused() as boolean);
+  const assignments = () => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return room.state.players.get(room.sessionId).pals.map((p: any) => p.assignment).join(",");
+  });
+  const xps = () => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return room.state.players.get(room.sessionId).pals.map((p: any) => p.xp).join(",");
+  });
+  const redraw = async () => {
+    const before = await xps();
+    await sendFrom(page, "debug:xp", { amount: 1 });
+    await expect.poll(xps).not.toBe(before);
+  };
+
+  // Clicked with the mouse, then a world key, then a redraw: the keys stay on and Space attacks.
+  await page.locator(".party-btn").click();
+  await page.locator(".party-card .party-action[data-action=summon]").click();
+  await expect(page.locator(".party-card.follow")).toHaveCount(1);
+  const assigned = await assignments();
+  expect(await paused()).toBe(false);
+  await page.keyboard.press("w");
+  await redraw();
+  await expect(page.locator(".party-card.follow .party-action[data-action=rest]")).toHaveCount(1);
+  expect(await paused()).toBe(false);
+  await page.keyboard.press(" ");
+  await expect.poll(sent).toContain("attack");
+  expect(await assignments()).toBe(assigned);
+
+  // Reached with Tab, then a redraw: the keys stay off, as before.
+  await page.locator(".party-release-toggle").focus();
+  await page.keyboard.press("Tab");
+  await expect.poll(paused).toBe(true);
+  await redraw();
+  expect(await paused()).toBe(true);
+
+  // The origin is carried over only from an element that is still the latest: a vanished one must not leak into a Tab or a
+  // click that comes later (Keyboard clears it on both). Three pals, so two are left after one is let go.
+  await sendFrom(page, "debug:givePal", { species: "pebblet", level: 5 });
+  await sendFrom(page, "debug:givePal", { species: "bubbloon", level: 5 });
+  await expect.poll(async () => (await partyOf(page)).ids).toHaveLength(4);
+  const cards = page.locator(".pals-panel .party-card");
+  const palOf = (el: import("@playwright/test").Locator) => el.evaluate((b) => (b.closest(".party-card") as HTMLElement).dataset.palId as string);
+  const activePal = () => page.evaluate(() => ((document.activeElement as HTMLElement).closest(".party-card") as HTMLElement).dataset.palId as string);
+  const blur = () => page.evaluate(() => (document.activeElement as HTMLElement).blur());
+
+  // A click's focus whose element then vanishes, and a Tab after it: the Tab's focus is the keyboard's.
+  const clicked = cards.locator(".party-action[data-action=summon]").first();
+  const clickedPal = await palOf(clicked);
+  await clicked.click();
+  expect(await paused()).toBe(false);
+  await blur();
+  await sendFrom(page, "release", { palId: clickedPal });
+  await expect(page.locator(`.pals-panel .party-card[data-pal-id="${clickedPal}"]`)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect.poll(paused).toBe(true);
+
+  // A Tab's focus whose element then vanishes, and a click after it: the click's focus is not the keyboard's.
+  const tabbedPal = await activePal();
+  await blur();
+  await sendFrom(page, "release", { palId: tabbedPal });
+  await expect(page.locator(`.pals-panel .party-card[data-pal-id="${tabbedPal}"]`)).toHaveCount(0);
+  await cards.first().locator(".party-action:not([disabled])").first().click();
+  expect(await paused()).toBe(false);
+  await redraw();
+  expect(await paused()).toBe(false);
+});
+
+test("party: a dialog opened with the mouse and closed with a key stops the world's keys; closed with the mouse it does not", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Closer");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 5 });
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit"]);
+  const paused = () => page.evaluate(() => (window as any).__petgame.game.keyboard.paused() as boolean);
+  const dialog = page.locator(".party-confirm-box");
+  const toggle = page.locator(".party-release-toggle");
+  const openByMouse = async () => {
+    await toggle.click();
+    await page.locator(".party-card .party-action.release").click();
+    await expect(dialog).toBeVisible();
+  };
+
+  await page.locator(".party-btn").click();
+  // Escape closes it: the panel hands the focus to "Thả bớt" by that key, so the keys stay off.
+  await openByMouse();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(toggle).toBeFocused();
+  expect(await paused()).toBe(true);
+
+  // Enter on "Giữ lại" (focused by the dialog, which a click opened): the same.
+  await page.locator(".party-card .party-action.release").click();
+  await expect(dialog).toBeVisible();
+  await page.locator(".confirm-keep").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(toggle).toBeFocused();
+  expect(await paused()).toBe(true);
+
+  // A click on "Giữ lại" is a click: the keys stay on.
+  await page.locator(".party-card .party-action.release").click();
+  await expect(dialog).toBeVisible();
+  await page.locator(".confirm-keep").click();
+  await expect(dialog).toBeHidden();
+  expect(await paused()).toBe(false);
+});
+
 test("levels: a big XP gain over several levels still announces the skill learned on the way", async ({ browser }) => {
   test.slow();
   const page = await join(browser, "Leveler");
@@ -1449,6 +1598,24 @@ test("levels: a big XP gain over several levels still announces the skill learne
   await page.locator(".party-btn").click();
   await expect(page.locator(".party-card.follow strong")).toContainText("Lv 8");
   await expect(page.locator(".party-card.follow .skill-chip").nth(1)).not.toHaveClass(/locked/);
+
+  // A snack, and a Leafkit at the top level beside the Emberpup: only the Emberpup can be fed (the snack would give nothing).
+  await sendFrom(page, "debug:give");
+  await sendFrom(page, "debug:give");
+  await sendFrom(page, "placeBase");
+  const mine = () => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    const me = room.state.players.get(room.sessionId);
+    return { hasBase: me.hasBase as boolean, snacks: me.snacks as number };
+  });
+  await expect.poll(async () => (await mine()).hasBase).toBe(true);
+  await sendFrom(page, "craft", { recipeId: "berry_snack" });
+  await expect.poll(async () => (await mine()).snacks).toBeGreaterThanOrEqual(1);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 30 });
+  await expect.poll(async () => (await partyOf(page)).ids).toHaveLength(2);
+  const [ember, leaf] = (await partyOf(page)).ids;
+  await expect(page.locator(`.party-card[data-pal-id="${ember}"] .party-action.feed`)).toHaveCount(1);
+  await expect(page.locator(`.party-card[data-pal-id="${leaf}"] .party-action.feed`)).toHaveCount(0);
 });
 
 // No WebGL world is loaded here (the invited room does not exist), so this one is quick.

@@ -22,6 +22,7 @@ function sampleArgs(key: string): unknown[] {
     case "campFull": return [2, 3];
     case "noSnacks": return ["🍖", "Bánh"];
     case "fed": return ["Voltmouse", 5];
+    case "palMaxLevel": return ["Voltmouse", 30];
     case "palExhausted":
     case "palResting": return ["Voltmouse", 4];
     case "bossDefeated":
@@ -108,7 +109,7 @@ describe("NOTICES kinds (as the call sites sent them before the table existed)",
       campPlaced: "done", campLeveled: "reward", crafted: "done", wearNotOwned: "refused", noBerries: "refused", hpFull: "refused",
       alphaKnockedOut: "news", faintedAtCamp: "warning", faintedAtCampfire: "warning", palExhausted: "warning",
       bossDefeated: "reward",
-      needCamp: "refused", campFull: "refused", released: "done", noSnacks: "refused", fed: "done", palResting: "refused",
+      needCamp: "refused", campFull: "refused", released: "done", noSnacks: "refused", fed: "done", palMaxLevel: "refused", palResting: "refused",
       noWildNear: "refused", alphaCaught: "news",
       chestFound: "reward", questDone: "quest", tooCold: "warning", tooHot: "warning",
       workedWhileAway: "reward",

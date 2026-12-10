@@ -130,7 +130,7 @@ Mỗi vùng có một con thú đầu đàn (`packages/shared/src/alphas.ts`) ca
 
 ## Kinh nghiệm và lên cấp
 
-Chỉ thú có cấp (người chơi không có), tối đa cấp 30. Số liệu: `packages/shared/src/progression.ts` (đường cong, kinh nghiệm chiến đấu, `finishXp`), `alphas.ts` (`ALPHA.xp`), `boss.ts` (`BOSS.xp`), `crafting.ts` (`SNACK_XP`), `data/recipes.json` (giá bánh), `quests.ts` (thưởng nhiệm vụ). Đặt ra ở nhiệm vụ T4 (trước đó lên cấp 7 cần khoảng 27 trận, cấp 15 khoảng 210 trận).
+Chỉ thú có cấp (người chơi không có), tối đa cấp 30. Thú cấp 30 không nhận thêm kinh nghiệm: thưởng trùm không ghi "+XP" cho nó, cho ăn bị từ chối (T20b). Số liệu: `packages/shared/src/progression.ts` (đường cong, kinh nghiệm chiến đấu, `finishXp`), `alphas.ts` (`ALPHA.xp`), `boss.ts` (`BOSS.xp`), `crafting.ts` (`SNACK_XP`), `data/recipes.json` (giá bánh), `quests.ts` (thưởng nhiệm vụ). Đặt ra ở nhiệm vụ T4 (trước đó lên cấp 7 cần khoảng 27 trận, cấp 15 khoảng 210 trận).
 
 **Đường cong:** từ cấp L lên L+1 cần `làm tròn(13 × L^1,5)` kinh nghiệm (`XP_CURVE`, `XP_CURVE_POWER`). Kinh nghiệm dư chuyển sang cấp sau; một lần nhận nhiều có thể lên vài cấp.
 
@@ -151,7 +151,7 @@ Cộng dồn: cấp 3 = 50, cấp 5 = 222, cấp 7 = 558, cấp 10 = 1.444, cấ
 | Thú đầu đàn | hạ gục: 300 thay cho phần hạ gục; bắt: phần bắt theo cấp (60-78) cộng 300, trả một lần khi bóng khép | thú đi theo |
 | Hạ trùm Vua Đá | 250 (`BOSS.xp`), cùng lúc với phần thưởng đồ | thú đi theo của mỗi người đã đánh trúng trùm |
 | Làm việc ở trại | 2 mỗi món, chỉ khi chủ đang trong game | thú làm việc |
-| Bánh quả mọng 🥧 | 40 mỗi cái, cho bất kỳ thú nào trong túi (nút "Cho ăn 🥧" ở bảng Thú) | thú được chọn |
+| Bánh quả mọng 🥧 | 40 mỗi cái, cho bất kỳ thú nào trong túi (nút "Cho ăn 🥧" ở bảng Thú); thú cấp 30 không ăn (không có nút, server từ chối mà không trừ bánh) | thú được chọn |
 
 Bánh có từ: chế ở trại (8 quả mọng, tức 5 kinh nghiệm mỗi quả), nhiệm vụ (11 cái cả chuỗi; "Bắt con thú đầu tiên", "Lên núi tuyết", "Thám hiểm đầm lầy" mỗi nhiệm vụ 1 bánh để người chơi biết nút "Cho ăn" từ sớm), rương (15%), thú bị hạ rơi (10%), thú đầu đàn (+2).
 

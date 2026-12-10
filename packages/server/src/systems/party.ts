@@ -4,6 +4,7 @@ import {
   palName,
   companionMaxHp,
   ITEM_INFO,
+  MAX_LEVEL,
   SNACK_XP,
   workerCap,
   COMPANION_TELEPORT_DISTANCE,
@@ -109,6 +110,8 @@ export class Party {
     const player = this.room.state.players.get(client.sessionId);
     const owned = player?.pals.find((p) => p.id === ownedId);
     if (!player || !owned) return;
+    // At MAX_LEVEL a snack gives nothing: refused before it is used (the panel offers no button for it).
+    if (owned.level >= MAX_LEVEL) return this.room.notify(client, NOTICES.palMaxLevel(getSpecies(owned.speciesId).name, MAX_LEVEL));
     if (player.snacks <= 0) return this.room.notify(client, NOTICES.noSnacks(ITEM_INFO.snacks.icon, ITEM_INFO.snacks.name));
     player.snacks -= 1;
     this.room.notify(client, NOTICES.fed(getSpecies(owned.speciesId).name, SNACK_XP));

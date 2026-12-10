@@ -141,7 +141,8 @@ describe("HoldQueue", () => {
     expect(out).toEqual(passed.filter((id) => !dropped.has(id)));
   });
 
-  // Guards against a return to a clock comparison (Date.now() against a deadline): fake timers that fire early stand in for real ones; this is not a test of real timers.
+  // Guards against a return to a clock comparison (Date.now() against a deadline): fake timers that fire early stand in
+  // for real ones; this is not a test of real timers.
   it("the invariant also holds when timers fire up to 1 ms before the clock says the time is up", () => {
     const rand = mulberry32(7);
     const out: number[] = [];

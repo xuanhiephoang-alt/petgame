@@ -5,6 +5,7 @@ import {
   isSea,
   rewardText,
   BOSS,
+  MAX_LEVEL,
   ALPHA,
   alphaLairs,
   type AlphaDef,
@@ -95,7 +96,7 @@ export class Leaders {
       const follower = followerOf(player);
       const client = this.room.clients.find((c) => c.sessionId === sid);
       if (client) {
-        const xpText = follower ? ` · ${getSpecies(follower.speciesId).name} +${BOSS.xp} XP` : "";
+        const xpText = follower && follower.level < MAX_LEVEL ? ` · ${getSpecies(follower.speciesId).name} +${BOSS.xp} XP` : "";
         this.room.notify(client, NOTICES.bossDefeated(rewardText({ ...BOSS.reward, wear: prize }), xpText));
       }
       this.room.world.questEvent(sid, "boss");

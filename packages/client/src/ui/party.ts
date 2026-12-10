@@ -1,5 +1,6 @@
 import {
   ELEMENT_INFO,
+  MAX_LEVEL,
   MAX_PARTY,
   RESOURCE_INFO,
   getSpecies,
@@ -12,6 +13,7 @@ import {
   type SkillDef,
 } from "@petgame/shared";
 import { COMMON_TEXT, PARTY_TEXT } from "./strings.ts";
+import { refocus } from "./keyboard.ts";
 
 /** The release button in the confirm dialog stays locked this long, so a double tap on a card's button cannot confirm. */
 const CONFIRM_ARM_MS = 500;
@@ -42,6 +44,40 @@ export function skillValue(skill: SkillDef, level: number): string {
   return `⚔${skillPower(skill, level)}`;
 }
 
+/** What a card's button does; written on the button as data-action. */
+export type PartyAction = "summon" | "work" | "rest" | "feed" | "release";
+/** Where the focus was in the panel before it was drawn again. `index` is the card's place in the list. */
+export type PartyFocus = { kind: "card"; palId: string; action: PartyAction; index: number } | { kind: "toggle" } | { kind: "close" };
+/** A card as drawn: its pal and the actions of its buttons that can take the focus (not disabled), in order. */
+export interface DrawnCard {
+  palId: string;
+  actions: readonly PartyAction[];
+}
+export type FocusTarget = { kind: "card"; palId: string; action: PartyAction } | { kind: "toggle" } | { kind: "close" };
+
+/**
+ * Where the focus goes after the party panel is drawn again (docs/design/hud.md, "Bảng Thú vẽ lại"): the same button
+ * of the same pal; else that pal's first usable button; else the first usable button of the card now at its place
+ * (then the ones after it, then before); else "Thả bớt" if shown; else the close button.
+ */
+export function focusAfterDraw(was: PartyFocus, cards: readonly DrawnCard[], toggleShown: boolean): FocusTarget {
+  if (was.kind === "close") return { kind: "close" };
+  const fallback: FocusTarget = toggleShown ? { kind: "toggle" } : { kind: "close" };
+  if (was.kind === "toggle") return fallback;
+  const same = cards.find((c) => c.palId === was.palId);
+  if (same && same.actions.includes(was.action)) return { kind: "card", palId: same.palId, action: was.action };
+  if (same && same.actions.length > 0) return { kind: "card", palId: same.palId, action: same.actions[0] };
+  // That pal is gone (or has nothing to press): the card at its place, then the ones after it, then the ones before.
+  const start = Math.min(was.index, cards.length - 1);
+  for (let i = start; i < cards.length; i++) {
+    if (cards[i] !== same && cards[i].actions.length > 0) return { kind: "card", palId: cards[i].palId, action: cards[i].actions[0] };
+  }
+  for (let i = start - 1; i >= 0; i--) {
+    if (cards[i] !== same && cards[i].actions.length > 0) return { kind: "card", palId: cards[i].palId, action: cards[i].actions[0] };
+  }
+  return fallback;
+}
+
 /**
  * The "Thú" (party) button and panel: lists captured pals with level and XP,
  * and lets the player choose who follows, who works at the base and who rests.
@@ -53,6 +89,7 @@ export class PartyPanel {
   private panel: HTMLDivElement;
   private title: HTMLElement;
   private releaseToggle: HTMLButtonElement;
+  private closeButton: HTMLButtonElement;
   private list: HTMLDivElement;
   private lastKey = "";
   /** What the last update() was given, to draw again (release mode, the dialog) without waiting for the next one. */
@@ -91,12 +128,12 @@ export class PartyPanel {
     this.releaseToggle.className = "party-release-toggle";
     this.releaseToggle.title = PARTY_TEXT.releaseTitle;
     this.releaseToggle.addEventListener("click", () => this.setReleasing(!this.releasing));
-    const close = document.createElement("button");
-    close.className = "party-close";
-    close.textContent = "✕";
-    close.setAttribute("aria-label", COMMON_TEXT.close);
-    close.addEventListener("click", () => this.toggle(false));
-    header.append(this.title, this.releaseToggle, close);
+    this.closeButton = document.createElement("button");
+    this.closeButton.className = "party-close";
+    this.closeButton.textContent = "✕";
+    this.closeButton.setAttribute("aria-label", COMMON_TEXT.close);
+    this.closeButton.addEventListener("click", () => this.toggle(false));
+    header.append(this.title, this.releaseToggle, this.closeButton);
     this.list = document.createElement("div");
     this.list.className = "party-list";
     this.panel.append(header, this.list);
@@ -200,7 +237,44 @@ export class PartyPanel {
     this.render();
   }
 
+  /** Draws the panel again; the keyboard focus, if it was in the panel, goes to the matching button (focusAfterDraw). */
   private render() {
+    const was = this.focusSpot(); // before the list and the toggle change
+    this.draw();
+    this.putFocus(was);
+  }
+
+  /** Where the focus is in the panel right now; null when it is outside, or on something this does not track. */
+  private focusSpot(): PartyFocus | null {
+    const active = document.activeElement;
+    if (!active || !this.panel.contains(active)) return null;
+    if (active === this.releaseToggle) return { kind: "toggle" };
+    if (active === this.closeButton) return { kind: "close" };
+    const card = active.closest<HTMLElement>(".party-card");
+    const action = (active as HTMLElement).dataset.action as PartyAction | undefined;
+    if (!card || !action || card.dataset.palId === undefined) return null;
+    const index = Array.prototype.indexOf.call(this.list.querySelectorAll(".party-card"), card);
+    return { kind: "card", palId: card.dataset.palId, action, index };
+  }
+
+  /** Puts the focus back after a draw, only when it was in the panel before: it is never pulled in from outside. */
+  private putFocus(was: PartyFocus | null) {
+    if (!was || !this.open) return;
+    const drawn = Array.from(this.list.querySelectorAll<HTMLElement>(".party-card"), (card) => ({
+      card,
+      palId: card.dataset.palId ?? "",
+      buttons: Array.from(card.querySelectorAll<HTMLButtonElement>(".party-action:not(:disabled)")),
+    }));
+    const cards: DrawnCard[] = drawn.map((d) => ({ palId: d.palId, actions: d.buttons.map((b) => b.dataset.action as PartyAction) }));
+    const target = focusAfterDraw(was, cards, !this.releaseToggle.hidden);
+    let el: HTMLElement | undefined;
+    if (target.kind === "toggle") el = this.releaseToggle;
+    else if (target.kind === "close") el = this.closeButton;
+    else el = drawn.find((d) => d.palId === target.palId)?.buttons.find((b) => b.dataset.action === target.action);
+    if (el && document.activeElement !== el) refocus(el);
+  }
+
+  private draw() {
     const party = this.party;
     this.title.textContent = PARTY_TEXT.bag(party.length, MAX_PARTY);
     // Full: the button says so (and turns yellow), so the player frees a place before stunning another pal.
@@ -302,9 +376,10 @@ export class PartyPanel {
 
     const buttons = document.createElement("div");
     buttons.className = "party-buttons";
-    const add = (label: string, onClick: () => void, kind = "", disabled = false) => {
+    const add = (action: PartyAction, label: string, onClick: () => void, disabled = false) => {
       const b = document.createElement("button");
-      b.className = `party-action ${kind}`;
+      b.className = `party-action ${action === "summon" ? "" : action}`;
+      b.dataset.action = action;
       b.textContent = label;
       b.disabled = disabled;
       b.addEventListener("click", onClick);
@@ -312,12 +387,13 @@ export class PartyPanel {
       return b;
     };
     if (this.releasing) {
-      add(PARTY_TEXT.release, () => this.openConfirm(entry), "release").setAttribute("aria-label", PARTY_TEXT.releaseLabel(palName(entry.speciesId, entry.alpha), entry.level));
+      add("release", PARTY_TEXT.release, () => this.openConfirm(entry)).setAttribute("aria-label", PARTY_TEXT.releaseLabel(palName(entry.speciesId, entry.alpha), entry.level));
     } else {
-      if (entry.assignment !== "follow") add(PARTY_TEXT.follow, () => this.actions.summon(entry.id));
-      if (entry.assignment !== "work") add(PARTY_TEXT.work, () => this.actions.work(entry.id), "work", !hasBase);
-      if (entry.assignment) add(entry.assignment === "follow" ? PARTY_TEXT.sendBack : PARTY_TEXT.rest, () => this.actions.rest(entry.id), "rest");
-      if (canFeed) add(PARTY_TEXT.feed, () => this.actions.feed(entry.id), "feed");
+      if (entry.assignment !== "follow") add("summon", PARTY_TEXT.follow, () => this.actions.summon(entry.id));
+      if (entry.assignment !== "work") add("work", PARTY_TEXT.work, () => this.actions.work(entry.id), !hasBase);
+      if (entry.assignment) add("rest", entry.assignment === "follow" ? PARTY_TEXT.sendBack : PARTY_TEXT.rest, () => this.actions.rest(entry.id));
+      // A pal at MAX_LEVEL takes no XP: the snack would be spent for nothing (the server refuses it too).
+      if (canFeed && entry.level < MAX_LEVEL) add("feed", PARTY_TEXT.feed, () => this.actions.feed(entry.id));
     }
 
     card.append(swatch, info, buttons);
@@ -347,7 +423,10 @@ export class PartyPanel {
     this.confirmWarn.hidden = this.party.length !== 1;
   }
 
-  /** Closes the dialog; the focus goes back to "Thả bớt" (the cards behind it may have been drawn again) unless the panel is closing. */
+  /**
+   * Closes the dialog; the focus goes back to "Thả bớt" (the cards behind it may have been drawn again) unless the panel is
+   * closing. When the next patch hides "Thả bớt" (no pal left), render moves the focus on to ✕.
+   */
   private closeConfirm(restoreFocus = true) {
     if (!this.confirmId) return;
     window.clearTimeout(this.armTimer);

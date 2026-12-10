@@ -157,6 +157,15 @@ Luật: mọi thứ trên HUD nằm cách mép **ít nhất 12 px, hoặc phần
 
 Bảng đóng (bằng bất kỳ cách nào) thì focus rời bảng, phím thế giới chạy lại ngay.
 
+**Bảng Thú vẽ lại (T20b).** Danh sách thú vẽ lại mỗi khi XP, cấp hay việc của một con đổi (trong lúc đánh nhau là liên tục). Nếu focus đang ở trong bảng thì nó ở lại chỗ tương ứng:
+- "🕊️ Thả bớt" vẫn ở "🕊️ Thả bớt"; hết thú thì nút này ẩn và focus sang ✕;
+- nút trên thẻ một con: cùng nút của con đó, không còn thì nút đầu tiên dùng được của con đó (bấm "Đi theo" thì focus sang "Cho về");
+- con đó không còn (thả, kể cả từ thiết bị khác) thì sang thẻ ở cùng vị trí (thẻ cuối thì lùi về thẻ trước); không còn thẻ nào thì "🕊️ Thả bớt" hoặc ✕.
+
+Focus ở ngoài bảng thì không bị kéo vào. Focus do phím vẫn tính là do phím (phím thế giới vẫn dừng), focus sau cú bấm chuột vẫn không dừng phím. Luật ở hàm thuần `focusAfterDraw` (`ui/party.ts`, có test).
+
+Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng chỉ khi chính bảng đặt lại nó lúc vẽ lại (`putFocus` gọi `refocus` của `ui/keyboard.ts`): phần tử thay thế thừa hưởng nguồn gốc của phần tử cũ, không đọc phím vừa bấm (bấm chuột vào nút, bấm W đi, rồi bảng vẽ lại vì XP đổi thì phím vẫn không dừng và Space vẫn là đánh). Mọi lần đổi focus khác, kể cả hộp xác nhận đóng và trả focus về "🕊️ Thả bớt", vẫn tính theo phím vừa bấm (Escape hay Enter đóng hộp thì phím thế giới dừng, như T19). Luật ở hàm thuần `focusByKeyboard` (`ui/keyboard.ts`, có test).
+
 **Bấm chuột hay chạm vào nút trong bảng không làm tạm dừng**, dù trình duyệt vẫn để focus trên nút đó.
 - Mở bảng bằng chuột rồi vẫn đi, đánh như thường. Space sau cú bấm chuột vẫn là đánh, không bấm lại nút vừa bấm.
 - Lý do: người chơi desktop hay mở Chế tạo hay Tủ đồ trong lúc đi tới trại. Nếu cú bấm chuột làm dừng phím thì họ phải bấm ra thế giới mới đi tiếp được.

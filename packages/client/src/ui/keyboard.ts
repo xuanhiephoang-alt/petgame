@@ -21,6 +21,35 @@ export function worldKeysPaused(s: KeyFocusState): boolean {
   return s.dialogOpen || (s.focusInOpenPanel && s.focusByKeyboard);
 }
 
+export interface FocusOrigin {
+  /** The latest new input was a key press (not a pointer). */
+  inputWasKey: boolean;
+  /** A panel put the focus back after a redraw (see refocus): the new element stands in for the old one. */
+  refocused: boolean;
+  /** The element that had the focus before got it from a key press. */
+  previousByKeyboard: boolean;
+}
+
+/**
+ * Whether a focus change counts as the keyboard's. A focus put back after a redraw keeps how the old element got it,
+ * so a click's focus is not turned into a key's by a key pressed since. Any other change follows the latest input.
+ */
+export function focusByKeyboard(s: FocusOrigin): boolean {
+  return s.refocused ? s.previousByKeyboard : s.inputWasKey;
+}
+
+let refocusing = false;
+
+/** Focuses `el` as the stand-in for the element a redraw replaced: it keeps the origin (key or pointer) of the old focus. */
+export function refocus(el: HTMLElement): void {
+  refocusing = true;
+  try {
+    el.focus();
+  } finally {
+    refocusing = false;
+  }
+}
+
 const STILL: Readonly<Vec2> = { x: 0, y: 0 };
 
 /**
@@ -33,6 +62,8 @@ export class Keyboard {
   private lastInputKey = false;
   /** The element that got the focus from a key press, if the last focus change was one. */
   private keyFocused: Element | null = null;
+  /** The element that had the focus last. */
+  private lastFocused: Element | null = null;
   /** Reused every call so the per-frame check allocates nothing. */
   private focusState: KeyFocusState = { dialogOpen: false, focusInOpenPanel: false, focusByKeyboard: false };
 
@@ -42,7 +73,16 @@ export class Keyboard {
       if (!e.repeat) this.lastInputKey = true;
     }, true);
     window.addEventListener("pointerdown", () => (this.lastInputKey = false), true);
-    document.addEventListener("focusin", (e) => (this.keyFocused = this.lastInputKey ? (e.target as Element) : null), true);
+    document.addEventListener("focusin", (e) => {
+      const target = e.target as Element;
+      const byKey = focusByKeyboard({
+        inputWasKey: this.lastInputKey,
+        refocused: refocusing,
+        previousByKeyboard: !!this.lastFocused && this.lastFocused === this.keyFocused,
+      });
+      this.keyFocused = byKey ? target : null;
+      this.lastFocused = target;
+    }, true);
 
     // Space (attack) and the other action keys belong to the game, not to the HUD button clicked last.
     const ownKey = (e: KeyboardEvent) => {

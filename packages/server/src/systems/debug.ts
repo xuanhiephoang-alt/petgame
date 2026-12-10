@@ -86,7 +86,8 @@ export function registerDebugHooks(room: GameRoom) {
     if (!player) return;
     for (const r of RESOURCES) player[r] += 50;
   });
-  // A pal of this species and level (kept within 1..MAX_LEVEL) joins the party and follows (to try its skills); { alpha: true } makes it a caught pack leader.
+  // A pal of this species and level (kept within 1..MAX_LEVEL) joins the party and follows (to try its skills);
+  // { alpha: true } makes it a caught pack leader.
   room.onMessage("debug:givePal", (client, message?: { species?: string; level?: number; alpha?: boolean }) => {
     const player = room.state.players.get(client.sessionId);
     if (!player) return;

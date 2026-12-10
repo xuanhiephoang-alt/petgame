@@ -47,6 +47,7 @@ import {
   OwnedPal,
   Chest,
   MAX_LEVEL,
+  NOTICES,
   MAX_PARTY,
   MAX_PLAYERS,
   PARTY_FULL_TEXT,
@@ -314,6 +315,24 @@ describe("progression", () => {
     expect(player.snacks).toBe(0);
     expect([owned.level, owned.xp]).toEqual([7, 0]);
     expect(order).toEqual([`Emberpup ăn ngon lành! +${SNACK_XP} XP`, "LevelUp 6 -> 7"]); // one LevelUp, and it comes last
+  });
+
+  it("a pal at MAX_LEVEL is not fed: no snack is used and the notice says why", async () => {
+    const { room, client, player } = await setup();
+    const { owned } = await giveCompanion(room, client, player, "emberpup", MAX_LEVEL);
+    owned.xp = 0;
+    player.snacks = 1;
+    player.palAuto = false;
+    const notices = collect<NoticeMessage>(client, ServerMessage.Notice);
+    const levelUps = collect<LevelUpMessage>(client, ServerMessage.LevelUp);
+    client.send(ClientMessage.Feed, { palId: owned.id });
+    await ticks(room, 3);
+    expect(player.snacks).toBe(1);
+    expect([owned.level, owned.xp]).toEqual([MAX_LEVEL, 0]);
+    const last = notices.at(-1)!;
+    expect(last).toEqual(NOTICES.palMaxLevel("Emberpup", MAX_LEVEL));
+    expect(last.text).not.toContain("XP");
+    expect(levelUps).toHaveLength(0);
   });
 
   it("the test hook clears the wild pals around the sender, but never the boss, a pack leader, a pal in a ball or anyone's own pal", async () => {
@@ -2036,6 +2055,29 @@ describe("boss", () => {
     expect(friendLevelUps.filter((m) => m.playerId === friend.sessionId)).toHaveLength(0);
   });
 
+  it("a pal already at MAX_LEVEL is promised no XP in the boss reward", async () => {
+    const { room, client, player } = await setup();
+    player.hat = "nonla"; // the volcano is hot
+    const { owned } = await giveCompanion(room, client, player, "emberpup", MAX_LEVEL);
+    owned.xp = 0;
+    player.palAuto = false;
+    const [bossId, boss] = bossOf(room)!;
+    for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+    player.x = boss.x - 50;
+    player.y = boss.y;
+    boss.hp = 5;
+    const notices = collect<NoticeMessage>(client, ServerMessage.Notice);
+    const levelUps = collect<LevelUpMessage>(client, ServerMessage.LevelUp);
+    client.send(ClientMessage.Attack);
+    await client.waitForMessage(ServerMessage.BossDefeated);
+    await ticks(room, 2);
+    const won = notices.find((n) => n.text.startsWith("Hạ được trùm"));
+    expect(won).toBeDefined();
+    expect(won!.text).not.toContain("XP");
+    expect(levelUps).toHaveLength(0);
+    expect([owned.level, owned.xp]).toEqual([MAX_LEVEL, 0]);
+  });
+
   it("the boss reward notice says the reward item by item, each icon held to its number by a no-break space", async () => {
     const bossItems = WEARABLES.filter((w) => w.from === "boss");
     const sums = "🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02";
@@ -2799,8 +2841,10 @@ describe("releasing pals and a full party", () => {
     inner.saves.saveNow(client.sessionId); // the saved profile has both
     expect(db.load(token)!.pals.map((p) => p.id)).toEqual([a.id, b.id]);
     expect(inner.controls.get(client.sessionId).saveScheduled).toBeFalsy(); // guard: no other save is on its way
+    const scheduled = vi.spyOn(inner.saves, "scheduleSave");
     client.send(ClientMessage.Release, { palId: a.id });
     await vi.waitFor(() => expect(player.pals.map((p) => p.id)).toEqual([b.id]));
+    expect(scheduled).toHaveBeenCalledWith(client.sessionId); // the release itself asked for the save
     await vi.waitFor(() => expect(db.load(token)!.pals.map((p) => p.id)).toEqual([b.id]), { timeout: 5000, interval: 100 });
     expect(room.state.players.has(client.sessionId)).toBe(true); // still in the world: no leave saved it
     expect(room.clients).toHaveLength(1);
