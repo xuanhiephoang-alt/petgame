@@ -1,5 +1,6 @@
 import { COMPANION_DAMAGE } from "./constants.ts";
 
+/** The highest level a pal reaches; XP over it is dropped (addXp). */
 export const MAX_LEVEL = 30;
 /** XP a companion earns for each hit it lands. */
 export const XP_PER_HIT = 4;
@@ -10,11 +11,9 @@ export const XP_PER_WORK = 2;
 /** XP the following companion earns when its owner knocks out a level 1 wild pal (finishXp raises it with the pal's level). */
 export const XP_PER_KNOCKOUT = 12;
 
-/**
- * XP from level L to L+1 = XP_CURVE × L^XP_CURVE_POWER, rounded: 13 at level 1, 191 at 6, 681 at 14.
- * The power keeps the first levels quick (level 2 within the first fight) and level 20+ a long-term goal.
- */
+/** XP from level L to L+1 = XP_CURVE × L^XP_CURVE_POWER, rounded (xpToNext): 13 at level 1, 191 at 6, 681 at 14. */
 export const XP_CURVE = 13;
+/** How fast the XP per level grows (see XP_CURVE): 1.5 keeps the first levels quick (level 2 within the first fight) and level 20+ a long-term goal. */
 export const XP_CURVE_POWER = 1.5;
 /** Finishing XP grows this many percent for each level of the wild pal above 1. */
 export const XP_PERCENT_PER_WILD_LEVEL = 10;

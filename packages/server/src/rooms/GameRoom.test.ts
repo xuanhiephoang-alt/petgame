@@ -46,6 +46,7 @@ import {
   WildPal,
   OwnedPal,
   Chest,
+  MAX_LEVEL,
   MAX_PARTY,
   MAX_PLAYERS,
   PARTY_FULL_TEXT,
@@ -1654,17 +1655,23 @@ describe("pack leaders", () => {
     expect(steps[0]).toBeGreaterThan(capStep);
   });
 
-  it("is harder to catch than its kind", async () => {
+  it("is harder to catch than its kind, and a ball it breaks out of still says it is a leader", async () => {
     const { room, client, player } = await setup();
     const [id, pal] = alphaOf(room, "voltmouse");
     player.x = pal.x + 40;
     player.y = pal.y;
     const species = getSpecies("voltmouse");
     const expected = captureChance(pal.hp, pal.maxHp, levelCatchRate(species.catchRate, pal.level), 1) * ALPHA.catchMultiplier;
+    vi.spyOn(Math, "random").mockReturnValue(0.999); // always above the chance: it breaks out
     client.send(ClientMessage.Throw, { palId: id });
     const result: CaptureResultMessage = await client.waitForMessage(ServerMessage.CaptureResult, 2000);
+    vi.restoreAllMocks();
     expect(result.chance).toBeCloseTo(expected, 6);
-    expect(result.alpha).toBe(true); // caught or not
+    expect(result.chance).toBeLessThan(0.999); // guard: the roll above can only miss
+    expect(result.success).toBe(false);
+    expect(result.alpha).toBe(true); // the escape is named "… đầu đàn" too
+    expect(room.state.pals.get(id)?.alpha).toBe(true); // still wild, still a leader
+    expect(player.pals).toHaveLength(0);
   });
 
   it("caught, it stays a pack leader: in the party, as a companion, in the client's state, and after rejoining", async () => {
@@ -2779,6 +2786,26 @@ describe("releasing pals and a full party", () => {
     expect(second.room.state.companions.size).toBe(0);
   });
 
+  // The test above leaves the room, so onLeave saves and a missing scheduleSave in release() goes unseen; this one stays.
+  // Waits SAVE_DELAY_MS (2 s) for real: the batched save, not the one made on leaving. About 2.3 s in all.
+  it("a release is saved within the batch delay while the player stays in the world", { timeout: 10_000 }, async () => {
+    const db = new SqliteStore(":memory:");
+    useStore(db);
+    const token = "release-save-token-0123456789";
+    const { room, client, player } = await setup(token);
+    room.state.pals.clear(); // no wild pal to fight or catch: only the release asks for a save
+    const [a, b] = addPals(player, 2);
+    const inner = room as any;
+    inner.saves.saveNow(client.sessionId); // the saved profile has both
+    expect(db.load(token)!.pals.map((p) => p.id)).toEqual([a.id, b.id]);
+    expect(inner.controls.get(client.sessionId).saveScheduled).toBeFalsy(); // guard: no other save is on its way
+    client.send(ClientMessage.Release, { palId: a.id });
+    await vi.waitFor(() => expect(player.pals.map((p) => p.id)).toEqual([b.id]));
+    await vi.waitFor(() => expect(db.load(token)!.pals.map((p) => p.id)).toEqual([b.id]), { timeout: 5000, interval: 100 });
+    expect(room.state.players.has(client.sessionId)).toBe(true); // still in the world: no leave saved it
+    expect(room.clients).toHaveLength(1);
+  });
+
   it("a full party cannot throw: no ball is used and nothing is caught or lost, pack leaders included", async () => {
     const { room, client, player } = await setup();
     addPals(player, MAX_PARTY);
@@ -2831,7 +2858,7 @@ describe("releasing pals and a full party", () => {
   });
 
   it("the test hook that gives a pal says why when the party is full", async () => {
-    process.env.PETGAME_DEBUG = "1"; // the hooks are registered when the room is created
+    vi.stubEnv("PETGAME_DEBUG", "1"); // the hooks are registered when the room is created
     try {
       const { room, client, player } = await setup();
       addPals(player, MAX_PARTY);
@@ -2841,7 +2868,7 @@ describe("releasing pals and a full party", () => {
       expect(player.pals.length).toBe(MAX_PARTY);
       expect(notices.at(-1)?.text).toBe(PARTY_FULL_TEXT);
     } finally {
-      delete process.env.PETGAME_DEBUG;
+      vi.unstubAllEnvs();
     }
   });
 
@@ -2858,6 +2885,20 @@ describe("releasing pals and a full party", () => {
       expect(player.pals[1].alpha).toBe(false);
       expect(room.state.companions.get(player.activePalId)!.speciesId).toBe("leafkit");
       expect(room.state.companions.get(player.activePalId)!.alpha).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the test hook that gives a pal keeps its level within 1..MAX_LEVEL", async () => {
+    vi.stubEnv("PETGAME_DEBUG", "1"); // the hooks are registered when the room is created
+    try {
+      const { room, client, player } = await setup();
+      for (const level of [50, 0, "x", 7.9]) {
+        client.send("debug:givePal", { species: "leafkit", level });
+        await ticks(room, 3);
+      }
+      expect(player.pals.map((p) => p.level)).toEqual([MAX_LEVEL, 1, 1, 7]);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -3580,8 +3621,7 @@ describe("reconnecting after a dropped connection", () => {
     expect(fails).not.toHaveBeenCalled();
 
     // The test hook that ends the wait, before the delay is up.
-    const was = process.env.PETGAME_DEBUG;
-    process.env.PETGAME_DEBUG = "1";
+    vi.stubEnv("PETGAME_DEBUG", "1");
     try {
       const second = await setup();
       steadyClock(second.room);
@@ -3594,8 +3634,7 @@ describe("reconnecting after a dropped connection", () => {
       expect(second.room.state.players.size).toBe(1); // only the watcher
       expect(fails).not.toHaveBeenCalled();
     } finally {
-      if (was === undefined) delete process.env.PETGAME_DEBUG;
-      else process.env.PETGAME_DEBUG = was;
+      vi.unstubAllEnvs();
     }
   });
 
@@ -4009,7 +4048,7 @@ describe("reconnecting after a dropped connection", () => {
   });
 
   it("the test hook that ends the wait lets a dropped player go at once", async () => {
-    process.env.PETGAME_DEBUG = "1"; // the hooks are registered when the room is created
+    vi.stubEnv("PETGAME_DEBUG", "1"); // the hooks are registered when the room is created
     try {
       useStore(new SqliteStore(":memory:"));
       const token = "resume-hook-token-0123456789";
@@ -4025,7 +4064,7 @@ describe("reconnecting after a dropped connection", () => {
       expect(holdsOf(room).size).toBe(0);
       expect(room.canResume(token)).toBe(false); // the server let go on purpose: nothing to take back
     } finally {
-      delete process.env.PETGAME_DEBUG;
+      vi.unstubAllEnvs();
     }
   });
 
@@ -4237,7 +4276,7 @@ describe("keeping an empty world open", () => {
   });
 
   it("the test hook shortens the hold of the sender's world, never lengthens it", async () => {
-    process.env.PETGAME_DEBUG = "1";
+    vi.stubEnv("PETGAME_DEBUG", "1");
     try {
       const { room, client } = await setup();
       client.send("debug:emptyHold", { ms: 10 ** 9 });
@@ -4251,7 +4290,7 @@ describe("keeping an empty world open", () => {
       await client.leave();
       await vi.waitFor(() => expect(isOpen(room)).toBe(false), { timeout: 3000 });
     } finally {
-      delete process.env.PETGAME_DEBUG;
+      vi.unstubAllEnvs();
     }
   });
 

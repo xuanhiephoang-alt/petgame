@@ -1,11 +1,15 @@
 /** Colyseus frame codes (first byte & 31, @colyseus/shared-types Protocol) that openWithSwitch tells apart. */
 export const FRAME = { JOIN_ROOM: 10, ROOM_DATA: 13, ROOM_STATE: 14, ROOM_STATE_PATCH: 15 } as const;
 
-/** Throws when a holdState request could never work: `after` a state frame code (state frames never trigger a hold), or a bad `ms`. */
+/**
+ * Throws when a holdState request could never work or would match the wrong frame: `after` a state frame code (state frames
+ * never trigger a hold) or empty text (it matches the first message, whatever it is), or a bad `ms`.
+ */
 export function checkHold(ms: number, after: string | number): void {
   if (after === FRAME.ROOM_STATE || after === FRAME.ROOM_STATE_PATCH) {
     throw new Error("holdState: after must not be a state frame code (state frames never trigger a hold)");
   }
+  if (after === "") throw new Error("holdState: after must not be empty (it would match the first message, whatever it is)");
   if (!(Number.isFinite(ms) && ms >= 0)) throw new Error("holdState: ms must be a finite number ≥ 0");
 }
 

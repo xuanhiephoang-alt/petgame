@@ -15,9 +15,15 @@ import {
   getSpecies,
   workSpot,
   type LevelUpMessage,
+  type Player,
   type Vec2,
 } from "@petgame/shared";
 import type { GameRoom, CompanionTimers } from "../rooms/GameRoom.ts";
+
+/** The pal of the player's party that follows them (activePalId), if any; undefined for "" or an id no longer in the party. */
+export function followerOf(player: Pick<Player, "pals" | "activePalId">): OwnedPal | undefined {
+  return player.activePalId ? player.pals.find((p) => p.id === player.activePalId) : undefined;
+}
 
 /** The player's pals: in the party, following, working, resting, released, and their experience. */
 export class Party {

@@ -41,6 +41,7 @@ import {
 } from "@petgame/shared";
 import { newBrain, randomPoint } from "../ai/wander.ts";
 import type { GameRoom } from "../rooms/GameRoom.ts";
+import { followerOf } from "./party.ts";
 
 /** Wild pals: coming into the world, being caught, leaving it. */
 export class Wild {
@@ -91,7 +92,7 @@ export class Wild {
       owned.assignment = "";
       owned.alpha = alpha;
       player.pals.push(owned);
-      const follower = player.pals.find((p) => p.id === player.activePalId);
+      const follower = followerOf(player);
       // The first catch starts following right away.
       if (!follower) this.room.party.summon(client.sessionId, owned.id);
       this.room.world.questEvent(client.sessionId, "catch");

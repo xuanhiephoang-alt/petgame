@@ -120,7 +120,7 @@ test("a captured pal follows the player and shows in the party panel", async ({ 
   await expect.poll(async () => (await me()).assignments).toContain("work");
 
   // Everything comes back after a reload (same device token in localStorage).
-  await page.waitForTimeout(2500); // saves are batched every 2 s
+  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
   await page.reload();
   await enterLobby(page, "Tamer");
   await waitForWorld(page);
@@ -571,7 +571,7 @@ test("explorer: a look picked in the lobby, clothes and weapons from the wardrob
   expect([13, Math.round(13 * 1.6)]).toContain(hit); // the bow's damage, or a critical hit
 
   // After a reload the lobby shows the same look and the clothes are kept.
-  await page.waitForTimeout(2500); // saves are batched every 2 s
+  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
   await page.reload();
   await expect(page.locator('.style-btn.active[data-hair="curly"]')).toBeVisible();
   await enterLobby(page, "Stylist");
@@ -601,14 +601,16 @@ test("gameplay: chop a tree, dash, and knock out a dizzy pal", async ({ browser 
     return { index: t.index as number };
   });
   await page.waitForTimeout(800);
-  // Space hits the nearest wild pal within reach (48 px) before it chops: press only while none is within 100 px,
+  // Space hits the nearest wild pal within its weapon's reach (48 px bare-handed) before it chops: press only while none is within 100 px,
   // so a wandering pal (95 px/s at most) cannot step into reach before the press lands.
   const wildPalsNear = (radius: number) => page.evaluate((radius) => {
     const { room } = (window as any).__petgame;
     const p = room.state.players.get(room.sessionId);
-    const near: string[] = [];
+    // Species and distance too: when the wait runs out, the failure names the pal that stands near the tree.
+    const near: { id: string; species: string; distance: number }[] = [];
     room.state.pals.forEach((pal: any, id: string) => {
-      if (Math.hypot(pal.x - p.x, pal.y - p.y) <= radius) near.push(id);
+      const distance = Math.hypot(pal.x - p.x, pal.y - p.y);
+      if (distance <= radius) near.push({ id, species: pal.speciesId as string, distance: Math.round(distance) });
     });
     return near;
   }, radius);
@@ -658,7 +660,7 @@ test("gameplay: chop a tree, dash, and knock out a dizzy pal", async ({ browser 
   expect((await me()).x - before.x).toBeGreaterThan(75);
 
   // A weakened pal: one hit leaves it dizzy, the next knocks it out for loot.
-  // Space hits the nearest wild pal within reach, whichever it is, so we stand right on this one: no other pal can be nearer.
+  // Space hits the nearest wild pal within its weapon's reach, whichever it is, so we stand right on this one: no other pal can be nearer.
   const palId = await spawnWeakPal(page, "pebblet");
   const pebblet = () => page.evaluate((id) => {
     const { room } = (window as any).__petgame;
@@ -837,7 +839,7 @@ test("pack leaders: a caught leader keeps its ★ on its card, its name tag and 
   await expect(page.locator(".labels > .label.companion.alpha", { hasText: "Frostfang" })).toHaveText("★ Lv 19 Frostfang");
 
   // After a reload (the same device), it is still one.
-  await page.waitForTimeout(2500); // saves are batched every 2 s
+  // Leaving (the reload) saves at once (removePlayer): no need to wait out the 2 s batch.
   await page.reload();
   await enterLobby(page, "Thuần");
   await waitForWorld(page);
@@ -1081,23 +1083,12 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   const page = await join(browser, "Keeper");
   await waitForWorld(page);
   await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
-  const party = () => page.evaluate(() => {
-    const { room } = (window as any).__petgame;
-    const me = room.state.players.get(room.sessionId);
-    return {
-      ids: me.pals.map((p: any) => p.id) as string[],
-      species: me.pals.map((p: any) => p.speciesId) as string[],
-      active: me.activePalId as string,
-    };
-  });
   const companions = () => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number);
-  const send = (type: string, message: object = {}) =>
-    page.evaluate(([t, m]) => (window as any).__petgame.room.send(t, m), [type, message] as [string, object]);
 
   // Two pals (test-only hook): the Leafkit rests, the Pebblet that came last follows.
-  await send("debug:givePal", { species: "leafkit", level: 3 });
-  await send("debug:givePal", { species: "pebblet", level: 2 });
-  await expect.poll(async () => (await party()).species).toEqual(["leafkit", "pebblet"]);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 3 });
+  await sendFrom(page, "debug:givePal", { species: "pebblet", level: 2 });
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit", "pebblet"]);
   await expect.poll(companions).toBe(1);
 
   // The plain panel has no release buttons; "Thả bớt" turns every card's buttons into one red "Thả".
@@ -1105,7 +1096,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-panel .party-title")).toContainText("2/30");
   await expect(page.locator(".party-action.release")).toHaveCount(0);
   const toggle = page.locator(".party-release-toggle");
-  const panel = page.locator(".party-panel:has(.party-release-toggle)"); // the crafting and wardrobe panels share the class
+  const panel = page.locator(".pals-panel");
   await toggle.click();
   await expect(page.locator(".party-action.release")).toHaveCount(2);
   await expect(toggle).toHaveText("✓ Xong");
@@ -1132,7 +1123,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-confirm-status")).toHaveText("Đang đi theo bạn.");
   await expect(page.locator(".party-confirm-warn")).toBeHidden(); // not the last pal
   await expect(page.locator(".confirm-keep")).toBeFocused();
-  expect((await party()).ids).toHaveLength(2);
+  expect((await partyOf(page)).ids).toHaveLength(2);
   expect(await sent()).not.toContain("release");
 
   // The dimmed layer takes every touch: a HUD button under it is out of reach.
@@ -1169,7 +1160,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(panel).toBeVisible();
-  expect((await party()).ids).toHaveLength(2);
+  expect((await partyOf(page)).ids).toHaveLength(2);
   expect(await sent()).not.toContain("release");
 
   // Q closes the dialog and the panel together; the next time the panel opens it is the plain one (release mode ended with it).
@@ -1208,10 +1199,10 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(page.locator(".hud-toasts")).toContainText("Đã thả Pebblet");
-  await expect.poll(async () => (await party()).species).toEqual(["leafkit"]);
+  await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit"]);
   expect((await sent()).filter((t) => t === "release")).toHaveLength(1); // the recorder does see a release: the "not" checks above are not empty
   await expect.poll(companions).toBe(0);
-  expect((await party()).active).toBe("");
+  expect((await partyOf(page)).active).toBe("");
   await expect(panel.locator(".party-card")).toHaveCount(1);
   await expect(toggle).toHaveText("✓ Xong"); // still in release mode, to let more go
 
@@ -1221,7 +1212,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await expect(page.locator(".party-confirm-warn")).toContainText("cuối cùng");
   await expect(page.locator(".party-confirm-status")).toBeHidden(); // it was resting
   await page.locator(".confirm-release").click(); // waits until it is unlocked
-  await expect.poll(async () => (await party()).ids).toHaveLength(0);
+  await expect.poll(async () => (await partyOf(page)).ids).toHaveLength(0);
   await expect(page.locator(".party-empty")).toBeVisible();
   await expect(toggle).toBeHidden();
 
@@ -1232,7 +1223,7 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
     const { room } = (window as any).__petgame;
     for (let i = 0; i < 30; i++) room.send("debug:givePal", { species: "leafkit" });
   });
-  await expect.poll(async () => (await party()).ids.length).toBe(30);
+  await expect.poll(async () => (await partyOf(page)).ids.length).toBe(30);
   await expect(page.locator(".party-btn")).toHaveText("🐾 Thú (30/30)");
   await expect(page.locator(".party-btn")).toHaveClass(/full/);
 
@@ -1243,13 +1234,13 @@ test("party: let a pal go after confirming; a full party cannot throw", async ({
   await page.keyboard.press("e");
   await expect(page.locator(".hud-toasts")).toContainText("Túi thú đầy");
   expect(await sent()).not.toContain("throw");
-  expect((await party()).ids).toHaveLength(30);
+  expect((await partyOf(page)).ids).toHaveLength(30);
   expect(await page.evaluate((id) => (window as any).__petgame.room.state.pals.has(id), wildId)).toBe(true);
 
   // With a place free again the very same key throws. (Whether it catches is chance: not waited for.)
-  const first = (await party()).ids[0];
-  await send("release", { palId: first });
-  await expect.poll(async () => (await party()).ids.length).toBe(29);
+  const first = (await partyOf(page)).ids[0];
+  await sendFrom(page, "release", { palId: first });
+  await expect.poll(async () => (await partyOf(page)).ids.length).toBe(29);
   await expect(page.locator(".party-btn")).toHaveText("🐾 Thú (29)");
   await expect(page.locator(".party-btn")).not.toHaveClass(/full/);
   await page.keyboard.press("e");
@@ -1283,8 +1274,10 @@ async function spawnWeakPal(page: Page, species?: string): Promise<string> {
     });
     return found;
   }, before);
-  await expect.poll(spawned).toHaveLength(1);
-  return (await spawned())[0];
+  // Keeps the value the poll saw: no second read.
+  let found: string[] = [];
+  await expect.poll(async () => (found = await spawned())).toHaveLength(1);
+  return found[0];
 }
 
 /** Like spawnWeakPal, but the pal keeps its full health (debug hook `{ full: true }`): the one new pal with hp equal to maxHp. */
@@ -1340,7 +1333,7 @@ test("party: the dialog hands the focus back, closes with its pal and keeps its 
   await sendFrom(page, "debug:givePal", { species: "pebblet", level: 2 });
   await expect.poll(async () => (await partyOf(page)).species).toEqual(["leafkit", "pebblet"]);
 
-  const panel = page.locator(".party-panel:has(.party-release-toggle)"); // the crafting and wardrobe panels share the class
+  const panel = page.locator(".pals-panel");
   const toggle = page.locator(".party-release-toggle");
   const dialog = page.locator(".party-confirm-box");
   const warning = page.locator(".party-confirm-warn");
@@ -1476,6 +1469,8 @@ test("lobby: nothing is sent before the lobby script is ready, by click or by En
     await route.continue();
   });
   await page.goto("/?room=no-such-room&quality=low", { waitUntil: "commit" });
+  // The load watchdog has run (it shows the invite line; its card is still hidden): the presses below meet the page a player sees.
+  await expect(page.locator("#load-invite")).not.toHaveAttribute("hidden", /.*/);
 
   // Until the script is ready the lobby is locked and says so.
   await expect(page.locator("#join-btn")).toBeDisabled();
@@ -1708,8 +1703,6 @@ test("lobby: a corrupt device list of worlds, or storage that throws, does not b
 });
 
 test("lobby: a script that cannot load or breaks while starting says so at once, and Tải lại brings the invite back", async ({ browser }) => {
-  test.slow();
-
   // Part 1, a phone, touch: the lobby script throws while it starts.
   const phoneContext = await browser.newContext({ ...PHONE_SCREENS[0].options });
   contexts.push(phoneContext);
@@ -1881,6 +1874,8 @@ test("lobby: on a slow network it only says it is still loading, then opens by i
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
   await page.goto("/?room=no-such-room&quality=low", { waitUntil: "commit" });
   await expect(page.locator("#join-btn")).toHaveText("Đang tải...");
+  // The watchdog has run and set its 15 s timer under the paused clock: only then may the clock move.
+  await expect(page.locator("#load-invite")).not.toHaveAttribute("hidden", /.*/);
 
   await page.clock.fastForward(LOBBY_SLOW_MS - 1000);
   await expect(page.locator("#load-status")).toBeHidden();
@@ -3098,7 +3093,7 @@ test("keys: a dialog or a panel the keyboard is in keeps the world's keys, a cli
   await expect(page.locator(".party-release-toggle")).toHaveAttribute("aria-pressed", "false");
   expect(await sent()).not.toContain("attack");
   await page.keyboard.press("Escape");
-  await expect(page.locator(".party-panel:has(.party-release-toggle)")).toBeHidden();
+  await expect(page.locator(".pals-panel")).toBeHidden();
 
   // Out of the panel the keys run again.
   const before = await me();

@@ -46,6 +46,7 @@ import {
 } from "@petgame/shared";
 import { findNearestTarget, type CombatTarget, type WildAggro } from "../ai/wildCombat.ts";
 import type { GameRoom } from "../rooms/GameRoom.ts";
+import { followerOf } from "./party.ts";
 
 /** Combat and health: player attacks, wild pals fighting and being beaten, damage, fainting, regeneration. */
 export class Combat {
@@ -137,7 +138,7 @@ export class Combat {
         this.room.announce(NOTICES.alphaKnockedOut(player.name, name));
       }
       // After the news, so a level-up (maybe a new skill) is the last thing its owner reads.
-      const follower = player.pals.find((p) => p.id === player.activePalId);
+      const follower = followerOf(player);
       if (follower) this.room.party.grantXp(sessionId, follower, xp);
       this.room.saves.scheduleSave(sessionId);
     }

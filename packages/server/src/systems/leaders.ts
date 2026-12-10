@@ -20,6 +20,7 @@ import {
 } from "@petgame/shared";
 import type { CombatTarget } from "../ai/wildCombat.ts";
 import type { GameRoom } from "../rooms/GameRoom.ts";
+import { followerOf } from "./party.ts";
 
 /** The boss and the regions' pack leaders: appearing, the boss's stomp, being defeated. */
 export class Leaders {
@@ -91,7 +92,7 @@ export class Leaders {
       const prize = rollWearable(Math.random, "boss", [...player.wardrobe]);
       if (prize) this.room.camp.giveWearable(sid, prize);
       this.room.saves.scheduleSave(sid);
-      const follower = player.pals.find((p) => p.id === player.activePalId);
+      const follower = followerOf(player);
       const client = this.room.clients.find((c) => c.sessionId === sid);
       if (client) {
         const xpText = follower ? ` · ${getSpecies(follower.speciesId).name} +${BOSS.xp} XP` : "";

@@ -6,6 +6,7 @@ import {
   QUESTS,
   EMPTY_WORLD_HOLD_MS,
   type PalSpecies,
+  MAX_LEVEL,
   MAX_PARTY,
   OwnedPal,
   RESOURCES,
@@ -13,6 +14,7 @@ import {
   getSpecies,
 } from "@petgame/shared";
 import type { GameRoom } from "../rooms/GameRoom.ts";
+import { followerOf } from "./party.ts";
 
 /** Numbers of the debug:clearPals test hook (a test tool, not game balance). */
 const CLEAR_PALS = {
@@ -84,7 +86,7 @@ export function registerDebugHooks(room: GameRoom) {
     if (!player) return;
     for (const r of RESOURCES) player[r] += 50;
   });
-  // A pal of this species and level joins the party and follows (to try its skills); { alpha: true } makes it a caught pack leader.
+  // A pal of this species and level (kept within 1..MAX_LEVEL) joins the party and follows (to try its skills); { alpha: true } makes it a caught pack leader.
   room.onMessage("debug:givePal", (client, message?: { species?: string; level?: number; alpha?: boolean }) => {
     const player = room.state.players.get(client.sessionId);
     if (!player) return;
@@ -98,7 +100,7 @@ export function registerDebugHooks(room: GameRoom) {
     const owned = new OwnedPal();
     owned.id = randomUUID();
     owned.speciesId = species.id;
-    owned.level = Math.max(1, Math.min(50, Math.floor(Number(message?.level) || 1)));
+    owned.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(message?.level) || 1)));
     owned.xp = 0;
     owned.assignment = "";
     owned.alpha = message?.alpha === true;
@@ -108,7 +110,7 @@ export function registerDebugHooks(room: GameRoom) {
   // XP for the following pal through the real path (level-ups, LevelUp, quest).
   room.onMessage("debug:xp", (client, message?: { amount?: number }) => {
     const player = room.state.players.get(client.sessionId);
-    const follower = player?.pals.find((p) => p.id === player.activePalId);
+    const follower = player && followerOf(player);
     const amount = Math.floor(Number(message?.amount));
     if (!follower || !Number.isFinite(amount) || amount <= 0) return;
     room.party.grantXp(client.sessionId, follower, Math.min(amount, 100_000));

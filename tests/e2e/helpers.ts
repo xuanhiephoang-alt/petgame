@@ -223,9 +223,10 @@ export interface SwitchUse {
  *   (JOIN_ROOM) and closes both ends: the line dies while the server already took the player back.
  * - `holdState(ms, after)` keeps state frames back for `ms` after the first server frame that matches `after`, as a slow
  *   link would. `after` is a frame code other than a state frame (`FRAME.JOIN_ROOM`, `FRAME.ROOM_DATA`; a state code
- *   throws), or text inside a message. The request is used once, on the first match; a match while a hold runs on that
- *   socket makes it last until the later end. Messages still pass at once, and when the hold ends every kept frame goes
- *   out in order (HoldQueue, tests/e2e/holdQueue.ts).
+ *   throws), or non-empty text inside a message. The request is used once, on the first match. Only a new request
+ *   (holdState again) can lengthen a hold: if its match comes while a hold runs on that socket, the hold lasts until the
+ *   later end. Messages still pass at once, and when the hold ends every kept frame goes out in order (HoldQueue,
+ *   tests/e2e/holdQueue.ts).
  * `used` counts what the one-shot switches really did: `hung` and `flapped` (times `hangNext`/`flapNext` acted) and
  * `held` (state frames `holdState` kept back), so a test can prove a switch was reached.
  * Not `context.setOffline`: it leaves an open socket open and the server blind to the loss until its ping runs out 6-9 s
