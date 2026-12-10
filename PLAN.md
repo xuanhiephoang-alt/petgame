@@ -1,162 +1,260 @@
-# PLAN: T20d Bấm chuột vào nút đang có focus do phím vẫn dừng phím thế giới
+# PLAN: T24b Kết nối lại: Android ẩn trang lâu (tin "vắng mặt") và e2e đường truyền chết thật (chia T24b + T24c)
 
-Code đọc ở `823a8b6` ("Start T20d"). Nguồn:
-- dòng T20d trong `TASKS.md`;
-- `REVIEW.md` của commit T20c (`f16d29b`), mục "Góp ý không bắt buộc".
+Code đọc ở `efa2384` ("Start T24b"). Nguồn:
+- dòng T24b trong `TASKS.md`;
+- thiết kế gốc (c), (d) ở cuối `git show 323738f:PLAN.md`;
+- `docs/design/multiplayer.md` (dòng 207, 229, 232, 248);
+- `GameRoom.ts`: `onDrop`, `shelter`, `letGo`, `onReconnect`, `removePlayer`;
+- `ui`/`game` của client: `Game.watchConnection`, `stateSync.ts`;
+- Colyseus 0.18: `Room.mjs` 1049-1062 (lần nối lại khi kết nối cũ chưa rớt) và `WebSocketTransport` (ping 3 s × 2).
 
 ## Mục tiêu
 
-`docs/design/hud.md` ghi "Bấm chuột hay chạm vào nút trong bảng không làm tạm dừng". Hiện câu này sai ở một chỗ, có từ T19:
-- Người chơi Tab tới một nút trong bảng, nên phím thế giới dừng.
-- Rồi họ bấm chuột hoặc chạm vào **chính nút đó**.
-- Nút đã có focus nên không có `focusin`, `keyFocused` giữ nguyên, và phím thế giới vẫn dừng.
+- **(c) Ẩn trang trên Android.** Chuyển app trên Android thì trình duyệt giữ socket sống, nên server coi người chơi vẫn có mặt. Nhân vật đứng giữa thế giới không được bảo vệ, thú hoang cắn tới ngất (`multiplayer.md:232` ghi đây là chỗ còn hở). Trang ẩn thì client báo "vắng", và server bảo vệ như một lần rớt mạng: cùng độ trễ 1,5 s (`DROP_SHELTER_DELAY_MS`), cùng cách kiểm "đúng lần đó" như T25. Ẩn trang không thành đường né đòn mới.
+- **(d) E2E đường truyền chết thật.** Chưa e2e nào đi qua đường thật của một đường truyền chết:
+  - lệnh đóng của trang không tới được server;
+  - server chỉ biết qua ping (6-9 s);
+  - lần nối lại tới khi server còn giữ kết nối cũ, nên phải chờ trong `_reconnectionAttempts` của Colyseus.
 
-Ví dụ: Space không đánh mà bấm lại nút, W không đi. Người chơi đã chuyển sang chuột, nên phím phải chạy lại.
+## Phạm vi và chia việc
 
-Kèm theo: `redraw()` của test "a redraw keeps how the focus got there…" phải đợi bảng vẽ lại thật, để đột biến không lọt.
+- **T24b (Phần A): mục (c).** Đổi giao thức (2 tin client, 1 trường schema), server, client, test tích hợp, unit, 1 e2e, tài liệu. Phải làm server và client trong cùng nhiệm vụ.
+- **T24c (Phần B): mục (d).** Chỉ test: 2 e2e trong `tests/e2e/reconnect.spec.ts`. Không phụ thuộc Phần A, làm ngay sau T24b, cùng PLAN này.
 
-## Phạm vi
+Lý do chia: Phần A đã là một vòng coder đầy đủ. Phần B có bước đo thử (B0) có thể đổi cách làm, nên tách để không kéo Phần A.
 
-- **Làm:**
-  - một dòng trong `Keyboard` (`ui/keyboard.ts`);
-  - một e2e mới;
-  - siết `redraw()` và bỏ `blur` thừa trong test có sẵn;
-  - tài liệu.
-- **KHÔNG làm:**
-  - không đổi `focusByKeyboard`, `FocusOrigin`, `refocus`, `worldKeysPaused`, `party.ts`;
-  - không đổi luật hộp xác nhận (`dialogOpen` dừng phím bất kể focus);
-  - không đổi `press.ts`.
+**KHÔNG làm:**
+- không đổi `DROP_SHELTER_DELAY_MS`, `RECONNECT_GRACE_MS`, luật T25/T25b, `exposures`, `lostPlaces`, `/resume`;
+- không thêm hồi chiêu giữa hai lần vắng (lý do ở Thiết kế);
+- không đóng socket (4010) khi ẩn trang;
+- không đụng `multiplayer.spec.ts`;
+- không đổi `Profile`.
 
-## Thiết kế
+## Thiết kế (Phần A: tin "vắng mặt")
 
-**Luật mới.** Mọi `pointerdown` (chuột, chạm, bút; nút nào của chuột cũng vậy; ở đâu cũng vậy: trong bảng, nút HUD, thế giới) làm **focus hiện tại thôi tính là do phím**. Phím thế giới chạy lại, cho tới khi một phím đưa focus tới chỗ mới: Tab, hoặc Escape/Enter làm bảng trả focus.
+**Vì sao không đóng socket bằng 4010 khi ẩn trang:** SDK sẽ nối lại ngay ở nền, thành vòng lặp (giữ nguyên quyết định của T24). Socket vẫn sống, chỉ thêm hai tin.
 
-Trong code: listener `pointerdown` có sẵn (`keyboard.ts:76`, đang đặt `lastInputKey = false`) đặt thêm `keyFocused = null`.
+### Giao thức
 
-**Từng trường hợp:**
+- `ClientMessage.Away = "away"` và `ClientMessage.Back = "back"`, không có nội dung (server không đọc nội dung, nên nội dung lạ vô hại).
+- Schema `Player`: thêm `away: t.boolean()`. Đặt `true` cùng lúc với `offline` khi bảo vệ vì vắng. Chỉ để client hiện nhãn đúng: bạn bè thấy "Tên (đang vắng)" thay vì "Tên (mất kết nối)".
 
-| Trường hợp | Trước | Sau |
+### Luật server (`GameRoom`)
+
+`PlayerControl` thêm `away?: { timer: Delayed }`. Mỗi lần vắng là một object riêng, dùng để kiểm "đúng lần đó", giống `holds.get(sid) === hold` của T25.
+
+**Nhận `away`:**
+- `control.away` đã có thì bỏ qua (lặp lại vô hại).
+- Không thì `stopIntents(control)` (đứng yên ngay, như lúc rớt).
+- Tạo `away = { timer }` với `timer = this.clock.setTimeout(() => this.shelterAway(sid, away), this.shelterDelayMs)`.
+- **Không** mở `exposures`: lúc này người chơi vẫn online. Mở tab thứ hai lúc đang online vốn kết thúc phiên ngay; đây là chỗ hở có chủ ý của T25, ghi ở `multiplayer.md:248`.
+
+**`shelterAway(sid, away)`:**
+- `control.away !== away` (đã về, đã rớt, đã rời) thì thôi.
+- Không thì gọi phần bảo vệ chung `protect(sid)`, rồi `player.away = true`.
+- `protect` tách từ thân `shelter()` hiện tại: `offline = true`, `calmPalsTargeting` cho người chơi và thú đi theo, `cancelCasts` của thú đi theo, `saveNow`.
+- `shelter()` đổi thành kiểm hold, `exposures.close`, rồi gọi `protect`.
+
+**Nhận `back`:**
+- Không có `control.away` thì bỏ qua.
+- Có thì `timer.clear()`, `control.away = undefined`, `player.offline = false`, `player.away = false`.
+
+**Mọi tin khác từ người đang vắng** (từ lúc gửi `away` tới lúc `back`, cả trong 1,5 s chờ) bị bỏ qua: đi, đánh, lướt, ném, ăn, chiêu, đặt trại, chế tạo, đồ, thú, ngoại hình.
+- Bọc mọi handler trong `onCreate` (trừ `away`/`back`) bằng `present(handler)`: `if (this.controls.get(client.sessionId)?.away) return;`.
+- Hook debug không bọc.
+- Nếu không chặn, script có thể gửi `away`, chờ 1,5 s, rồi đánh trong lúc được bảo vệ.
+
+**Rớt mạng trong lúc vắng (`onDrop`):**
+- Huỷ lần vắng: `timer.clear()`, `away = undefined`, `player.away = false`.
+- Đường rớt của T25 tiếp quản: hold, 1,5 s, `shelter`.
+- Nếu đang được bảo vệ vì vắng thì `offline` vẫn `true`; rớt không cho thêm gì.
+
+**Nối lại (`onReconnect`):** xoá `away` như trên, rồi `offline = false` như hiện nay. Client còn ẩn thì gửi `away` lại.
+
+**`removePlayer`:** `control.away?.timer.clear()` trước khi xoá `controls`.
+
+**Chống né đòn.** Giống hệt luật của lần rớt (T25):
+- Bảo vệ chỉ bắt đầu sau `shelterDelayMs`, dài hơn mọi đòn đã bắt đầu; luật này đã khoá bằng test của T25.
+- Trong lúc chờ, người chơi đứng yên và không làm được gì.
+- Vắng rồi về trong 1,5 s thì không có gì xảy ra.
+
+**Chống spam:**
+- Mỗi phiên có tối đa một hẹn giờ vắng.
+- `away` lặp, hoặc `back` khi không vắng, bị bỏ qua với chi phí O(1).
+- Không thêm hồi chiêu. `multiplayer.md:248` đã chọn không có hồi chiêu cho lần rớt: nó vẫn cho né một lần mỗi N giây, và bỏ mặc người ẩn trang thật ở lần thứ hai. Vắng theo cùng luật.
+
+### Luật client
+
+- **Hàm thuần mới** `awayIntent(hidden: boolean, online: boolean, told: boolean): "away" | "back" | undefined`, trong `packages/client/src/net/away.ts`, có test:
+  - `online && hidden && !told` → `"away"`;
+  - `online && !hidden && told` → `"back"`;
+  - còn lại → `undefined`.
+- **`Game.watchConnection`:** handler `visibilitychange` hiện tại (gửi `Input STILL`) thay bằng: tính `awayIntent(document.hidden, this.watch.online, this.toldAway)`, gửi tin tương ứng, cập nhật `toldAway`, và giữ `this.lastSentInput = STILL` khi ẩn.
+- **Trong `watch.onChange`:**
+  - khi rời `online`: `toldAway = false` (server xoá vắng khi rớt);
+  - khi về `online`: tính lại `awayIntent`, nên trang còn ẩn thì gửi `away` ngay.
+- **Gửi ngay lúc ẩn, không chờ thêm N giây ở client.** Độ trễ chống né đòn đã ở server. Chờ thêm ở client chỉ để người chơi bị đánh không đỡ được lâu hơn. Gửi ngay cũng kịp trước khi iOS hay Android đóng băng trang.
+- **Nhãn tên** (`game/stateSync.ts`, khoảng dòng 38-42): `offline` thì chữ là `player.away ? GAME_TEXT.awayName(name) : GAME_TEXT.offlineName(name)`. Theo dõi cả `away` lẫn `offline`. Chữ mới trong `ui/strings.ts`: `awayName: (name) => \`${name} (đang vắng)\``.
+
+### Hồ sơ đã lưu
+
+Không ảnh hưởng: `away`/`offline` không lưu, `Profile` không đổi. Client cũ còn trong cache chỉ không gửi `away`, tức như trước T24b. Schema thêm trường được client mới đọc qua reflection. Đảo ngược được, nên **không CHẶN**.
+
+## Kế hoạch triển khai Phần A (T24b, coder)
+
+1. **`packages/shared/src/messages.ts`:** thêm `Away: "away"`, `Back: "back"` vào `ClientMessage`, mỗi cái một JSDoc: "The page went to the background: shelter me after the drop delay; send nothing else until Back." / "The page is in front again."
+2. **`packages/shared/src/schema.ts`:** `Player.away: t.boolean()`, kèm JSDoc "Sheltered because the page is hidden (T24b); offline is true too. Display only."
+3. **`packages/server/src/rooms/GameRoom.ts`** (và kiểu `PlayerControl` ở nơi nó đang khai báo):
+   - `away?: { timer: Delayed }`;
+   - hai handler `away`/`back`;
+   - `present()` bọc các handler cũ;
+   - `protect()` tách từ `shelter()`;
+   - `shelterAway()`;
+   - xoá vắng trong `onDrop`, `onReconnect`, `removePlayer`.
+
+   JSDoc tiếng Anh nói vì sao (T25 đã cấm né đòn, nên dùng cùng độ trễ và cùng kiểm "đúng lần đó"). Để phần tử thuộc phòng ở `GameRoom` như `shelter` hiện nay, không cần hệ thống mới.
+4. **`packages/client/src/net/away.ts` + `away.test.ts`:** `awayIntent`, kèm 8 tổ hợp `(hidden, online, told)`.
+5. **`packages/client/src/game/Game.ts`:** như mục Luật client, có trường `toldAway = false`.
+6. **`packages/client/src/game/stateSync.ts`, `ui/strings.ts`:** nhãn "(đang vắng)".
+7. **Tài liệu:**
+   - **`docs/design/multiplayer.md`:**
+     - dòng 232 thay bằng: "Trang bị ẩn (chuyển app, khoá màn hình): nhân vật dừng ngay, và trang báo server là đang vắng. Sau 1,5 giây như một lần rớt (đòn đang gồng vẫn trúng), nhân vật được bảo vệ như người đang chờ nối lại; bạn bè thấy 'Tên (đang vắng)'. Trong lúc vắng mọi thao tác bị bỏ qua. Hiện lại thì hết vắng ngay. Rớt mạng lúc đang vắng thì theo luật rớt; nối lại mà trang còn ẩn thì báo vắng lại (T24b).";
+     - đoạn dòng 248 thêm: "Từ T24b điều này đúng cả với ẩn trang: tin vắng theo cùng độ trễ, và trong lúc vắng không làm được gì.";
+     - dòng 3 thêm "ẩn trang từ T24b".
+   - **`docs/architecture.md`:** dòng message/`GameRoom` thêm `away`/`back`, `present`, `protect`, `shelterAway`, `Player.away`; dòng `Game.ts` thêm `awayIntent` (`net/away.ts`).
+
+## Test Phần A
+
+**Tích hợp** (`GameRoom.test.ts`). Một `describe("away while the page is hidden (T24b)")` đặt **trong** `describe("reconnecting after a dropped connection")`, để dùng lại `steadyClock`, `untilClock`, `foeBeside`, `watchOffline`, `cutConnection`, `reconnected`:
+
+| # | Test | Kiểm |
 |---|---|---|
-| Tab tới nút X, bấm chuột hoặc chạm vào X | dừng (lỗi) | chạy |
-| Tab tới X, bấm chuột vào nút Y khác trong bảng | chạy (có `focusin` với `lastInputKey = false`) | chạy (không đổi) |
-| Tab tới X, bấm vào thế giới (canvas, không nhận focus) | chạy (focus về `body`) | chạy (không đổi) |
-| Tab tới X, chạm nút HUD dùng `onPress` (Đánh, Bắt…). `press.ts` gọi `preventDefault` ở `pointerdown`, nên trình duyệt có thể không dời focus | có thể vẫn dừng | chạy, dù focus có dời hay không |
-| Hộp xác nhận đang mở | dừng (`dialogOpen`) | dừng (không đổi) |
-| Bấm chuột vào X rồi Tab | dừng (Tab có `focusin` do phím) | dừng (không đổi) |
+| W1 | away rồi đứng chờ: đòn đang gồng vẫn trúng, rồi được bảo vệ và lưu | `steadyClock`, `useStore(db)` có token, `foeBeside`, `windUp(...,"bite",900)`, gửi `Away`. Tới `away + shelterDelayMs - TICK_MS`: `offline` false. Máu giảm đúng một cú cắn. Sau mốc đó: `offline` true, `away` true, `wildAggro` của con đó không còn nhắm người chơi, `db.load(token)` có hồ sơ |
+| W2 | away rồi back trước 1,5 s: không gì đổi | `watchOffline`: chưa bao giờ `offline`. Cú cắn trúng. `control.away` là `undefined` |
+| W3 | trong lúc vắng mọi thao tác bị bỏ qua, back thì chạy lại | sau `Away` (cả lúc chờ và lúc đã bảo vệ): `Input {x:1}` thì `control.input` vẫn 0; `Attack` thì `lastAttackAt` không đổi; `Eat` thì `nextEatAt` không đổi. Sau `Back`: `Input` có tác dụng |
+| W4 | lặp và lạc thì vô hại | `Back` khi không vắng thì không đổi gì. `Away` ×5 rồi qua mốc thì `offline` true đúng một lần (lưu một lần: spy `db.save` gọi 1). `Away`/`Back` xen kẽ 100 lần rồi `Back`, qua mốc thì chưa bao giờ `offline`. `client.send("away", 42)` và `{ evil: 1 }` như `Away` thường |
+| W5 | rớt lúc đang vắng thì theo luật rớt; nối lại thì hết vắng | đang được bảo vệ vì vắng, `cutConnection` + `reconnected`. Sau đó `offline` false, `away` false, `control.away` `undefined` |
 
-**Quan hệ với luật T19.** Đây là cách làm đúng câu T19 đã viết: focus chỉ "do phím" khi thao tác gần nhất đưa nó tới đó là phím. Một cú bấm chuột sau đó là thao tác mới, dù focus không dời.
+**Unit:** `net/away.test.ts`, 8 tổ hợp.
 
-**Quan hệ với luật `refocus` (T20b/T20c).**
-- `refocus` thừa hưởng `previousByKeyboard = keyFocused !== null`.
-- Sau cú bấm, `keyFocused` là `null`, nên lần vẽ lại kế tiếp giữ nguồn gốc "chuột": phím vẫn chạy.
-- Trước đây lỗi này còn lan: Tab, rồi bấm chuột vào cùng nút, rồi vẽ lại, thì phím vẫn dừng mãi.
-- Không cần đổi `focusByKeyboard`: hàm đó quyết định ở `focusin`. Luật mới xảy ra ở `pointerdown`, không có nhánh nào để quyết.
+**E2E** (`tests/e2e/reconnect.spec.ts`). Test mới "connection: a page sent to the background is sheltered after the drop delay and back at once when shown again":
+- dùng `join`, không cần công tắc mạng;
+- `observer` theo dõi `players.get(sid).offline/away`;
+- `recordSends` trên trang.
 
-**Không thêm hàm thuần.** Thay đổi là một phép gán, không có nhánh. Bọc nó vào một hàm thuần thì unit test chẳng thử được gì. Lớp `Keyboard` cần DOM, mà project không có môi trường DOM cho Vitest. Vì vậy kiểm bằng e2e trên trình duyệt thật, cả chuột lẫn chạm, cộng đột biến.
+Giả ẩn trang:
+```ts
+const setHidden = (hidden: boolean) => page.evaluate((h) => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+```
 
-**Chuột phải** cũng tính như cũ (`lastInputKey` đã thế): người chơi đang cầm chuột. Ngoài ra không có ngoại lệ nào khác.
+Các bước:
+- `setHidden(true)`. Rồi:
+  - `sent` có `"away"`;
+  - poll quan sát viên thấy `away` và `offline` true;
+  - nhãn tên của mình trên trang có "(đang vắng)". Trang vẫn vẽ vì chỉ là giả ẩn.
+- `setHidden(false)`. Rồi:
+  - `sent` có `"back"`;
+  - poll `offline` false;
+  - nhãn về tên thường;
+  - không có màn "Đang kết nối lại".
 
-## Kế hoạch triển khai (coder)
+Thời điểm chính xác (không bảo vệ trước 1,5 s) đã kiểm ở W1/W2, e2e không đo giờ.
 
-1. **`packages/client/src/ui/keyboard.ts:76`:** listener `pointerdown` thành:
-   ```ts
-   // A press of any pointer is a new input: even on the element the keyboard focused (no focusin then), the focus is
-   // no longer the keyboard's, so the world's keys run again (T20d).
-   window.addEventListener("pointerdown", () => {
-     this.lastInputKey = false;
-     this.keyFocused = null;
-   }, true);
-   ```
-   Sửa JSDoc của `keyFocused`: "…else null; a pointerdown anywhere also clears it".
-2. **`tests/e2e/multiplayer.spec.ts`, test "a redraw keeps how the focus got there…" (1463):**
-   - **Siết `redraw()`:**
-     ```ts
-     // Marks the focused card button, then waits for a focused card button without the mark: the panel was drawn again.
-     const redraw = async () => {
-       expect(await page.evaluate(() => !!document.activeElement?.closest(".pals-panel .party-card"))).toBe(true);
-       await page.evaluate(() => ((document.activeElement as HTMLElement).dataset.old = "1"));
-       await sendFrom(page, "debug:xp", { amount: 1 });
-       await page.waitForFunction(() => {
-         const a = document.activeElement as HTMLElement | null;
-         return !!a?.closest(".pals-panel .party-card") && a.dataset.old === undefined;
-       });
-     };
-     ```
-     - Xoá `xps()` nếu không còn dùng.
-     - Cả ba lần gọi `redraw()` đều diễn ra khi focus ở một nút trên thẻ. Câu `expect` đầu hàm canh điều đó.
-   - **Bỏ đoạn `blur` T20c thêm** (chú thích "Leave nothing focused, so a click below lands on a button that did not have the focus already." và dòng `evaluate(... blur())` sau nó). Với luật mới, cú bấm là của chuột dù nút có focus sẵn hay không, nên không cần né nữa.
-   - **Giữ** hai `await blur();` trong hai đoạn "vanished". Chúng cần để nút biến mất mà không có `refocus` đặt nút thay thế, vì focus không còn trong bảng. Đó là điều hai đoạn này kiểm.
-3. **E2E mới**, đặt ngay sau test trên: "party: a click or a tap on the button the keyboard focused gives the world's keys back".
-   - Một trang desktop có cả chuột lẫn chạm: `join(browser, "Pointer", "/", { viewport: { width: 1280, height: 720 }, hasTouch: true })`.
-   - Chuẩn bị:
-     - `waitForWorld`, chờ `frames > 0`;
-     - `givePal` leafkit và emberpup, poll `partyOf` có 2 con;
-     - `sent = await recordSends(page)`;
-     - `paused()` như test trên;
-     - mở bảng bằng `.party-btn` (tap).
-   - `byKey` đưa focus tới "Thả bớt" bằng phím thật, rồi poll `paused()` là `true`:
-     ```ts
-     const byKey = async () => {
-       await page.locator(".party-btn").focus();
-       await page.keyboard.press("Tab");
-       await expect(toggle).toBeFocused();
-       await expect.poll(paused).toBe(true);
-     };
-     ```
-     `.party-btn` đứng ngay trước bảng trong DOM (`parent.append(button, panel, confirm)`). Nếu thứ tự thật khác thì sửa số lần Tab và ghi lý do, không thay bằng `focus()` lên chính nút cần kiểm.
-   - Các đoạn:
-     - **(A) Chuột vào đúng nút đó.** `byKey()`, rồi `toggle.click()`: chế độ thả bật, nút vẫn có focus (`toBeFocused`), `paused()` là `false`. Bấm `toggle.click()` lần nữa để tắt.
-     - **(B) Chạm vào đúng nút đó.** `byKey()`, rồi `toggle.tap()`, rồi `paused()` là `false`. Lại `tap()` để tắt.
-     - **(C) Cùng nút rồi bảng vẽ lại.**
-       - Tab thêm hai lần từ "Thả bớt" (✕, rồi nút dùng được đầu tiên của thẻ đầu), poll `paused()` là `true`.
-       - Bấm chuột vào chính nút đang có focus: `page.locator(".pals-panel .party-card .party-action:focus").click()`.
-       - Hành động của nút đổi việc của con đó, nên bảng vẽ lại. Đợi bảng vẽ lại bằng cách đánh dấu như `redraw()` (đánh dấu trước khi bấm).
-       - Rồi `paused()` là `false`, và `page.keyboard.press(" ")` làm `sent` có `"attack"`.
-     - **(D) Chạm nút HUD ngoài bảng.** `byKey()`, rồi `page.locator(".btn-attack").tap()`, rồi `paused()` là `false`. Lớp `touch` đã bật sau các lần `tap`. Nếu `.btn-attack` không hiện ở 1280×720 có cảm ứng, dùng `.btn-capture` hoặc bỏ đoạn D và ghi lý do. D là kiểm hồi quy, không phải chứng cứ chính.
-4. **Tài liệu:**
-   - **`docs/design/hud.md`**, mục "Bàn phím khi hộp thoại hoặc bảng giữ focus", sau gạch đầu dòng "Bấm chuột hay chạm vào nút trong bảng không làm tạm dừng", thêm:
-     > - Kể cả bấm hay chạm vào đúng nút đang có focus do phím (T20d): mọi lần nhấn chuột, chạm hay bút, ở đâu cũng vậy, làm focus hiện tại thôi tính là do phím, nên phím thế giới chạy lại. Muốn bảng giữ phím lần nữa thì Tab (hoặc một phím làm bảng trả focus). Lần vẽ lại sau đó giữ nguồn gốc "chuột" như mọi focus do chuột.
-   - **`docs/architecture.md`**, dòng `keyboard.ts`: thêm "; `pointerdown` ở bất kỳ đâu xoá focus do phím (T20d)".
+### Đột biến Phần A
 
-## Giao thức
-
-Không đổi.
-
-## Test
-
-- **E2E mới:** 1 test, nên **80 → 81**.
-- **E2E siết:** `redraw()` và bỏ một `blur` trong "a redraw keeps…".
-- **Unit:** không thêm (lý do ở phần Thiết kế). `keyboard.test.ts` và `party.test.ts` phải qua mà không sửa.
-
-### Đột biến (tester áp tạm, chạy, ghi kết quả, hoàn tác; `git diff` phần sản phẩm sạch)
+| # | Đột biến | Phải hỏng |
+|---|---|---|
+| MA1 | `away` bảo vệ ngay (gọi `shelterAway` không qua hẹn giờ) | W1 (`offline` trước mốc, cú cắn không trúng), W2 |
+| MA2 | `shelterAway` không kiểm `control.away !== away` và `back` không `clear()` | W2, và vế xen kẽ của W4 |
+| MA3 | bỏ `present()` cho `Attack` và `Input` | W3 |
+| MA4 | `away` khi đã vắng tạo hẹn giờ mới (bỏ kiểm lặp) | W4 (spy `db.save` > 1, hoặc lần bảo vệ thừa sau `Back`) |
+| MA5 | `onReconnect` không xoá `away` | W5 |
+| MA6 | `awayIntent` bỏ điều kiện `online` | unit |
+| MA7 | `Game.ts` không gửi `back` khi hiện lại | e2e (poll `offline` false hết giờ) |
+| MA8 | nhãn luôn dùng `offlineName` | e2e (không thấy "(đang vắng)") |
 
 Lệnh:
-```
-npx playwright test -g "gives the world's keys back|a redraw keeps how the focus" --workers=1
-```
+- `npx vitest run packages/server/src/rooms/GameRoom.test.ts -t "page is hidden"`
+- `npx vitest run packages/client/src/net/away.test.ts`
+- `npx playwright test -g "sent to the background"`
 
-| # | Đột biến | Phải hỏng ở |
+## Kế hoạch Phần B (T24c, e2e đường truyền chết thật)
+
+**Đối chiếu với thiết kế gốc.** Thiết kế T24 gợi ý công tắc `deadFreeze()` trong bản chép `openWithSwitch` của `reconnect.spec.ts`. Từ T16b, `openWithSwitch` nằm ở `helpers.ts`. Nó không dùng được cho đường chết thật:
+- `routeWebSocket` + `connectToServer` để socket thật tới server do trình duyệt giữ, và trình duyệt tự trả pong cho ping của server. `freeze()` hay một bản không chuyển lệnh đóng đều làm server **không bao giờ** biết.
+- `hangNext`/`flapNext` là chuyện của lần thử nối lại, không phải đường chết.
+
+**Đường thật là `context.setOffline(true)`.** `architecture.md` dòng "Cắt mạng" ghi: socket đang mở để nguyên, server chỉ biết sau 6-9 s nhờ ping. Đó đúng là đường chết thật.
+
+**B0. Đo thử trước khi viết test (tester hoặc coder, ghi vào `PROGRESS.md`).** Một spec tạm trong scratchpad:
+- `join`, rồi `observer`;
+- `setOffline(true)`, ghi thời điểm quan sát viên thấy `offline` true;
+- mong 6-9 s (ping) cộng 1,5 s (bảo vệ), tức khoảng 7,5-11 s;
+- dưới 2 s nghĩa là lệnh đóng vẫn tới server (giả định sai); không bao giờ nghĩa là pong vẫn đi.
+
+Nếu B0 không cho kết quả khoảng 7,5-11 s thì **dừng Phần B**, ghi số đo, và agent chính đưa vào `QUESTIONS.md` hai phương án:
+- công tắc trong `openWithSwitch` tự đóng phía server sau 7,5 s để giả ping hết hạn (không phải ping thật);
+- hoặc bỏ (d).
+
+**B1. Hai test mới trong `tests/e2e/reconnect.spec.ts`**, dùng `join` (không route) cộng `observer`, mỗi test `test.slow()`:
+
+1. **"connection: a line that dies without a word: the server finds out by its ping, and the player comes back as themselves"**
+   - `setOffline(true)`.
+   - Trang hiện "Đang kết nối lại" do watchdog của client, trong khoảng `STALL_MS` + 2 s.
+   - Quan sát viên thấy `offline` true, và không sớm hơn 5 s sau `setOffline`. Mốc 5 s chứng minh server biết nhờ ping, không nhờ lệnh đóng; lấy dưới đáy 6 s để không chập chờn.
+   - `setOffline(false)`.
+   - Trang hiện "Đã kết nối lại", `sessionId` như cũ, quan sát viên thấy `offline` false, `players.size` vẫn 2.
+2. **"connection: when the line is back before the server noticed, the try waits for the old connection to end and the same player comes back"**
+   - `setOffline(true)`, chờ tới khi trang hiện "Đang kết nối lại" (client đã đóng phía mình, server có thể chưa biết).
+   - `setOffline(false)` **ngay**.
+   - Mong cùng `sessionId` quay lại trong 30 s, `players.size` không bao giờ quá 2 trong suốt lúc đó (poll ghi giá trị lớn nhất).
+   - Không chờ lâu ở lúc mất mạng: lần nối lại tới khi server còn giữ kết nối cũ, Colyseus giữ nó trong `_reconnectionAttempts` tới khi ping cắt kết nối cũ (`onDrop` → `allowReconnection` mở nó). `HUNG_TRY_MS` của client có thể cắt lần thử đó ở 8 s rồi thử lại; test chỉ kiểm kết quả.
+
+`architecture.md`, dòng "Cắt mạng": sửa câu "Không dùng `context.setOffline`" thành "Không dùng `context.setOffline` để cắt mạng nhanh: …; nó là đường chết thật (server biết nhờ ping), dùng ở hai test T24c của `reconnect.spec.ts`."
+
+### Đột biến Phần B
+
+| # | Đột biến | Phải hỏng |
 |---|---|---|
-| MD1 | Bỏ `this.keyFocused = null;` mới (tức code T20c) | test mới ở (A) `paused()` là `false`; cả (B), (C) cũng hỏng nếu chạy riêng |
-| MD2 | Chỉ xoá khi chuột: `(e) => { this.lastInputKey = false; if (e.pointerType === "mouse") this.keyFocused = null; }` | test mới ở (B) (chạm). Chứng minh đường chạm được kiểm |
-| MD3 | `putFocus` (`ui/party.ts`) gọi `el.focus()` thay `refocus(el)` (M2 của T20c), chạy `--repeat-each=5` | "a redraw keeps…" hỏng **5/5** ở `paused()` là `false` sau chuột, W, `redraw()`. Trước khi siết `redraw()`, đột biến này có lúc lọt |
-| MD4 | `previousByKeyboard: false` (M4 của T20c), `--repeat-each=5` | "a redraw keeps…" hỏng 5/5 ở "Reached with Tab, then a redraw" |
-| MD5 | `render()` bỏ gọi `putFocus` | "a redraw keeps…" hỏng ở `waitForFunction` của `redraw()` (hết giờ): `redraw()` chỉ qua khi bảng thật sự đặt lại focus vào nút mới |
+| MB1 | `STALL_MS` (`net/reconnect.ts`) thành 600_000 | test 1 ở "Đang kết nối lại" (client không tự biết) |
+| MB2 | `onReconnect` không đặt `offline = false` | test 1 ở bước cuối |
+| MB3 | `GameRoom` đặt `reconnectGraceMs` 3000 (tạm, ở hàm dựng) | test 2: chỗ hết trước khi lần thử được nhận, nên phiên mới hoặc "Không kết nối lại được" thay vì cùng `sessionId` |
 
-Ngoài e2e: `npx vitest run packages/client/src/ui/keyboard.test.ts packages/client/src/ui/party.test.ts` qua, không sửa.
+Lệnh: `npx playwright test tests/e2e/reconnect.spec.ts -g "line" --workers=1`. Cộng `--repeat-each=3` cho hai test mới (thời gian phụ thuộc ping thật).
 
 ## Tiêu chí hoàn thành
 
-- [ ] `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e` đều qua, có "Kiểm thử vòng N: PASS" trong `PROGRESS.md`.
-- [ ] `npx playwright test --list` báo **81 test**.
-- [ ] `keyboard.ts`: listener `pointerdown` đặt cả `lastInputKey = false` lẫn `keyFocused = null`. `focusByKeyboard`, `FocusOrigin`, `refocus` giữ chữ ký; `keyboard.test.ts` không đổi.
-- [ ] `redraw()` đợi nút có focus mới (không còn chỉ đợi XP). Đoạn "Leave nothing focused…" đã bỏ; hai `blur()` trong đoạn "vanished" còn.
-- [ ] Test mới có (A) chuột và (B) chạm vào đúng nút do phím, và (C) cùng nút rồi vẽ lại. (D) có, hoặc có lý do bỏ.
-- [ ] `hud.md` và `architecture.md` có các câu ở bước 4.
-- [ ] `PROGRESS.md` có kết quả MD1-MD5, mỗi cái hỏng đúng chỗ.
-- [ ] Chỉ đổi `ui/keyboard.ts`, `tests/e2e/multiplayer.spec.ts`, `docs/design/hud.md`, `docs/architecture.md` và các file làm việc.
+**T24b:**
+- [ ] `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e` đều qua. E2E = 81 + 1 = **82**.
+- [ ] `messages.ts` có `Away`, `Back`. `schema.ts` có `Player.away`. Server và client cùng commit.
+- [ ] Mọi handler `onMessage` của `onCreate`, trừ `away`/`back`, đi qua `present()`.
+- [ ] `shelter` và `shelterAway` dùng chung `protect` và `shelterDelayMs`. `shelterAway` kiểm `control.away === away`.
+- [ ] `Profile`, `store.ts`, `sanitizeProfile` không đổi.
+- [ ] W1-W5 và unit `away.test.ts` qua.
+- [ ] `PROGRESS.md` có MA1-MA8, mỗi cái hỏng đúng chỗ.
+- [ ] `multiplayer.md` và `architecture.md` có các câu ở bước 7.
+
+**T24c:**
+- [ ] B0 có số đo trong `PROGRESS.md`.
+- [ ] Hai test mới qua cả `--repeat-each=3`. E2E = **84**.
+- [ ] Chỉ đổi `tests/e2e/reconnect.spec.ts`, `docs/architecture.md`, các file làm việc.
+- [ ] `PROGRESS.md` có MB1-MB3.
 
 ## Rủi ro, câu hỏi mở
 
-- **Thứ tự Tab giả định** `.party-btn` → "Thả bớt" → ✕ → nút đầu của thẻ. Sai thì sửa số lần Tab, ghi lý do; không thay bằng `focus()` lên nút cần kiểm.
-- **Không có câu hỏi CHẶN.**
+- **Giả ẩn trang bằng `defineProperty`** không làm Chromium dừng `requestAnimationFrame`. E2E chỉ kiểm tin và state, không kiểm chuyện trang thật bị đóng băng. Android thật: trình duyệt có thể đóng băng trang sau vài phút ở nền. Tin `away` gửi ngay lúc ẩn nên đã tới server trước đó.
+- **Một người vắng giữ chỗ trong phòng** tới khi socket chết hay họ quay lại, như trước T24b (khi đó họ còn bị đánh). Không đổi.
+- **Phần B phụ thuộc B0.** Có đường dừng đã ghi; không CHẶN Phần A.
+- **Không có câu hỏi CHẶN:**
+  - đổi giao thức là thêm (2 tin, 1 trường hiển thị), không làm hỏng hồ sơ;
+  - server và client đổi cùng nhiệm vụ;
+  - đảo ngược được bằng một commit.
+
+## Đề xuất cập nhật TASKS.md
+
+- **T24b:** "Phần A của `PLAN.md` T24b: tin vắng khi ẩn trang".
+- **Thêm ngay dưới:** "**T24c. E2E đường truyền chết thật** (Phần B của `PLAN.md` T24b; làm ngay sau T24b): đo B0, hai test `setOffline` trong `reconnect.spec.ts`."
