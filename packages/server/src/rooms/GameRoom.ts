@@ -1,4 +1,4 @@
-import { Deferred, Room, type Client, type Delayed } from "colyseus";
+import { CloseCode, Deferred, Room, type Client, type Delayed } from "colyseus";
 import {
   gatherNodes,
   type DashMessage,
@@ -441,19 +441,26 @@ export class GameRoom extends Room<{ state: GameState }> {
     hold.catch(() => {}); // the wait ending (run out, or let go by us) rejects it and onLeave follows: nothing to handle
     if (!(hold instanceof Deferred)) {
       // The place could not be held (the connection died while the player was still coming back, or the room is
-      // closing). They are not removed at once, which would call off a blow under way (T25b): they stay in the world,
-      // exposed, for `shelterDelayMs`, and letGo then removes them and notes where they stand for a fresh join of the
-      // same device. onLeave follows at once and ignores them.
-      this.stopIntents(control);
-      this.lostPlaces.set(sessionId, control.token);
-      this.exposures.open(sessionId);
-      this.clock.setTimeout(() => this.letGo(sessionId), this.shelterDelayMs);
+      // closing). onLeave follows at once and ignores them (see losePlace).
+      this.losePlace(sessionId, control);
       return;
     }
     this.holds.set(sessionId, hold);
     this.exposures.open(sessionId);
     this.stopIntents(control);
     this.clock.setTimeout(() => this.shelter(sessionId, hold), this.shelterDelayMs);
+  }
+
+  /**
+   * The place is lost to a bad moment (a connection that died while the player was coming back): they are not removed
+   * at once, which would call off a blow under way (T25b). They stay in the world, exposed, for `shelterDelayMs`, and
+   * letGo then removes them and notes where they stand for a fresh join of the same device (T24).
+   */
+  private losePlace(sessionId: string, control: PlayerControl) {
+    this.stopIntents(control);
+    this.lostPlaces.set(sessionId, control.token);
+    this.exposures.open(sessionId);
+    this.clock.setTimeout(() => this.letGo(sessionId), this.shelterDelayMs);
   }
 
   /** Whatever they were doing stops: no walking on, no dash, no skill order, no fight their pal would carry on. */
@@ -552,10 +559,19 @@ export class GameRoom extends Room<{ state: GameState }> {
    * A failure in removePlayer is caught and logged, never rethrown: Colyseus calls onLeave for a player whose wait
    * ran out outside any try/catch, so a throw there would be an uncaught exception that shuts the whole server down.
    * The world is still held and then closes.
+   *
+   * One more case is a lost place (T90b): a reconnection Colyseus took after its socket had already died (it waited
+   * for the old connection to be found dead, and died meanwhile). Colyseus refuses it with 4003 and calls onLeave, not
+   * onDrop, for a session that onReconnect has just taken out of `holds`. A wait that ran out also calls onLeave, with
+   * the drop's own close code (the browser picks it, so it may be 4003), but that session is still in `holds`.
    */
-  onLeave(client: Client) {
+  onLeave(client: Client, code?: number) {
     const sessionId = client.sessionId;
     if (this.lostPlaces.has(sessionId)) return; // a lost place stands in the world until letGo (T25b)
+    if (code === CloseCode.FAILED_TO_RECONNECT && !this.holds.has(sessionId)) {
+      const control = this.controls.get(sessionId);
+      if (this.state.players.has(sessionId) && control) return this.losePlace(sessionId, control);
+    }
     try {
       this.removePlayer(sessionId);
     } catch (err) {

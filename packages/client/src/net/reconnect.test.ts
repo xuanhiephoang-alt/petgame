@@ -491,6 +491,22 @@ describe("retakePlace", () => {
     expect(t.calls.enter).toEqual([]);
   });
 
+  it("R10: a question that throws is a no: asked once more, then the failure is shown", async () => {
+    const t = setup();
+    const asked: number[] = [];
+    t.deps.ask = () => {
+      asked.push(1);
+      return Promise.reject(new Error("network"));
+    };
+    const result = retakePlace(t.deps);
+    await flush();
+    t.waits[0].gate.resolve();
+    expect(await result).toBe("failed");
+    expect(asked).toHaveLength(2);
+    expect(t.calls.fail).toBe(1);
+    expect(t.calls.enter).toEqual([]);
+  });
+
   it("R8: the second question comes after a moment short enough not to hold the error screen back much", () => {
     // Long enough for the old socket's close to reach the server (tens of ms), short enough that every long drop,
     // which ends in this question, shows its screen about that much later.

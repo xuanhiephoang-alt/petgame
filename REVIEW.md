@@ -1,12 +1,12 @@
 PASS
-# REVIEW: T90 (Phần A: dọn sau T24/T24c ở client, test, tài liệu), vòng 1
+# REVIEW: T90b (Phần B của PLAN T90: ca 3a phía server), vòng 1
 
 ## Kết luận
-Thay đổi đúng PLAN.md Phần A:
-- `retakePlace` hỏi tối đa hai lần, cách nhau 1 s. Cờ `leaving` được kiểm ở đủ các chỗ.
-- Nút "Về sảnh" đặt `leaving` và xoá `AUTO_ENTER_KEY` trước `location.assign`. Tôi đã đọc kỹ phần này.
-- E2E có ý nghĩa.
-- Tài liệu khớp code.
+`onLeave(client, code)` coi là mất chỗ khi và chỉ khi gặp đúng ca 3a: mã 4003, phiên đã bị `onReconnect` lấy khỏi `holds`, và người chơi cùng `control` còn đó. Ngoài ra:
+- không tìm thấy đường nào khác dẫn tới nhánh này;
+- client không lợi dụng được để né đòn;
+- `losePlace` giữ nguyên hành vi cũ của `onDrop`;
+- G1 và G2 tái hiện đúng đường của Colyseus.
 
 Không có lỗi phải sửa.
 
@@ -14,55 +14,36 @@ Không có lỗi phải sửa.
 Không có.
 
 ## Góp ý không bắt buộc
-- **`retakePlace` không tự bắt lỗi của `ask()`.**
-  - Hiện tại vô hại: `canResume` có `try/catch` bao toàn bộ (lỗi mạng, `response.json()` không phải JSON, hết `RESUME_CHECK_MS`) và trả `false`.
-  - Nếu sau này ai đổi `ask` thành hàm có thể ném lỗi, `void retakePlace(...)` sẽ bị từ chối mà không ai bắt. Khi đó màn che kẹt ở "Đang kết nối lại".
-  - Nên thêm một dòng JSDoc trên `RetakeDeps.ask`: "never rejects: a failure is a no". Hoặc bọc `ask` trong `retakePlace` để lỗi tính là "không".
-- **Dòng xoá `AUTO_ENTER_KEY` chưa có test tự động.** PLAN và tester đã ghi lại điều này, và tôi đã đọc code: đúng (chi tiết ở dưới).
-  - Nếu sau này muốn có test: dùng route giữ lần tải lại do `enter` gây ra.
-  - Cách làm: cho `/resume` trả "có" ngay, chặn lần điều hướng đầu, bấm "Về sảnh", rồi kiểm sảnh không tự vào.
+- **G1 không xoá thú hoang.** Trong 1,5 s đứng lộ, một con thú hoang ở gần chỗ mới (+300, +200) có thể cắn, làm `hp` dưới 37 và test hỏng oan.
+  - Các test cũ cùng mẫu (A3, `hp = 37`) cũng không xoá, và tester chạy lặp 8/8. Rủi ro thấp.
+  - Thêm `room.state.pals.clear()` trước khi cắt kết nối thì hết rủi ro, không làm yếu câu kiểm.
+- **JSDoc của `onLeave` có thể thêm một câu:** một client đang chơi tự đóng socket bằng mã 4003 thì vẫn đi vào `onDrop`, không vào đây, vì Colyseus chỉ gọi `onLeave` trực tiếp khi mã là `CONSENTED` hoặc phiên đang ở trạng thái `RECONNECTING`. Điều này giúp người đọc sau khỏi phải tra mã Colyseus lại.
 
 ## Đã kiểm (để tham khảo)
-- **Câu 1, `retakePlace` (`net/reconnect.ts`):**
-  - **Thứ tự các bước:**
-    1. Kiểm `leaving`.
-    2. Kiểm `mayRejoinAgain`; không được thì `fail`.
-    3. Hỏi lần 1, rồi kiểm `leaving`. Được "có" thì `enter`.
-    4. Chờ `RESUME_RETRY_MS`, rồi kiểm `leaving`.
-    5. Hỏi lần 2, rồi kiểm `leaving`. Được "có" thì `enter`, không thì `fail`.
-  - Tối đa hai lần hỏi. Không có vòng lặp. Lần chờ là một `setTimeout` duy nhất, mất theo trang.
-  - Được "không" cũng gồm lỗi mạng, JSON hỏng và hết giờ, vì `canResume` đều trả `false` cho các trường hợp đó.
-  - Nối với `canResume` qua `ask`. `lostReason` chỉ đổi JSDoc (ba nguồn của mã 4003). Chỗ gọi vẫn chỉ ở nhánh `refused` của `react`.
-  - Unit R1-R9 phủ: "có" ngay lần đầu, "không" rồi "có", hai lần "không" và không có lần hỏi thứ ba, giới hạn một lần mỗi phút, và bấm "Về sảnh" ở từng điểm (trước, trong khi hỏi, trong lúc chờ, lần hỏi thứ hai). Tôi chạy lại `packages/client/src/net`: 50/50 qua.
-- **Câu 2, `main.ts`:**
-  - Nút "Về sảnh" đặt `leaving = true`, rồi `safeStorage(() => sessionStorage.removeItem(AUTO_ENTER_KEY))`, rồi `location.assign`. Đúng thứ tự.
-  - Có hai đường:
-    - **"Có" tới sau cú bấm:** `retakePlace` thấy `leaving` và không gọi `enter`.
-    - **`enter` đã ghi khoá và gọi `assign` trước cú bấm:** cú bấm xoá khoá rồi `assign` lần nữa, và lệnh sau đè lệnh trước. Sảnh đọc `AUTO_ENTER_KEY` lúc nạp script (`main.ts:86`), khi đó khoá đã bị xoá, nên sảnh không tự vào.
-  - `comeBack` mới chỉ gói `retakePlace`, các bước như cũ: ghi `AUTO_ENTER_KEY`/`AUTO_REJOIN_AT_KEY`, hiện "refused", `assign`, còn không thì "failed". Các đường khác của `react` (`shutdown`, `lost`, `setAddress`) không đổi.
-  - `mayRejoinAgain` không thành code chết: `retakePlace` vẫn gọi nó, và nó còn unit test.
-- **Câu 3, E2E:**
-  - **Test 1:** route `/resume` trả "không" lần đầu. Test kiểm hai lần hỏi cách nhau ít nhất 900 ms, trang tự tải lại vào đúng chỗ cũ, và sau đó không có lần hỏi thứ ba. Có ý nghĩa.
-  - **Test "Về sảnh":**
-    - Sảnh tải chậm 5 s, `/resume` trả "có" sau 2,5 s. Nhờ vậy trang cũ còn sống khi câu trả lời tới, nên đường lỗi có thật để bắt.
-    - Cú bấm xảy ra ngay khi `/resume` được gọi, kịp trước mốc 2,5 s kể cả khi poll trễ 1 s.
-    - Đếm số lần điều hướng tới `/` bắt được việc bỏ `leaving = true`.
-    - Không giòn.
-  - Tôi chạy độc lập hai test này: 2/2 qua.
-  - `waitForTimeout` còn lại ba chỗ: 72 (5 s chờ "không tải lại"), 80 (đo "không còn khung hình") và 202 (để thời gian kể từ lúc vào vượt ngưỡng). Đều có chú thích, đúng tiêu chí PLAN. `waitForTimeout(300)` đã bỏ.
-  - Hai test T24c: chú thích và tên test 2 đã đúng cơ chế, câu kiểm vô nghĩa đã bỏ (góp ý T24c).
-- **Câu 4, tài liệu:**
-  - `multiplayer.md` có:
-    - hỏi lại sau 1 giây;
-    - bấm "Về sảnh" lúc đang hỏi;
-    - bốn gạch "Đã cân nhắc", ứng với ba mục PLAN đòi: nửa mở (b2), lần nối lại chết trong lúc chờ (T90b), chỗ cũ không bị xây đè.
-  - Câu về (b2) khớp code:
-    - Server đã biết (nhờ ping) thì `onDrop` ghi chỗ mất, `letGo` ghi `noteResume`, rồi `onJoin` lấy lại bằng `takeResume`: đúng chỗ, đúng máu.
-    - Server chưa biết thì `endSession` phiên cũ: vào giữa bản đồ, máu đầy.
-  - Câu "chỗ cũ không bị xây đè" khớp code: lưới vật cản cố định, và trại không phải vật cản.
-  - `architecture.md` có `retakePlace`/`RESUME_RETRY_MS`, và câu T24c "khoảng 0,5 giây, không chờ ping".
-- **Câu 5, ràng buộc trong CLAUDE.md:**
-  - `server/http.ts` chỉ ngắt dòng JSDoc.
-  - `shared`, `server/rooms`, `persistence`, `multiplayer.spec.ts`, `helpers.ts`, `CLAUDE.md`, `.claude/`, `package*.json` không đổi. Stash rỗng.
-  - `tsc` cho client, server và e2e sạch.
-  - Phần B (T90b, sửa server) chưa đụng tới, đúng phạm vi.
+- **Câu 1, những đường đưa mã 4003 tới `onLeave`.** Đọc `@colyseus/core` `Room.mjs` 1075-1092 và 1445-1480:
+  - **Ca 3a:** lần nối lại đã được nhận, `onReconnect` chạy rồi thấy socket không còn mở. Colyseus gọi `_onLeave(client, 4003)` khi phiên đang `RECONNECTING`, nên chạy thẳng `onLeave`. Lúc đó `onReconnect` đã xoá phiên khỏi `holds`. Đây đúng là nhánh mới. Socket đóng trong khoảng đó không thể vào bằng đường khác, vì `onleave` của client mới chỉ được gắn sau khối này (dòng 1145).
+  - **Client tự đóng bằng 4003 khi đang chơi:** phiên ở `JOINED`, nên `_onLeave` gọi `onDrop` (giữ chỗ bình thường). Khi hết thời gian chờ, `onLeave(client, 4003)` được gọi nhưng phiên vẫn còn trong `holds`, nên đi vào `removePlayer` như cũ. G2 kiểm đúng đường này.
+  - **`endSession` và `debug:endGrace`:**
+    - `endSession` gọi `removePlayer` (xoá `holds` và người chơi) trước khi từ chối lời giữ chỗ. `onLeave` sau đó gặp `players.has` là `false` nên không vào nhánh mới.
+    - `debug:endGrace` chỉ từ chối lời giữ chỗ, không xoá `holds`, nên phiên vẫn còn trong `holds` và `onLeave` đi vào `removePlayer`.
+  - **`onReconnect` gặp người chơi không còn:** đóng bằng `CLOSE_REPLACED`, rồi `onLeave(4003)` gặp `players.has` là `false`, đi vào `removePlayer`. Đúng.
+  - **Né đòn (luật T25):** dù có vào nhánh này, `losePlace` vẫn để người chơi đứng lộ `shelterDelayMs` (mở `exposures`, `stopIntents`). `letGo` ghi điểm quay lại theo máu sau khoảng đó, nên không né được gì. Điểm quay lại dùng một lần (`takeResume`; G1 kiểm `canResume` về `false` sau khi dùng).
+  - **Vắng mặt (T24b):** `onReconnect` đã gọi `endAway` trước khi Colyseus thấy socket chết, nên không còn hẹn giờ vắng nào. `removePlayer` (từ `letGo`) cũng xoá nó.
+  - **Lưu game:** `letGo` gọi `removePlayer`, trong đó có `saveNow`.
+- **Câu 2, `losePlace`:** bốn dòng của nhánh mất chỗ trong `onDrop` (`stopIntents`, `lostPlaces.set`, `exposures.open`, hẹn `letGo`) được chuyển nguyên vào hàm mới. `onDrop` gọi nó ở đúng chỗ cũ. Hành vi không đổi.
+- **Câu 3, test:**
+  - **G1:** `terminate()` socket mới ngay trong `onReconnect`, đúng ca thật: Colyseus kiểm `readyState` rồi từ chối với 4003. Test kiểm:
+    - `lostPlaces` và `canResume` khi người chơi còn đứng trong thế giới;
+    - người chơi bị xoá sau đó;
+    - vào lại thì đúng chỗ cũ;
+    - máu nằm giữa 37 và `PLAYER_MAX_HP − 20` (có hồi một ít trong 1,5 s đứng lộ). Khoảng này đủ để phân biệt với máu đầy.
+  - **G2:** đóng phía server bằng 4003 nên đi qua `onDrop` rồi hết thời gian chờ. Test kiểm không có `lostPlaces` hay điểm quay lại, và lần vào sau có máu đầy ở giữa bản đồ. Đột biến bỏ điều kiện `!holds.has` bị G2 bắt.
+- **Câu 4, client:** `askOrNo` biến lỗi thành "không", đúng góp ý T90. JSDoc của `RetakeDeps.ask` ghi "A throw counts as no". R10 kiểm: lỗi thì vẫn hỏi lại một lần, rồi hiện "failed", không vào lại.
+- **Câu 5, tài liệu:**
+  - `architecture.md` mô tả `losePlace` dùng chung, và điều kiện 4003 với phiên không còn trong `holds` (hết thời gian chờ không tính).
+  - `multiplayer.md` đổi dòng "chỗ bị thả hẳn" thành "server coi như mất chỗ, tự vào lại". Khớp code.
+- **Câu 6, ràng buộc trong CLAUDE.md:**
+  - Chỉ đổi `GameRoom.ts`, `GameRoom.test.ts`, `net/reconnect.ts`, `reconnect.test.ts`, tài liệu và `PROGRESS.md`.
+  - `shared`, `systems/`, `persistence/`, `tests/e2e`, `CLAUDE.md`, `.claude/`, `package*.json` không đổi. Stash rỗng.
+  - `tsc` cho server và client sạch. 14 test liên quan (G1, G2, R10, resume, `retakePlace`) qua.
+  - Không thêm việc gì vào tick.

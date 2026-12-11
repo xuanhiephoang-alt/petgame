@@ -3418,6 +3418,63 @@ describe("reconnecting after a dropped connection", () => {
     expect(room.canResume(token)).toBe(false);
   });
 
+  it("G1: a reconnection taken after its socket already died is a lost place: the device takes the same spot and health back", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "resume-g1-token-0123456789";
+    const { room, client, player } = await setup(token);
+    player.x += 300;
+    player.y += 200;
+    player.hp = 37;
+    const where = { x: player.x, y: player.y };
+    const open = holdReconnect(client);
+    cutConnection(room, client.sessionId, { realDelay: true });
+    await vi.waitFor(() => expect(holdsOf(room).has(client.sessionId)).toBe(true));
+    // The new connection is taken, then its socket is found dead: Colyseus refuses it with 4003 and calls onLeave.
+    const original = room.onReconnect.bind(room);
+    room.onReconnect = (c) => {
+      room.onReconnect = original;
+      original(c);
+      (c as any).ref.terminate();
+    };
+    open();
+    await vi.waitFor(() => expect((room as any).lostPlaces.has(client.sessionId)).toBe(true));
+    expect(room.canResume(token)).toBe(true);
+    expect(room.state.players.has(client.sessionId)).toBe(true); // still standing in the world until letGo (T25b)
+    await vi.waitFor(() => expect(room.state.players.size).toBe(0), { timeout: 4000 });
+    expect(room.canResume(token)).toBe(true);
+    const again = await colyseus.connectTo(room, { name: "Tester", token });
+    await room.waitForNextTimestep();
+    const back = room.state.players.get(again.sessionId)!;
+    expect([back.x, back.y]).toEqual([where.x, where.y]);
+    // The health it had, plus the little it regenerated while standing there 1.5 s: not the full health of a fresh start.
+    expect(back.hp).toBeGreaterThanOrEqual(37);
+    expect(back.hp).toBeLessThan(PLAYER_MAX_HP - 20);
+    expect(room.canResume(token)).toBe(false); // one use
+  });
+
+  it("G2: a wait that runs out after the browser closed with 4003 itself leaves nothing to take back", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "resume-g2-token-0123456789";
+    const { room, client, player } = await setup(token);
+    room.reconnectGraceMs = 1000;
+    client.reconnection.enabled = false;
+    player.x += 300;
+    player.hp = 50;
+    // The drop's own close code is 4003 (a client may pick any): onLeave gets it when the wait ends, with the session
+    // still in `holds`.
+    const ws = (room.clients.find((c) => c.sessionId === client.sessionId) as any).ref;
+    room.shelterDelayMs = 0;
+    ws.close(CloseCode.FAILED_TO_RECONNECT);
+    await vi.waitFor(() => expect(player.offline).toBe(true));
+    await vi.waitFor(() => expect(room.state.players.size).toBe(0), { timeout: 4000 });
+    expect(room.canResume(token)).toBe(false);
+    expect((room as any).lostPlaces.size).toBe(0);
+    const again = await colyseus.connectTo(room, { name: "Tester", token });
+    await room.waitForNextTimestep();
+    const fresh = room.state.players.get(again.sessionId)!;
+    expect([fresh.hp, fresh.y]).toEqual([PLAYER_MAX_HP, WORLD_HEIGHT / 2]);
+  });
+
   it("a spot to take back lasts resumeMs", async () => {
     useStore(new SqliteStore(":memory:"));
     const token = "resume-a3-token-0123456789";

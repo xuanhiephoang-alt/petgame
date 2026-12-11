@@ -74,7 +74,7 @@ export const RESUME_RETRY_MS = 1000;
 
 /** What `retakePlace` needs from its surroundings (the page), so it can be tested without one. */
 export interface RetakeDeps {
-  /** Asks the server whether this device has a place to take back (`canResume`). */
+  /** Asks the server whether this device has a place to take back (`canResume`). A throw counts as "no". */
   ask(): Promise<boolean>;
   /** The player pressed "Về sảnh": the lobby is theirs to enter or not. */
   leaving(): boolean;
@@ -86,6 +86,15 @@ export interface RetakeDeps {
   enter(now: number): void;
   /** Shows that the connection could not be brought back. */
   fail(): void;
+}
+
+/** The server's answer, or "no" when asking throws (a failed question must not leave the screen stuck on "reconnecting"). */
+async function askOrNo(deps: RetakeDeps): Promise<boolean> {
+  try {
+    return await deps.ask();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -100,7 +109,7 @@ export async function retakePlace(deps: RetakeDeps): Promise<"entered" | "failed
     deps.fail();
     return "failed";
   }
-  const first = await deps.ask();
+  const first = await askOrNo(deps);
   if (deps.leaving()) return "left";
   if (first) {
     deps.enter(deps.now());
@@ -108,7 +117,7 @@ export async function retakePlace(deps: RetakeDeps): Promise<"entered" | "failed
   }
   await deps.wait(RESUME_RETRY_MS);
   if (deps.leaving()) return "left";
-  const second = await deps.ask();
+  const second = await askOrNo(deps);
   if (deps.leaving()) return "left";
   if (second) {
     deps.enter(deps.now());
