@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client } from "@colyseus/sdk";
-import { SERVER, cleanUpAfterEach, contexts, enterLobby, observer, observers, openWithSwitch, sendFrom, waitForWorld } from "./helpers.ts";
+import { SERVER, cleanUpAfterEach, contexts, enterLobby, join, observer, observers, openWithSwitch, recordSends, sendFrom, waitForWorld } from "./helpers.ts";
 
 cleanUpAfterEach();
 
@@ -164,4 +164,63 @@ test("connection: the page notes when it last saw the world before it says goodb
     return mine ? Date.now() - mine.seen : Infinity;
   }, host.roomId);
   expect(age, "the last-seen time was not written on the way out").toBeLessThan(1000);
+});
+
+// T24b: a page sent to the background tells the server, which shelters the player after the drop delay.
+test("connection: a page sent to the background is sheltered after the drop delay and back at once when shown again", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Hider");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const { roomId, sessionId } = await page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return { roomId: room.roomId as string, sessionId: room.sessionId as string };
+  });
+  const friend = await observer(roomId, "Friend");
+  const seen = () => friend.state.players?.get(sessionId) as { offline: boolean; away: boolean };
+  await expect.poll(() => !!seen()).toBe(true);
+  const sent = await recordSends(page);
+  // The page only pretends to be hidden (Chromium keeps drawing), which is all the client and the server look at.
+  const setHidden = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const label = page.locator(".label.me");
+
+  await setHidden(true);
+  await expect.poll(sent).toContain("away");
+  await expect.poll(() => !!seen()?.away && !!seen()?.offline).toBe(true);
+  await expect(label).toContainText("(đang vắng)");
+
+  await setHidden(false);
+  await expect.poll(sent).toContain("back");
+  await expect.poll(() => !!seen()?.offline || !!seen()?.away).toBe(false);
+  await expect(label).not.toContainText("(đang vắng)");
+  await expect(page.locator(".net-title")).toBeHidden();
+});
+
+test("connection: a page that was already hidden when the game came up still tells the server it is away", async ({ browser }) => {
+  test.slow();
+  // Hidden from the very first script: the connection is online before the game is built, so no change is ever seen.
+  const page = await join(browser, "Sleeper", "/", {}, (p) => p.addInitScript(() => {
+    (window as any).__hidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => (window as any).__hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => ((window as any).__hidden ? "hidden" : "visible") });
+  }));
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const { roomId, sessionId } = await page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return { roomId: room.roomId as string, sessionId: room.sessionId as string };
+  });
+  const friend = await observer(roomId, "Friend");
+  const seen = () => friend.state.players?.get(sessionId) as { offline: boolean; away: boolean } | undefined;
+  await expect.poll(() => !!seen()?.away && !!seen()?.offline).toBe(true);
+
+  await page.evaluate(() => {
+    (window as any).__hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => !!seen()?.offline || !!seen()?.away).toBe(false);
 });

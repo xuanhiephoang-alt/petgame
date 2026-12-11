@@ -33,13 +33,16 @@ export class StateSync {
       const hpFill = addHpBar(label);
       this.game.players.set(sessionId, { actor, tag, label });
       // Waiting to reconnect: the figure and the name are dimmed and the name says so, until they are back.
+      // A hidden page (T24b) is sheltered the same way, but the name says "away", not "lost".
       let away = false;
+      let hidden = false;
       const showAway = () => {
-        if (player.offline === away) return;
+        if (player.offline === away && player.away === hidden) return;
         away = player.offline;
+        hidden = player.away;
         actor.root.alpha = actor.ground.alpha = away ? AWAY_ALPHA : 1;
         label.classList.toggle("offline", away);
-        text.textContent = away ? GAME_TEXT.offlineName(player.name) : player.name;
+        text.textContent = !away ? player.name : hidden ? GAME_TEXT.awayName(player.name) : GAME_TEXT.offlineName(player.name);
       };
       showAway(); // a player who joins after the drop still sees them dimmed
       $.onChange(player, () => {

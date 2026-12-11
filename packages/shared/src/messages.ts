@@ -24,6 +24,10 @@ export const ClientMessage = {
   Equip: "equip",
   /** Dash (dodge) this way. */
   Dash: "dash",
+  /** The page went to the background: shelter me after the drop delay; send nothing else until Back. */
+  Away: "away",
+  /** The page is in front again. */
+  Back: "back",
   /** Order the following pal to use one of its skills (keys 1-3). */
   PalSkill: "palSkill",
   /** Let the following pal use its skills on its own, or only when ordered. */

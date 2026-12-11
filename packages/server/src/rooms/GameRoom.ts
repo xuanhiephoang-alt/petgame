@@ -87,6 +87,11 @@ export interface PlayerControl {
   nextEatAt: number;
   /** A skill its owner ordered the following pal to use, until it can (or gives up at `until`). */
   skillOrder?: { companionId: string; skill: string; until: number };
+  /**
+   * Set from the player's `away` message (the page is hidden) until `back`, a drop, or the end of the session. Each
+   * spell away is its own object, so the shelter timer can tell it is still the same one (like `holds`, T25).
+   */
+  away?: { timer: Delayed };
 }
 
 /** Server-only per-companion timers. */
@@ -216,50 +221,53 @@ export class GameRoom extends Room<{ state: GameState }> {
     defaultWorld().layout.chests.forEach((_, i) => this.world.placeChest(`chest${i}`));
     defaultWorld().layout.fruits.forEach((_, i) => this.world.growFruit(`fruit${i}`));
 
-    this.onMessage(ClientMessage.Input, (client, message: InputMessage) => {
+    this.onMessage(ClientMessage.Input, this.present((client, message: InputMessage) => {
       const control = this.controls.get(client.sessionId);
       if (!control || typeof message !== "object" || message === null) return;
       control.input = normalizeInput({ x: Number(message.x), y: Number(message.y) });
-    });
-    this.onMessage(ClientMessage.Attack, (client) => this.combat.handleAttack(client));
-    this.onMessage(ClientMessage.Dash, (client, message: DashMessage) => {
+    }));
+    this.onMessage(ClientMessage.Attack, this.present((client) => this.combat.handleAttack(client)));
+    this.onMessage(ClientMessage.Dash, this.present((client, message: DashMessage) => {
       if (typeof message === "object" && message !== null) this.movement.dash(client.sessionId, { x: Number(message.x), y: Number(message.y) });
-    });
-    this.onMessage(ClientMessage.PalSkill, (client, message: PalSkillMessage) => {
+    }));
+    this.onMessage(ClientMessage.PalSkill, this.present((client, message: PalSkillMessage) => {
       if (typeof message?.skill === "string") this.skills.orderSkill(client, message.skill);
-    });
-    this.onMessage(ClientMessage.PalAuto, (client, message: PalAutoMessage) => {
+    }));
+    this.onMessage(ClientMessage.PalAuto, this.present((client, message: PalAutoMessage) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || typeof message?.on !== "boolean") return;
       player.palAuto = message.on;
       this.saves.scheduleSave(client.sessionId);
-    });
-    this.onMessage(ClientMessage.Throw, (client, message: ThrowMessage) => {
+    }));
+    this.onMessage(ClientMessage.Throw, this.present((client, message: ThrowMessage) => {
       if (typeof message?.palId === "string") this.wild.handleThrow(client, message.palId, message.ball === "great");
-    });
-    this.onMessage(ClientMessage.Summon, (client, message: SummonMessage) => {
+    }));
+    this.onMessage(ClientMessage.Summon, this.present((client, message: SummonMessage) => {
       if (typeof message?.palId === "string") this.party.summon(client.sessionId, message.palId);
-    });
-    this.onMessage(ClientMessage.Assign, (client, message: AssignMessage) => {
+    }));
+    this.onMessage(ClientMessage.Assign, this.present((client, message: AssignMessage) => {
       if (typeof message?.palId !== "string") return;
       if (message.assignment === "work") this.party.sendToWork(client, message.palId);
       else if (message.assignment === "") this.party.rest(client.sessionId, message.palId);
-    });
-    this.onMessage(ClientMessage.Release, (client, message: ReleaseMessage) => {
+    }));
+    this.onMessage(ClientMessage.Release, this.present((client, message: ReleaseMessage) => {
       if (typeof message?.palId === "string") this.party.release(client, message.palId);
-    });
-    this.onMessage(ClientMessage.PlaceBase, (client) => this.camp.placeBase(client));
-    this.onMessage(ClientMessage.Craft, (client, message: CraftMessage) => {
+    }));
+    this.onMessage(ClientMessage.PlaceBase, this.present((client) => this.camp.placeBase(client)));
+    this.onMessage(ClientMessage.Craft, this.present((client, message: CraftMessage) => {
       if (typeof message?.recipeId === "string") this.camp.craft(client, message.recipeId);
-    });
-    this.onMessage(ClientMessage.Eat, (client) => this.camp.eat(client));
-    this.onMessage(ClientMessage.SetLook, (client, message: SetLookMessage) => this.camp.setLook(client.sessionId, message));
-    this.onMessage(ClientMessage.Equip, (client, message: EquipMessage) => {
+    }));
+    this.onMessage(ClientMessage.Eat, this.present((client) => this.camp.eat(client)));
+    this.onMessage(ClientMessage.SetLook, this.present((client, message: SetLookMessage) => this.camp.setLook(client.sessionId, message)));
+    this.onMessage(ClientMessage.Equip, this.present((client, message: EquipMessage) => {
       if (typeof message?.slot === "string" && typeof message.id === "string") this.camp.equip(client, message.slot, message.id);
-    });
-    this.onMessage(ClientMessage.Feed, (client, message: FeedMessage) => {
+    }));
+    this.onMessage(ClientMessage.Feed, this.present((client, message: FeedMessage) => {
       if (typeof message?.palId === "string") this.party.feed(client, message.palId);
-    });
+    }));
+
+    this.onMessage(ClientMessage.Away, (client) => this.goAway(client.sessionId));
+    this.onMessage(ClientMessage.Back, (client) => this.comeBack(client.sessionId));
 
     if (process.env.PETGAME_DEBUG === "1") registerDebugHooks(this);
 
@@ -316,6 +324,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     player.hp = resume ? resume.hp : PLAYER_MAX_HP;
     player.activePalId = "";
     player.offline = false;
+    player.away = false;
     player.hasBase = !!profile.base;
     player.baseX = profile.base?.x ?? 0;
     player.baseY = profile.base?.y ?? 0;
@@ -365,6 +374,57 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /**
+   * Wraps a player's message so it is ignored while they are away (T24b): from `away` to `back` the page is hidden and
+   * the character is standing still, then sheltered. Without this a script could send `away`, wait out the delay and
+   * fight from inside the shelter.
+   */
+  private present<M>(handler: (client: Client, message: M) => void): (client: Client, message: M) => void {
+    return (client, message) => {
+      if (this.controls.get(client.sessionId)?.away) return;
+      handler(client, message);
+    };
+  }
+
+  /**
+   * The player's page is hidden (T24b): they stand still at once and, after the same delay as a drop (so a blow under
+   * way still lands, and going away is no way to dodge), they are sheltered like a dropped player. Repeats are ignored.
+   * Their exposure is not opened: they are online, as with a second tab (see multiplayer.md).
+   */
+  private goAway(sessionId: string) {
+    const control = this.controls.get(sessionId);
+    if (!control || control.away) return;
+    this.stopIntents(control);
+    const away = { timer: this.clock.setTimeout(() => this.shelterAway(sessionId, away), this.shelterDelayMs) };
+    control.away = away;
+  }
+
+  /** The delay of an `away` has run out: shelter them, unless that spell away is over (back, dropped, gone). */
+  private shelterAway(sessionId: string, away: NonNullable<PlayerControl["away"]>) {
+    if (this.controls.get(sessionId)?.away !== away) return;
+    const player = this.state.players.get(sessionId);
+    if (!player) return;
+    this.protect(sessionId);
+    player.away = true;
+  }
+
+  /** The page is in front again: nothing to undo before the shelter, the shelter is lifted after it. */
+  private comeBack(sessionId: string) {
+    const control = this.controls.get(sessionId);
+    if (!control?.away) return;
+    this.endAway(sessionId, control);
+    const player = this.state.players.get(sessionId);
+    if (player) player.offline = false;
+  }
+
+  /** Ends the spell away: its timer will not fire, and the name label is the plain one again. */
+  private endAway(sessionId: string, control: PlayerControl) {
+    control.away?.timer.clear();
+    control.away = undefined;
+    const player = this.state.players.get(sessionId);
+    if (player) player.away = false;
+  }
+
+  /**
    * The connection dropped without a goodbye (bad signal, a Wi-Fi switch, a locked phone, a killed tab): the
    * player stays where they stood, frozen, for the grace, and the client's own retry brings them back
    * (onReconnect). If it does not, Colyseus calls onLeave when the wait runs out. The place is held and the player's
@@ -376,6 +436,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     const player = this.state.players.get(sessionId);
     const control = this.controls.get(sessionId);
     if (!player || !control) return; // the session was already ended (replaced by a newer one): onLeave follows
+    this.endAway(sessionId, control); // a drop follows the drop rules; they stay sheltered if they already were
     const hold = this.allowReconnection(client, this.reconnectGraceMs / 1000);
     hold.catch(() => {}); // the wait ending (run out, or let go by us) rejects it and onLeave follows: nothing to handle
     if (!(hold instanceof Deferred)) {
@@ -444,6 +505,15 @@ export class GameRoom extends Room<{ state: GameState }> {
   private shelter(sessionId: string, hold: Deferred<Client>) {
     if (this.holds.get(sessionId) !== hold) return;
     this.exposures.close(sessionId);
+    this.protect(sessionId);
+  }
+
+  /**
+   * What sheltering does, for a drop (`shelter`) and for a hidden page (`shelterAway`): the player is marked offline
+   * (nothing can hurt or target them), nobody keeps fighting them or their pals, a skill a pal was still winding up is
+   * dropped, and the profile is saved in case the server goes down meanwhile.
+   */
+  private protect(sessionId: string) {
     const player = this.state.players.get(sessionId);
     if (!player) return;
     player.offline = true;
@@ -467,6 +537,8 @@ export class GameRoom extends Room<{ state: GameState }> {
   onReconnect(client: Client) {
     this.holds.delete(client.sessionId);
     this.exposures.close(client.sessionId);
+    const control = this.controls.get(client.sessionId);
+    if (control) this.endAway(client.sessionId, control);
     const player = this.state.players.get(client.sessionId);
     // Back to a player who is no longer there (ended while the reconnection was resolving): never keep a client without
     // a character; it is told it plays elsewhere, the one way a held player is removed (endSession).
@@ -518,6 +590,7 @@ export class GameRoom extends Room<{ state: GameState }> {
    */
   private removePlayer(sessionId: string) {
     const token = this.controls.get(sessionId)?.token;
+    this.controls.get(sessionId)?.away?.timer.clear();
     try {
       this.saves.saveNow(sessionId);
       // By owner, never by pal id: a newer session of the same device uses the same pal ids.

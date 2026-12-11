@@ -60,6 +60,8 @@ export const Player = schema(
     palAuto: t.boolean(),
     /** Waiting to reconnect after the connection dropped (RECONNECT_GRACE_MS): frozen, and nothing targets or hurts them or their pals. */
     offline: t.boolean(),
+    /** Sheltered because the page is hidden (T24b); offline is true too. Display only. */
+    away: t.boolean(),
   },
   "Player",
 );

@@ -4174,6 +4174,289 @@ describe("reconnecting after a dropped connection", () => {
       process.off("unhandledRejection", note);
     }
   });
+
+  describe("away while the page is hidden (T24b)", () => {
+    const controlOf = (room: GameRoom, sid: string) => (room as any).controls.get(sid) as {
+      input: { x: number; y: number };
+      lastAttackAt: number;
+      nextEatAt: number;
+      away?: { timer: { elapsedTime: number; active: boolean } };
+    };
+
+    /** Sends a message and waits until the room has handled it (a real moment and a tick pass). */
+    async function say(room: GameRoom, client: TestClient, type: string, message?: unknown) {
+      client.send(type, message);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await ticks(room, 1);
+    }
+
+    /** Ticks until the away timer has `leftMs` or less to run (needs steadyClock). */
+    async function untilAwayLeft(room: GameRoom, sid: string, leftMs: number) {
+      const timer = controlOf(room, sid).away!.timer;
+      while (timer.active && room.shelterDelayMs - timer.elapsedTime > leftMs) await ticks(room, 1);
+    }
+
+    it("W1: a bite already under way still lands; then the player is sheltered and saved", async () => {
+      const db = new SqliteStore(":memory:");
+      useStore(db);
+      const token = "away-token-0123456789abc";
+      const { room, client, player } = await setup(token);
+      steadyClock(room);
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      const foe = foeBeside(room, player, sid);
+      const aggro = () => (room as any).wildAggro.get(foe);
+      (room as any).combat.windUp(room.state.pals.get(foe)!, aggro(), "bite", 900);
+      const bites = vi.spyOn((room as any).combat, "damage");
+      const hpBefore = player.hp;
+      await say(room, client, ClientMessage.Away);
+      expect(controlOf(room, sid).away).toBeDefined();
+      await untilAwayLeft(room, sid, 2 * TICK_MS);
+      expect(player.offline).toBe(false);
+      expect(player.away).toBe(false);
+      expect(player.hp).toBeLessThan(hpBefore);
+      expect(bites.mock.calls.some(([target]: any[]) => target.kind === "player")).toBe(true);
+      await vi.waitFor(() => expect(player.offline).toBe(true), { timeout: 4000 });
+      expect(player.away).toBe(true);
+      expect(aggro()?.target.id).not.toBe(sid);
+      expect(db.load(token)).toBeDefined();
+    });
+
+    it("W2: away and back inside the delay changes nothing", async () => {
+      const { room, client, player } = await setup();
+      steadyClock(room);
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      const foe = foeBeside(room, player, sid);
+      const aggro = () => (room as any).wildAggro.get(foe);
+      (room as any).combat.windUp(room.state.pals.get(foe)!, aggro(), "bite", 600);
+      const hpBefore = player.hp;
+      const sheltered = watchOffline(room, player);
+      await say(room, client, ClientMessage.Away);
+      await untilAwayLeft(room, sid, 16 * TICK_MS);
+      await say(room, client, ClientMessage.Back);
+      expect(controlOf(room, sid).away).toBeUndefined();
+      await ticks(room, Math.ceil(room.shelterDelayMs / TICK_MS) + 4);
+      expect(sheltered.offline).toBe(false);
+      expect(player.away).toBe(false);
+      expect(player.hp).toBeLessThan(hpBefore);
+    });
+
+    it("W3: while away nothing the player sends counts; after back it does", async () => {
+      const { room, client, player } = await setup();
+      steadyClock(room);
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      const control = controlOf(room, sid);
+      await say(room, client, ClientMessage.Away);
+      const attackAt = control.lastAttackAt;
+      const eatAt = control.nextEatAt;
+      const spam = async () => {
+        client.send(ClientMessage.Attack);
+        client.send(ClientMessage.Eat);
+        await say(room, client, ClientMessage.Input, { x: 1, y: 0 });
+      };
+      await spam(); // while the delay runs
+      expect(control.input).toEqual({ x: 0, y: 0 });
+      expect(control.lastAttackAt).toBe(attackAt);
+      expect(control.nextEatAt).toBe(eatAt);
+      await vi.waitFor(() => expect(player.away).toBe(true), { timeout: 4000 });
+      await spam(); // sheltered
+      expect(control.input).toEqual({ x: 0, y: 0 });
+      expect(control.lastAttackAt).toBe(attackAt);
+      expect(control.nextEatAt).toBe(eatAt);
+      await say(room, client, ClientMessage.Back);
+      expect(player.offline).toBe(false);
+      expect(player.away).toBe(false);
+      await say(room, client, ClientMessage.Input, { x: 1, y: 0 });
+      expect(control.input).toEqual({ x: 1, y: 0 });
+    });
+
+    it("W4: a stray back, repeated aways and odd payloads are harmless", async () => {
+      const db = new SqliteStore(":memory:");
+      useStore(db);
+      const token = "away-token-4567890123abc";
+      const { room, client, player } = await setup(token);
+      steadyClock(room);
+      room.shelterDelayMs = 400; // short: the rules under test do not depend on the length
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      await say(room, client, ClientMessage.Back);
+      expect(controlOf(room, sid).away).toBeUndefined();
+      expect(player.offline).toBe(false);
+      const save = vi.spyOn(db, "save");
+      for (let i = 0; i < 5; i++) client.send(ClientMessage.Away);
+      client.send(ClientMessage.Away, 42);
+      client.send(ClientMessage.Away, { evil: 1 });
+      await say(room, client, ClientMessage.Away);
+      await vi.waitFor(() => expect(player.offline).toBe(true), { timeout: 4000 });
+      await ticks(room, Math.ceil(room.shelterDelayMs / TICK_MS) + 4);
+      expect(save).toHaveBeenCalledTimes(1);
+      // An away on top of a spell away starts no second timer: a second delay later nothing was sheltered or saved again.
+      const first = controlOf(room, sid).away;
+      await say(room, client, ClientMessage.Away);
+      expect(controlOf(room, sid).away).toBe(first);
+      await ticks(room, Math.ceil(room.shelterDelayMs / TICK_MS) + 4);
+      expect(save).toHaveBeenCalledTimes(1);
+      await say(room, client, ClientMessage.Back);
+      expect(player.offline).toBe(false);
+      // Flapping: away, back, away, back ... then back; no shelter ever starts.
+      const sheltered = watchOffline(room, player);
+      for (let i = 0; i < 100; i++) client.send(i % 2 === 0 ? ClientMessage.Away : ClientMessage.Back);
+      await say(room, client, ClientMessage.Back);
+      await ticks(room, Math.ceil(room.shelterDelayMs / TICK_MS) + 4);
+      expect(sheltered.offline).toBe(false);
+      expect(controlOf(room, sid).away).toBeUndefined();
+    });
+
+    it("W5: a drop while away follows the drop rules; coming back ends the spell away", async () => {
+      const { room, client, player } = await setup();
+      const sid = client.sessionId;
+      await say(room, client, ClientMessage.Away);
+      await vi.waitFor(() => expect(player.away).toBe(true), { timeout: 4000 });
+      expect(player.offline).toBe(true);
+      const open = holdReconnect(client);
+      const back = reconnected(client);
+      cutConnection(room, sid);
+      await vi.waitFor(() => expect(holdsOf(room).has(sid)).toBe(true));
+      expect(controlOf(room, sid).away).toBeUndefined();
+      expect(player.away).toBe(false);
+      // A stray spell away in the gap (the room has no client to hear it from, so start it from inside) ends on return.
+      (room as any).goAway(sid);
+      expect(controlOf(room, sid).away).toBeDefined();
+      open();
+      await back;
+      expect(player.offline).toBe(false);
+      expect(player.away).toBe(false);
+      expect(controlOf(room, sid).away).toBeUndefined();
+    });
+
+    it("W6: every message that acts on the world is ignored while away, and runs again after back", async () => {
+      const { room, client, player } = await setup();
+      room.shelterDelayMs = 200;
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      const inner = room as any;
+      const calls: string[] = [];
+      const watch = (system: string, method: string) => vi.spyOn(inner[system], method).mockImplementation((() => void calls.push(`${system}.${method}`)) as any);
+      watch("combat", "handleAttack");
+      watch("movement", "dash");
+      watch("skills", "orderSkill");
+      watch("wild", "handleThrow");
+      watch("party", "summon");
+      watch("party", "sendToWork");
+      watch("party", "rest");
+      watch("party", "release");
+      watch("party", "feed");
+      watch("camp", "placeBase");
+      watch("camp", "craft");
+      watch("camp", "eat");
+      watch("camp", "setLook");
+      watch("camp", "equip");
+      // One valid-looking message of every kind the room listens to, but away and back.
+      const everything: [string, unknown][] = [
+        [ClientMessage.Input, { x: 1, y: 0 }],
+        [ClientMessage.Attack, undefined],
+        [ClientMessage.Dash, { x: 1, y: 0 }],
+        [ClientMessage.PalSkill, { skill: "fire_breath" }],
+        [ClientMessage.PalAuto, { on: !player.palAuto }],
+        [ClientMessage.Throw, { palId: "x" }],
+        [ClientMessage.Summon, { palId: "x" }],
+        [ClientMessage.Assign, { palId: "x", assignment: "work" }],
+        [ClientMessage.Assign, { palId: "x", assignment: "" }],
+        [ClientMessage.Release, { palId: "x" }],
+        [ClientMessage.PlaceBase, undefined],
+        [ClientMessage.Craft, { recipeId: "berry_snack" }],
+        [ClientMessage.Eat, undefined],
+        [ClientMessage.SetLook, { hair: "curly" }],
+        [ClientMessage.Equip, { slot: "hat", id: "nonla" }],
+        [ClientMessage.Feed, { palId: "x" }],
+      ];
+      // A new kind of message must be listed here (and wrapped in present()) or this test says so.
+      const kinds = new Set(everything.map(([type]) => type));
+      for (const type of Object.values(ClientMessage)) {
+        if (type !== ClientMessage.Away && type !== ClientMessage.Back) expect(kinds.has(type), `${type} is not covered`).toBe(true);
+      }
+      const palAuto = player.palAuto;
+      const sendAll = async () => {
+        for (const [type, message] of everything) client.send(type, message);
+        await say(room, client, ClientMessage.Eat); // one more, so the last one has been handled
+      };
+
+      await say(room, client, ClientMessage.Away);
+      await sendAll(); // while the delay runs
+      await vi.waitFor(() => expect(player.away).toBe(true), { timeout: 4000 });
+      await sendAll(); // sheltered
+      expect(calls).toEqual([]);
+      expect(controlOf(room, sid).input).toEqual({ x: 0, y: 0 });
+      expect(player.palAuto).toBe(palAuto);
+
+      await say(room, client, ClientMessage.Back);
+      await sendAll();
+      expect(new Set(calls).size, `after back these ran: ${[...new Set(calls)]}`).toBe(14);
+      expect(player.palAuto).toBe(!palAuto);
+    });
+
+    it("W7: no way to act and be sheltered at once, or to be sheltered sooner than the delay after the last away", async () => {
+      const { room, client, player } = await setup();
+      room.shelterDelayMs = 700;
+      room.state.pals.clear();
+      const sid = client.sessionId;
+      const seen: { offline: boolean; away: boolean; control: boolean }[] = [];
+      vi.spyOn((room as any).combat, "handleAttack").mockImplementation((() => {
+        seen.push({ offline: player.offline, away: player.away, control: !!controlOf(room, sid).away });
+      }) as any);
+
+      // Sheltered for real, then back and an attack in the very same burst: the shelter is lifted before the blow.
+      await say(room, client, ClientMessage.Away);
+      await vi.waitFor(() => expect(player.offline).toBe(true), { timeout: 4000 });
+      client.send(ClientMessage.Back);
+      client.send(ClientMessage.Attack);
+      await say(room, client, ClientMessage.Away);
+      expect(seen).toEqual([{ offline: false, away: false, control: false }]);
+
+      // The last away starts a new delay: not sheltered a moment after it, only after the whole delay.
+      await say(room, client, ClientMessage.Back);
+      for (let i = 0; i < 20; i++) {
+        client.send(ClientMessage.Away);
+        client.send(ClientMessage.Attack); // ignored: away
+        client.send(ClientMessage.Back);
+        client.send(ClientMessage.Attack); // counts, and the player is not sheltered
+      }
+      await say(room, client, ClientMessage.Away);
+      expect(seen.length).toBe(21);
+      expect(seen.every((s) => !s.offline && !s.away && !s.control)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(player.offline).toBe(false);
+      await vi.waitFor(() => expect(player.offline).toBe(true), { timeout: 4000 });
+    });
+
+    it("W8: an away right after joining waits the whole delay; a drop and a return clear it and a new one starts afresh", async () => {
+      const { room, client, player } = await setup();
+      room.shelterDelayMs = 700;
+      const sid = client.sessionId;
+      client.send(ClientMessage.Away); // the very first thing after joining
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(player.offline).toBe(false);
+      expect(controlOf(room, sid).away).toBeDefined();
+      await vi.waitFor(() => expect(player.away).toBe(true), { timeout: 4000 });
+
+      const open = holdReconnect(client);
+      const back = reconnected(client);
+      cutConnection(room, sid);
+      await vi.waitFor(() => expect(holdsOf(room).has(sid)).toBe(true));
+      open();
+      await back;
+      room.shelterDelayMs = 700; // cutConnection made it 0
+      expect(player.offline).toBe(false);
+      expect(player.away).toBe(false);
+      expect(controlOf(room, sid).away).toBeUndefined();
+      client.send(ClientMessage.Away); // the page is still hidden: it says so again
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(player.offline).toBe(false);
+      await vi.waitFor(() => expect(player.away).toBe(true), { timeout: 4000 });
+    });
+  });
 });
 
 describe("keeping an empty world open", () => {

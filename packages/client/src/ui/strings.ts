@@ -243,6 +243,7 @@ export const GAME_TEXT = {
   levelUp: (name: string, level: number) => `${name} lên cấp ${level}! ⭐`,
   levelUpLearned: (name: string, level: number, skills: string) => `${name} lên cấp ${level}! ⭐ Học được chiêu mới: ${skills}`,
   offlineName: (name: string) => `${name} (mất kết nối)`,
+  awayName: (name: string) => `${name} (đang vắng)`,
   alphaLabel: (level: number, name: string) => `★ Đầu đàn · Lv ${level} ${name}`,
   stunned: "💫 Choáng!",
   stunTipTouch: "💫 Thú choáng: bấm Bắt để dễ bắt, hoặc Đánh tiếp để hạ gục lấy đồ",

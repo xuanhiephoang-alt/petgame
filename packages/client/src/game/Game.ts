@@ -43,6 +43,7 @@ import { Controls } from "./controls.ts";
 import { HudBridge } from "./hudBridge.ts";
 import { StateSync } from "./stateSync.ts";
 import { GAME_TEXT } from "../ui/strings.ts";
+import { awayIntent } from "../net/away.ts";
 
 export interface GameAssets {
   pals: Map<string, PalSprite>;
@@ -166,6 +167,8 @@ export class Game {
   /** Camera shake strength (world px), decays every frame. */
   shake = 0;
   lastSentInput: Vec2 = { x: 0, y: 0 };
+  /** Whether the server was told "away" (the page is hidden) on this connection. */
+  private toldAway = false;
   lastFrame = performance.now();
   camera = { x: 0, y: 0, ready: false };
   /** Frames drawn so far (tests and the screenshot tool wait on it). */
@@ -233,6 +236,8 @@ export class Game {
     this.stage.app.renderer.on("resize", () => this.stage.resize());
     this.bindRoom();
     this.watchConnection();
+    // The page may already be hidden: the connection came online while the pictures loaded, before any listener.
+    this.tellAway();
     this.stage.app.ticker.add(() => this.frame());
     // It may have been lost for good while the pictures loaded: the listener was not there for that change.
     this.hud.setInert(this.watch.status.state !== "online");
@@ -247,18 +252,29 @@ export class Game {
     this.watch.onChange((status, previous) => {
       this.hud.setInert(status.state !== "online");
       if (status.state === "lost") this.halting = true;
-      if (previous.state === "online") this.dashing.leftMs = 0; // a dash does not carry on across the gap
-      if (status.state !== "online" || previous.state !== "reconnecting") return;
+      if (previous.state === "online") {
+        this.dashing.leftMs = 0; // a dash does not carry on across the gap
+        this.toldAway = false; // the server ends a spell away when the connection drops
+      }
+      if (status.state !== "online") return;
+      this.tellAway(); // back on a page that is still hidden: say so again
+      if (previous.state !== "reconnecting") return;
       // The server cleared the walk when the connection dropped: the next frame says which way is held now.
       this.lastSentInput = STILL;
       this.hud.showToast(GAME_TEXT.reconnected, "normal");
     });
-    // A phone changing apps stops this loop, yet the server keeps the last walk: stop first.
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden || !this.watch.online) return;
-      this.send(ClientMessage.Input, STILL);
-      this.lastSentInput = STILL;
-    });
+    // A phone changing apps stops this loop, yet the server keeps the last walk: tell it the page is away (it stops
+    // the walk and shelters us after the drop delay), and back when the page is shown again.
+    document.addEventListener("visibilitychange", () => this.tellAway());
+  }
+
+  /** Sends "away" or "back" if the page's visibility and what the server was told differ (see awayIntent). */
+  private tellAway() {
+    const intent = awayIntent(document.hidden, this.watch.online, this.toldAway);
+    if (!intent) return;
+    this.toldAway = intent === "away";
+    this.send(intent === "away" ? ClientMessage.Away : ClientMessage.Back);
+    if (this.toldAway) this.lastSentInput = STILL;
   }
 
   private bindRoom() {
