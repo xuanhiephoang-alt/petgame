@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCode } from "@colyseus/sdk";
 import { CLOSE_REPLACED, RECONNECT_TRY_MS } from "@petgame/shared";
 import {
-  AUTO_REJOIN_GAP_MS, ConnectionWatch, HUNG_TRY_MS, PING_EVERY_MS, STALL_MS, isTryHung, lostReason, mayRejoinAgain, type NetStatus, type WatchedRoom,
+  AUTO_REJOIN_GAP_MS, ConnectionWatch, HUNG_TRY_MS, PING_EVERY_MS, RESUME_RETRY_MS, STALL_MS, isTryHung, lostReason, mayRejoinAgain, retakePlace,
+  type NetStatus, type RetakeDeps, type WatchedRoom,
 } from "./reconnect.ts";
 
 /** The code the SDK takes as "may try to reconnect": closing with it reports the drop at once, as the real transport does. */
@@ -353,5 +354,147 @@ describe("mayRejoinAgain", () => {
     expect(mayRejoinAgain(1000, 1000 + AUTO_REJOIN_GAP_MS - 1)).toBe(false);
     expect(mayRejoinAgain(1000, 1000 + AUTO_REJOIN_GAP_MS)).toBe(true);
     expect(AUTO_REJOIN_GAP_MS).toBe(60_000);
+  });
+});
+
+describe("retakePlace", () => {
+  /** A promise the test settles by hand. */
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** Deps that record every call; the answers and the waits are settled by the test, in order. */
+  function setup(opts: { lastRejoinAt?: number | null; leaving?: boolean } = {}) {
+    const asks: Array<ReturnType<typeof deferred<boolean>>> = [];
+    const waits: Array<{ ms: number; gate: ReturnType<typeof deferred<void>> }> = [];
+    const state = { leaving: opts.leaving ?? false };
+    const calls = { enter: [] as number[], fail: 0 };
+    const deps: RetakeDeps = {
+      ask: () => {
+        const d = deferred<boolean>();
+        asks.push(d);
+        return d.promise;
+      },
+      leaving: () => state.leaving,
+      lastRejoinAt: () => opts.lastRejoinAt ?? null,
+      now: () => 5000,
+      wait: (ms) => {
+        const gate = deferred<void>();
+        waits.push({ ms, gate });
+        return gate.promise;
+      },
+      enter: (now) => calls.enter.push(now),
+      fail: () => calls.fail++,
+    };
+    return { deps, asks, waits, state, calls };
+  }
+
+  it("R1: a first yes enters at once, without waiting or asking again", async () => {
+    const t = setup();
+    const result = retakePlace(t.deps);
+    t.asks[0].resolve(true);
+    expect(await result).toBe("entered");
+    expect(t.calls.enter).toEqual([5000]);
+    expect(t.asks).toHaveLength(1);
+    expect(t.waits).toHaveLength(0);
+    expect(t.calls.fail).toBe(0);
+  });
+
+  it("R2: a first no waits RESUME_RETRY_MS, then asks once more and a yes enters", async () => {
+    const t = setup();
+    const result = retakePlace(t.deps);
+    t.asks[0].resolve(false);
+    await flush();
+    expect(t.waits.map((w) => w.ms)).toEqual([RESUME_RETRY_MS]);
+    expect(t.asks).toHaveLength(1); // the second question waits for the wait
+    t.waits[0].gate.resolve();
+    await flush();
+    expect(t.asks).toHaveLength(2);
+    t.asks[1].resolve(true);
+    expect(await result).toBe("entered");
+    expect(t.calls.enter).toEqual([5000]);
+    expect(t.calls.fail).toBe(0);
+  });
+
+  it("R3: two noes fail, and there is no third question", async () => {
+    const t = setup();
+    const result = retakePlace(t.deps);
+    t.asks[0].resolve(false);
+    await flush();
+    t.waits[0].gate.resolve();
+    await flush();
+    t.asks[1].resolve(false);
+    expect(await result).toBe("failed");
+    expect(t.asks).toHaveLength(2);
+    expect(t.waits).toHaveLength(1);
+    expect(t.calls.fail).toBe(1);
+    expect(t.calls.enter).toEqual([]);
+  });
+
+  it("R4: a lobby entered by itself less than a minute ago is not asked about", async () => {
+    const t = setup({ lastRejoinAt: 5000 - AUTO_REJOIN_GAP_MS + 1 });
+    expect(await retakePlace(t.deps)).toBe("failed");
+    expect(t.asks).toHaveLength(0);
+    expect(t.calls.fail).toBe(1);
+  });
+
+  it("R5: the player pressed the lobby button while the server was asked: a late yes enters nothing", async () => {
+    const t = setup();
+    const result = retakePlace(t.deps);
+    t.state.leaving = true;
+    t.asks[0].resolve(true);
+    expect(await result).toBe("left");
+    expect(t.calls.enter).toEqual([]);
+    expect(t.calls.fail).toBe(0);
+    expect(t.waits).toHaveLength(0);
+  });
+
+  it("R6: the player pressed it during the wait: no second question, nothing shown", async () => {
+    const t = setup();
+    const result = retakePlace(t.deps);
+    t.asks[0].resolve(false);
+    await flush();
+    t.state.leaving = true;
+    t.waits[0].gate.resolve();
+    expect(await result).toBe("left");
+    expect(t.asks).toHaveLength(1);
+    expect(t.calls.enter).toEqual([]);
+    expect(t.calls.fail).toBe(0);
+  });
+
+  it("R9: the player pressed it while the second question was out: a late yes or a late no does nothing", async () => {
+    for (const answer of [true, false]) {
+      const t = setup();
+      const result = retakePlace(t.deps);
+      t.asks[0].resolve(false);
+      await flush();
+      t.waits[0].gate.resolve();
+      await flush();
+      expect(t.asks).toHaveLength(2);
+      t.state.leaving = true;
+      t.asks[1].resolve(answer);
+      expect(await result).toBe("left");
+      expect(t.calls.enter).toEqual([]);
+      expect(t.calls.fail).toBe(0);
+    }
+  });
+
+  it("R7: already in the lobby choice from the start: nothing is done", async () => {
+    const t = setup({ leaving: true });
+    expect(await retakePlace(t.deps)).toBe("left");
+    expect(t.asks).toHaveLength(0);
+    expect(t.waits).toHaveLength(0);
+    expect(t.calls.fail).toBe(0);
+    expect(t.calls.enter).toEqual([]);
+  });
+
+  it("R8: the second question comes after a moment short enough not to hold the error screen back much", () => {
+    // Long enough for the old socket's close to reach the server (tens of ms), short enough that every long drop,
+    // which ends in this question, shows its screen about that much later.
+    expect(RESUME_RETRY_MS).toBeGreaterThanOrEqual(500);
+    expect(RESUME_RETRY_MS).toBeLessThanOrEqual(3000);
   });
 });

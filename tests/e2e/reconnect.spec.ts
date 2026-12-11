@@ -6,7 +6,7 @@ cleanUpAfterEach();
 
 // T24: a connection that dies while coming back, and a reconnection try that never answers.
 
-test("connection: a place lost while coming back is taken back by the device token, where the player stood; a second loss within a minute says so instead", async ({ browser }) => {
+test("connection: a place lost while coming back is taken back by the device token (asking again once after a no), where the player stood; a second loss within a minute says so instead", async ({ browser }) => {
   test.slow();
   const { page, cut, restore, flapNext, used } = await openWithSwitch(browser, "Drifter");
   // Counts loads after the first one (openWithSwitch has already loaded the page).
@@ -29,9 +29,16 @@ test("connection: a place lost while coming back is taken back by the device tok
   // No wild pal near: a bite would push the player 16 px from where the test reads it standing.
   await sendFrom(page, "debug:clearPals");
   await expect.poll(() => Math.hypot(friend.state.players.get(sessionId)!.x - start.x, friend.state.players.get(sessionId)!.y - start.y)).toBeGreaterThan(200);
-  await page.waitForTimeout(300); // let the last position patch settle (a teleport is one step, but patches come in order)
   const stood = { x: friend.state.players.get(sessionId)!.x as number, y: friend.state.players.get(sessionId)!.y as number };
   expect(loads).toBe(0);
+  // The first question to the server is answered "no", as when the close of the old socket has not reached it yet.
+  const asks: number[] = [];
+  await page.route("**/resume", (route) => {
+    asks.push(Date.now());
+    return asks.length === 1
+      ? route.fulfill({ status: 200, contentType: "application/json", body: '{"resume":false}' })
+      : route.continue();
+  });
 
   await cut();
   await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
@@ -40,6 +47,9 @@ test("connection: a place lost while coming back is taken back by the device tok
 
   // The page reloads by itself, enters the same world without a press, and stands where it stood.
   await expect.poll(() => loads, { timeout: 60_000 }).toBe(1);
+  // It asked twice, a second apart: the "no" was not taken for the end.
+  expect(asks).toHaveLength(2);
+  expect(asks[1] - asks[0]).toBeGreaterThanOrEqual(900);
   await waitForWorld(page);
   expect(used.flapped, "the flap switch acted on the try after restore").toBe(1);
   expect(page.url()).toContain(`room=${roomId}`);
@@ -61,6 +71,7 @@ test("connection: a place lost while coming back is taken back by the device tok
   // Nothing is to happen here: the page must not reload. A short wait is the only way to see "nothing".
   await page.waitForTimeout(5000);
   expect(loads).toBe(1);
+  expect(asks).toHaveLength(2); // and the server was not asked again
 
   // The world is lost for good: the HUD behind the screen is inert, drawing has stopped, and "Về sảnh" still works.
   await expect(page.locator(".hud")).toHaveAttribute("inert", "");
@@ -71,6 +82,39 @@ test("connection: a place lost while coming back is taken back by the device tok
   expect(await page.evaluate(() => (window as any).__petgame.game.stage.app.ticker.started)).toBe(false);
   await page.keyboard.press("Enter");
   await expect.poll(() => loads, { timeout: 30_000 }).toBe(2);
+});
+
+// T90: "Về sảnh" pressed while the server is still asked whether the place can be taken back: a late "yes" must not
+// reload into the world over the lobby the player chose. The lobby's own load is held back for a while, so the page that
+// asked is still alive when the answer comes (otherwise the question dies with the page and nothing could go wrong).
+test("connection: pressing Về sảnh while the server is asked whether the place can be taken back ends in the lobby, not in the world", async ({ browser }) => {
+  test.slow();
+  const { page, cut, restore, flapNext } = await openWithSwitch(browser, "Leaver");
+  await enterLobby(page, "Leaver");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  let asked = false;
+  let loads = 0;
+  // The first load of the lobby after the question (the one "Về sảnh" starts) takes 5 s; a "yes" comes after 2.5 s.
+  await page.route((url) => url.pathname === "/", async (route) => {
+    if (route.request().isNavigationRequest() && asked && ++loads === 1) await new Promise((resolve) => setTimeout(resolve, 5000));
+    await route.continue();
+  });
+  await page.route("**/resume", async (route) => {
+    asked = true;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"resume":true}' });
+  });
+  await cut();
+  await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
+  flapNext();
+  restore();
+  await expect.poll(() => asked, { timeout: 60_000 }).toBe(true);
+  await page.locator(".net-lobby").click({ noWaitAfter: true });
+  // The lobby comes up, and the late "yes" did not take the player into the world.
+  await expect(page.locator("#lobby")).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => !!(window as any).__petgame?.room)).toBe(false);
+  expect(loads, "the lobby was loaded once: the late yes did not reload").toBe(1);
 });
 
 test("connection: a try that opens and never answers is dropped and tried again, so the player is back long before 30 s", async ({ browser }) => {
@@ -226,8 +270,10 @@ test("connection: a page that was already hidden when the game came up still tel
 });
 
 // T24c: a line that really dies (context.setOffline): the socket stays open on the server's side, and only its ping
-// finds out (6-9 s, plus the 1.5 s before the shelter). The route switch of openWithSwitch cannot show this: it relays
-// the close, which tells the server at once.
+// finds out (6-9 s, plus the 1.5 s before the shelter), when the line stays dead (test 1). The route switch of
+// openWithSwitch cannot show this: it relays the close, which tells the server at once. When the line is back first
+// (test 2) the old socket's close reaches the server as soon as there is a network again, so that test does not go
+// through the wait for the ping.
 
 /** Opens a player and an observer in the same world; `seen()` is the player's state as the observer has it. */
 async function playerAndObserver(browser: import("@playwright/test").Browser, name: string) {
@@ -249,7 +295,8 @@ test("connection: a line that dies without a word: the server finds out by its p
   const { page, friend, sessionId, seen } = await playerAndObserver(browser, "Dead");
   const diedAt = Date.now();
   await page.context().setOffline(true);
-  // The page notices at once (the browser reports the loss); the server has been told nothing.
+  // The page notices at once (the browser reports the loss); not sheltered yet, which would be so even if the server
+  // knew (it waits 1.5 s before it shelters). The real check is the time below.
   await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
   expect(seen()!.offline).toBe(false);
   await expect.poll(() => seen()?.offline, { timeout: 30_000 }).toBe(true);
@@ -263,12 +310,11 @@ test("connection: a line that dies without a word: the server finds out by its p
   expect(friend.state.players.size).toBe(2);
 });
 
-test("connection: when the line is back before the server noticed, the try waits for the old connection to end and the same player comes back", async ({ browser }) => {
+test("connection: when the line is back before the server noticed, the old connection's close goes through and the same player comes back at once", async ({ browser }) => {
   test.slow();
   const { page, friend, sessionId, seen } = await playerAndObserver(browser, "Quick");
   await page.context().setOffline(true);
   await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
-  expect(seen()!.offline).toBe(false); // the server still holds the old connection
   await page.context().setOffline(false);
   let most = 0;
   await expect.poll(async () => {

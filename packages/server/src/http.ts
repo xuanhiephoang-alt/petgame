@@ -9,8 +9,9 @@ const ROOM_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * Adds the plain HTTP routes: /healthz, /whoami, POST /resume (does this device have a lost place to take back in a
- * world, T24: one bit, and the caller must know both the world id and the device token) and the built web client. Returns how many client files have a
- * precompressed copy, or null when `clientDist` does not exist (dev before a build: no client is served).
+ * world, T24: one bit, and the caller must know both the world id and the device token) and the built web client.
+ * Returns how many client files have a precompressed copy, or null when `clientDist` does not exist (dev before a
+ * build: no client is served).
  */
 export function installRoutes(app: Application, options: {
   clientDist: string;

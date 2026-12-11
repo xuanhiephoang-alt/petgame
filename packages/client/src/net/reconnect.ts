@@ -34,7 +34,10 @@ export const SDK_RECONNECTION = { minUptime: 0, maxDelay: 2000, maxRetries: 30, 
 
 /**
  * Why a room that closed with this code is gone. 4003 while reconnecting means the server refused the reconnection
- * code: the place was lost to a bad moment (T24), which the game can try to take back; 4003 at any other time is "failed".
+ * code, which has three sources: the place was lost to a bad moment (T24), which the game can try to take back; the
+ * server's 20 s wait ran out; and the SDK ran out of tries (about 53 s, but `giveUp` at RECONNECT_TRY_MS always comes
+ * first). `retakePlace` asks the server (`canResume`) to tell the first from the others. 4003 at any other time is
+ * "failed".
  */
 export function lostReason(code: number, reconnecting = false): LostReason {
   if (code === CloseCode.FAILED_TO_RECONNECT && reconnecting) return "refused";
@@ -57,6 +60,62 @@ export function isTryHung(stillMs: number, readyState: number | undefined): bool
 export function mayRejoinAgain(lastAt: number | null, now: number): boolean {
   if (typeof lastAt !== "number" || !Number.isFinite(lastAt)) return true;
   return now - lastAt >= AUTO_REJOIN_GAP_MS;
+}
+
+/**
+ * How long (ms) the game waits before it asks the server a second time whether this device's place can be taken back.
+ * The first answer can be "no" only because the close of the old socket is still on its way (it trails the question by
+ * tens of ms): after this long the server has it, and the place is there to take. A socket that is half open for real
+ * (its close never arrives) is found only by the server's ping, 6-9 s later; waiting for that would delay the error
+ * screen by as much after every long drop (all of them end here), so it is not waited for. And only once: more
+ * questions would only slow the screen down.
+ */
+export const RESUME_RETRY_MS = 1000;
+
+/** What `retakePlace` needs from its surroundings (the page), so it can be tested without one. */
+export interface RetakeDeps {
+  /** Asks the server whether this device has a place to take back (`canResume`). */
+  ask(): Promise<boolean>;
+  /** The player pressed "Về sảnh": the lobby is theirs to enter or not. */
+  leaving(): boolean;
+  /** When the lobby was last entered by itself (ms since epoch), or null. */
+  lastRejoinAt(): number | null;
+  now(): number;
+  wait(ms: number): Promise<void>;
+  /** Takes the place back: notes the time, shows the "entering" screen and reloads into the world. */
+  enter(now: number): void;
+  /** Shows that the connection could not be brought back. */
+  fail(): void;
+}
+
+/**
+ * The server refused the reconnection code: if it kept this device's place, reload into the same world and enter by
+ * itself. At most once a minute (`mayRejoinAgain`), only when the server says yes, and asking again once after
+ * RESUME_RETRY_MS when the first answer is no. The player's own choice of the lobby is checked at the start, after every
+ * answer and before and after the wait: a late `enter` (a reload) would override the lobby they asked for.
+ */
+export async function retakePlace(deps: RetakeDeps): Promise<"entered" | "failed" | "left"> {
+  if (deps.leaving()) return "left";
+  if (!mayRejoinAgain(deps.lastRejoinAt(), deps.now())) {
+    deps.fail();
+    return "failed";
+  }
+  const first = await deps.ask();
+  if (deps.leaving()) return "left";
+  if (first) {
+    deps.enter(deps.now());
+    return "entered";
+  }
+  await deps.wait(RESUME_RETRY_MS);
+  if (deps.leaving()) return "left";
+  const second = await deps.ask();
+  if (deps.leaving()) return "left";
+  if (second) {
+    deps.enter(deps.now());
+    return "entered";
+  }
+  deps.fail();
+  return "failed";
 }
 
 /** The readyState of the socket under a transport, or undefined when it cannot be told (the SDK does not declare `ws`). */

@@ -9,7 +9,7 @@ import { DollPreview, LookPicker } from "./ui/wardrobe.ts";
 import { ConnectionOverlay } from "./ui/connection.ts";
 import { canResume, connect, joinFailure, lobbyUrl, type GameRoom } from "./net/connection.ts";
 import { arrival, arrivalHint, joinCard, recentWorlds, returnOffer, startCard, startFailure, withRecentWorld, withWorldClosed, type JoinCard } from "./ui/joinStatus.ts";
-import { ConnectionWatch, mayRejoinAgain, type NetStatus } from "./net/reconnect.ts";
+import { ConnectionWatch, retakePlace, type NetStatus } from "./net/reconnect.ts";
 import { SeenNotes } from "./net/seen.ts";
 import { LOBBY_TEXT } from "./ui/strings.ts";
 import { registerServiceWorker } from "./pwa/register.ts";
@@ -323,7 +323,14 @@ async function startGame(joined: Joined, art: GameAssets) {
 
   // Whether "Về sảnh" and the address name this world: it is kept for a while even when empty.
   let keepWorld = true;
-  const overlay = new ConnectionOverlay(container, () => location.assign(lobbyUrl(room.roomId, keepWorld)));
+  // Whether the player pressed "Về sảnh": from then on the game does not enter the world by itself (T90).
+  let leaving = false;
+  const overlay = new ConnectionOverlay(container, () => {
+    // The player chose the lobby: a late yes from the server must not enter the world, nor a key written earlier.
+    leaving = true;
+    safeStorage(() => sessionStorage.removeItem(AUTO_ENTER_KEY));
+    location.assign(lobbyUrl(room.roomId, keepWorld));
+  });
   const react = (status: NetStatus) => {
     // A server that went down took every world with it: there is nothing to rejoin.
     if (status.state === "lost" && status.reason === "shutdown") {
@@ -334,25 +341,31 @@ async function startGame(joined: Joined, art: GameAssets) {
     if (status.state === "lost") setAddress(lobbyUrl(room.roomId, keepWorld));
     if (status.state === "lost" && status.reason === "refused") {
       overlay.show({ state: "reconnecting" }); // nothing changes on screen while the server is asked
-      void comeBack();
+      comeBack();
       return;
     }
     overlay.show(status);
   };
   // The server refused the reconnection code: if it kept this device's place (the connection died while coming back),
-  // reload into the same world and enter by itself; at most once a minute, and only when the server says yes.
-  const comeBack = async () => {
-    const lastAt = Number(safeStorage(() => sessionStorage.getItem(AUTO_REJOIN_AT_KEY)));
-    const last = Number.isFinite(lastAt) && lastAt > 0 ? lastAt : null;
-    if (mayRejoinAgain(last, Date.now()) && (await canResume(room.roomId))) {
+  // reload into the same world and enter by itself; at most once a minute, only when the server says yes (asked once
+  // more after a second if the first answer is no), and never after the player pressed "Về sảnh" (retakePlace).
+  const comeBack = () => void retakePlace({
+    ask: () => canResume(room.roomId),
+    leaving: () => leaving,
+    lastRejoinAt: () => {
+      const lastAt = Number(safeStorage(() => sessionStorage.getItem(AUTO_REJOIN_AT_KEY)));
+      return Number.isFinite(lastAt) && lastAt > 0 ? lastAt : null;
+    },
+    now: Date.now,
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    enter: (now) => {
       safeStorage(() => sessionStorage.setItem(AUTO_ENTER_KEY, room.roomId));
-      safeStorage(() => sessionStorage.setItem(AUTO_REJOIN_AT_KEY, String(Date.now())));
+      safeStorage(() => sessionStorage.setItem(AUTO_REJOIN_AT_KEY, String(now)));
       overlay.show({ state: "lost", reason: "refused" });
       location.assign(lobbyUrl(room.roomId, true));
-    } else {
-      overlay.show({ state: "lost", reason: "failed" });
-    }
-  };
+    },
+    fail: () => overlay.show({ state: "lost", reason: "failed" }),
+  });
   watch.onChange(react);
   // It may have dropped while the pictures were still loading.
   if (!watch.online) react(watch.status);
