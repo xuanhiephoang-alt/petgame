@@ -131,6 +131,12 @@ describe("how long an attack takes to land (T25)", () => {
     expect(attackLandsWithinMs(SKILL_DEFS)).toBe(1350);
   });
 
+  it("S1: a boss skill is timed from the boss's centre", () => {
+    const bolt = { ...getSkill("ember"), speed: 100 };
+    // Longer than every wind-up, so the flight decides.
+    expect(attackLandsWithinMs([], [bolt])).toBe(bolt.castMs + Math.round(((skillReach(bolt) + BOSS.radius) / 100) * 1000));
+  });
+
   it("is shorter than DROP_SHELTER_DELAY_MS by at least two ticks, so a dropped connection never calls off a blow", () => {
     // If this fails: a skill or a wind-up got longer. Raise DROP_SHELTER_DELAY_MS or shorten the attack, and say why.
     expect(DROP_SHELTER_DELAY_MS).toBeGreaterThanOrEqual(attackLandsWithinMs(SKILL_DEFS) + 2 * TICK_MS);

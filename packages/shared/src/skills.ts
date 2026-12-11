@@ -141,9 +141,9 @@ export function skillTravelMs(skill: SkillDef, distance: number): number {
   return skill.durationMs ?? 0;
 }
 
-/** Time (ms) from the start of the wind-up until the skill lands at its full reach: castMs plus its flight or duration. */
-export function skillLandsWithinMs(skill: SkillDef): number {
-  return skill.castMs + skillTravelMs(skill, skillReach(skill));
+/** Time (ms) from the start of the wind-up until the skill lands at `reach` (its full reach unless told): castMs plus its flight or duration. */
+export function skillLandsWithinMs(skill: SkillDef, reach = skillReach(skill)): number {
+  return skill.castMs + skillTravelMs(skill, reach);
 }
 
 /**

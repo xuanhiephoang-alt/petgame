@@ -1,31 +1,35 @@
 # PROGRESS
 
-## T90b: coder (Phần B: server, ca 3a)
-- [x] B1 `packages/server/src/rooms/GameRoom.ts`: `losePlace(sessionId, control)` tách từ nhánh "không giữ được chỗ" của `onDrop` (dừng ý định, `lostPlaces`, `exposures.open`, hẹn `letGo`), `onDrop` gọi nó. `onLeave(client, code?)`: sau kiểm `lostPlaces`, nếu `code === CloseCode.FAILED_TO_RECONNECT` và phiên không còn trong `holds` và người chơi cùng `control` còn đó thì `losePlace` rồi thoát. `CloseCode` import từ `colyseus` (như test). JSDoc `onLeave` ghi ca này và vì sao hết hạn chờ không bị tính (phiên còn trong `holds`).
-- [x] B2 `GameRoom.test.ts` (cạnh nhóm test resume T24): G1 (bọc `room.onReconnect` một lần rồi `ref.terminate()` sau bản gốc, nên Colyseus gọi `onLeave(…, 4003)` khi state còn RECONNECTING; kiểm `canResume` đúng trong lúc người chơi vẫn đứng trong thế giới, rồi `players.size` về 0 sau `letGo`, vào lại đúng x, y và máu, dùng một lần; dùng `realDelay` để thấy 1,5 s đứng lộ; máu kiểm `>= 37` và dưới `PLAYER_MAX_HP - 20` vì có hồi một ít trong 1,5 s) và G2 (`ref.close(4003)` phía server làm `onDrop` nhận 4003 thật qua `ws`, không cần cách thay thế; hết `reconnectGraceMs` thì `canResume` sai, `lostPlaces` rỗng, vào lại ở giữa bản đồ máu đầy).
-- [x] B3 Tài liệu: `docs/design/multiplayer.md` (gạch ca 3a: "server coi như mất chỗ, tự vào lại như trên (T90b)"), `docs/architecture.md` (dòng T25b nhắc `losePlace` và nhánh 4003; dòng T24 "chỉ ở nhánh mất chỗ (`losePlace`)").
-- [x] Góp ý REVIEW T90 #1: `retakePlace` bọc `ask` bằng `askOrNo` (ném lỗi coi là "không"), JSDoc `RetakeDeps.ask` ghi rõ; unit R9 (`reconnect.test.ts`). `canResume` thật đã nuốt lỗi nên trên trang không đổi hành vi.
-- [ ] Góp ý REVIEW T90 #2 (e2e cho dòng xoá `AUTO_ENTER_KEY`): đã thử, không ổn định nên bỏ, không để lại test. Cách thử: giữ request tải lại do `enter` gây ra bằng `page.route` trên URL `/?room=…`, rồi bấm "Về sảnh". Màn "Đang vào lại thế giới…" hiện và request bị giữ đúng (`held.length` = 1), nhưng khi đó các lệnh của Playwright lên trang cũ (`textContent`, `evaluate`, `click`) bị treo hoặc lỗi vì khung đang ở trạng thái chuyển trang; lần chờ `toContainText` trước đó còn báo "Đang kết nối lại…" dù màn đã đổi. Không có cách giữ trang cũ sống ổn định để bấm nút. Phần logic của cờ đã có R5–R7; dòng `removeItem` để reviewer đọc (`main.ts`, hàm truyền cho `ConnectionOverlay`).
+## T92: coder (dọn nhỏ sau T25)
+- [x] Bước 1 `packages/shared/src/skills.ts`, `combat.ts`: `skillLandsWithinMs(skill, reach = skillReach(skill))`; `attackLandsWithinMs(skills, bossSkills = BOSS.skills.map(getSkill))` tính chiêu trùm với `skillReach + BOSS.radius` (không viết `.map(skillLandsWithinMs)` vì `map` truyền chỉ số làm `reach`); hàm dời xuống sau `STOMP_KNOCKBACK` có dòng trống trước và sau, JSDoc nói lý do `BOSS.radius`.
+- [x] Bước 2 `GameRoom.ts`: `endSession` kết thúc phiên cũ trong `finally` (JSDoc thêm); `removePlayer`: `try` chỉ còn `saveNow`, `finally` cất từng thú (lấy trước danh sách id theo `ownerId`, mỗi con `try/catch` riêng, lỗi thì `console.error` và `companions.delete`), rồi phần dọn cũ.
+- [x] Bước 3 chú thích: `onLeave` (4003 khi đang chơi vào `onDrop`), `cap` trong `onJoin` (mục 7 chấp nhận), `closeAll` (lưới an toàn).
+- [x] Bước 4 test: S1 (`skills.test.ts`); T1 thêm câu "inconclusive"; G1 thêm `room.state.pals.clear()`; E1, E2, E3 (`GameRoom.test.ts`, `Companion` import từ `@petgame/shared`; E1 cạnh test "a leave that fails half-way…", E2/E3 cùng chỗ).
+- [x] Bước 5 `docs/architecture.md`: dòng T25 (chiêu trùm từ tâm) và dòng `liveSessions`/`endSession` (finally, từng thú).
+- Bỏ theo PLAN: mục 2 (đã xong ở T25b), mục 7 (chỉ chú thích).
 
-### Kiểm tra luật T25/T25b/T24b không hỏng
-Toàn bộ test cũ liên quan vẫn qua, không nới: nhóm "reconnecting after a dropped connection" (chỗ trú sau 1,5 s, `exposures`, giữ chỗ dùng một lần, test resume T24, `away` T24b W1–W5) trong 890 test của `npm test`. G1 kiểm người chơi vẫn đứng lộ (`players.has`) tới `letGo`, đúng luật T25b; G2 kiểm hết hạn chờ không để lại gì dù mã là 4003. `endAway` đã chạy trong `onReconnect` trước khi `losePlace` nên một lần vắng không sống sót qua đường này.
-
-### Đột biến (hoàn tác từ bản sao, `cmp` sạch cho `GameRoom.ts`)
+### Đột biến (hoàn tác từ bản sao, `cmp` sạch cho `combat.ts`, `GameRoom.ts`, `GameRoom.test.ts`)
 | # | Đột biến | Kết quả |
 |---|---|---|
-| MB1 | bỏ nhánh 4003 trong `onLeave` | HỎNG: G1 |
-| MB2 | bỏ điều kiện `!this.holds.has(sessionId)` | HỎNG: G2 |
-| MB3 | `losePlace` không hẹn `letGo` | HỎNG: G1 (`players.size` không về 0) |
+| M1 | bỏ `+ BOSS.radius` | HỎNG: S1 |
+| M2 | bỏ phần `bossSkills` | HỎNG: S1 |
+| M3 | `endSession` bỏ `finally` | HỎNG: E1 |
+| M4 | vòng cất thú về `try` sau `saveNow` | HỎNG: E3 |
+| M5 | bỏ `try/catch` từng con | HỎNG: E2 |
+| M6 | bỏ `companions.delete(id)` trong `catch` | HỎNG: E2 |
+| M7 | wind-up 900 → 50 trong T1 | HỎNG: T1 ("inconclusive") |
+| M8 | chèn `foeBeside` ngay trước `pals.clear()` | QUA như PLAN (clear() vẫn xoá nó). Nhưng bỏ `clear()` và chèn `foeBeside` trước khi dời người chơi cũng QUA (khác dự kiến của PLAN: con thú ở chỗ cũ, người chơi dời đi 300 px nên nó không kịp cắn). Chứng minh `clear()` có tác dụng bằng đột biến khác (M8c): chèn `foeBeside` sau khi dời (chỗ `clear()` canh giữ): G1 HỎNG ở câu kiểm vị trí (`[3404, 2600]` thay `[3420, 2600]`, cú cắn đẩy 16 px), không phải ở máu. |
 
 ### Kiểm tra
-- typecheck ✓, `npm test` ✓ (890 test, 55 file), build ✓, `--list`: 86 test (không đổi so với HEAD, `reconnect.spec.ts` không sửa); e2e đầy đủ 86 passed, 10 phút 18 giây; `boss bar (phone upright)` không hỏng.
-- G1/G2 lặp 3 lần liên tiếp đều qua.
-- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t90b-backup/`.
+- typecheck ✓, `npm test` ✓ (894 test, 55 file), build ✓, `--list`: 86 test; e2e đầy đủ 86 passed, 10 phút 49 giây; `boss bar (phone upright)` không hỏng.
+- Không đổi `packages/client`, `tests/e2e`, `schema.ts`, `messages.ts`, `persistence/`.
+- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t92-backup/`.
 
-## Kiểm thử vòng 1 (T90b): PASS
-- typecheck ✓   test ✓ (890, 55 file; GameRoom.test.ts chạy 3 lần liên tiếp, 190/190 mỗi lần)   build ✓ (qua webServer e2e)   e2e ✓ (86 qua, 14,2 phút, `--trace retain-on-failure`; `boss bar (phone upright)` qua; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T90b.log`)   photo3d (không chạy)
-- Lặp: `-g "connection:" --repeat-each=5 --workers=1`: 80/80 qua (16 test, 12,7 phút, gồm toàn bộ reconnect.spec.ts). G1, G2 chạy riêng 8 lần liên tiếp: 8/8 qua; không chập chờn.
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch): MB1 (bỏ nhánh 4003) HỎNG G1; MB2 (bỏ `!this.holds.has`) HỎNG G2; MB3 (`losePlace` không hẹn `letGo`) HỎNG G1; thêm: bỏ `askOrNo` (gọi thẳng `ask`) HỎNG unit mới (cùng lỗi Unhandled Rejection).
-- Trùng tên: có. Coder đặt "R9" cho unit mới trong khi vòng T90 đã có R9 (bấm Về sảnh lúc câu hỏi thứ hai). Đã đổi tên unit của coder thành "R10" (chỉ đổi tên, `reconnect.test.ts` dòng 494).
-- Không hồi quy: toàn bộ nhóm "reconnecting after a dropped connection" (T24, T25/T25b chỗ trú, `exposures`, giữ chỗ dùng một lần, T24b W1-W8) qua trong 890 test, không nới. G1 kiểm máu trong khoảng và đứng lộ tới `letGo` (T25b).
-- Ràng buộc: không đổi schema/giao thức (`git diff` không đụng packages/shared), Profile/persistence không đổi, .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; không tiến trình nền; cổng 2567 trống.
+## Kiểm thử vòng 1 (T92): PASS
+- typecheck ✓   test ✓ (894, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (86 qua, 14,5 phút, `--trace retain-on-failure`; `boss bar (phone upright)` qua; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T92.log`)   photo3d (không chạy)
+- Lặp: nhóm E1-E3, G1-G2, "reconnecting after a dropped connection" (T24, T25/T25b, T24b, T90b), "away while", "keeping an empty world open": 5 lần liên tiếp, 60/60 mỗi lần; GameRoom.test.ts đầy đủ chạy thêm 1 lần, không có `stderr`, "removing pal" hay "boom" lọt ra (E1, E2 đều spy `console.error`; E3 không gọi nó).
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch): M1 HỎNG S1; M2 HỎNG S1; M3 (bỏ `finally` của `endSession`) HỎNG E1; M4 (cất thú chỉ khi `saveNow` thành công) HỎNG E3; M5 (bỏ try/catch từng thú) HỎNG E2; M6 (bỏ `companions.delete` trong catch) HỎNG E2; M7 (wind-up 900 -> 50) HỎNG "a quick drop and return calls off nothing" (câu "inconclusive").
+- M8: cách chứng minh của coder hợp lý. Bỏ `clear()` mà không chèn thú: G1 qua 3/3 (đúng, `clear()` chỉ canh thú đứng gần). Chèn `foeBeside` SAU khi dời người chơi, không `clear()` (M8c): G1 HỎNG 5/5 lần ở câu kiểm vị trí (cú cắn đẩy lùi 16 px), ổn định, không chập chờn. Chèn `foeBeside` rồi `clear()` (M8d): G1 qua 3/3. Vậy `clear()` được canh một cách ổn định, nhưng bằng vị trí chứ không bằng máu (máu chỉ kiểm khoảng rộng nên cú cắn 16 máu không làm hỏng).
+- `removePlayer`/`endSession`: E3 xác nhận `saveNow` ném thì lỗi vẫn ném ra ngoài ("boom"), thú được dọn hết, người chơi bị gỡ khỏi `state.players`; E1 xác nhận phiên cũ bị kết thúc (CLOSE_REPLACED) và lỗi vẫn đến lần vào mới, lần vào thứ ba thành công; E2 xác nhận một thú lỗi không chặn các thú khác và `removePlayer` không ném.
+- `attackLandsWithinMs(SKILL_DEFS)` vẫn 1350 ms (test "is 1350 ms for the longest of all attacks today" qua, mặc định đã gồm chiêu trùm với `+ BOSS.radius`); test `DROP_SHELTER_DELAY_MS >= tối đa + 2 tick` qua. S1 có ý nghĩa: dùng chiêu bay chậm (speed 100) để thời gian bay quyết định kết quả, nên M1 (bỏ bán kính) và M2 (bỏ chiêu trùm) đều làm hỏng nó.
+- Ràng buộc: không đổi schema/messages/Profile/persistence/client (git status chỉ có combat.ts, skills.ts, GameRoom.ts và test, docs); .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; không tiến trình nền; cổng 2567 trống. Không thêm hay sửa test ở vòng này.

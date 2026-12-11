@@ -289,6 +289,8 @@ export class GameRoom extends Room<{ state: GameState }> {
     const exposed = token ? liveSessions.get(token) : undefined;
     if (exposed) {
       // Capped, so a session that never settles cannot hold a join for ever (Colyseus has no timeout on onJoin).
+      // It runs on this room's clock: if this room is disconnected mid-wait (only a shutdown: a room with a joining
+      // client is never empty) and the other session never settles either, the join is left pending. Accepted.
       const cap = new Promise<void>((resolve) => this.clock.setTimeout(resolve, 2 * this.shelterDelayMs + TICK_MS));
       await Promise.race([exposed.room.exposures.settled(exposed.sessionId), cap]);
     }
@@ -564,6 +566,8 @@ export class GameRoom extends Room<{ state: GameState }> {
    * for the old connection to be found dead, and died meanwhile). Colyseus refuses it with 4003 and calls onLeave, not
    * onDrop, for a session that onReconnect has just taken out of `holds`. A wait that ran out also calls onLeave, with
    * the drop's own close code (the browser picks it, so it may be 4003), but that session is still in `holds`.
+   * A client that is playing and closes with 4003 itself goes to onDrop, not here: Colyseus calls onLeave directly only
+   * for CONSENTED or a session still RECONNECTING.
    */
   onLeave(client: Client, code?: number) {
     const sessionId = client.sessionId;
@@ -596,7 +600,9 @@ export class GameRoom extends Room<{ state: GameState }> {
       }
     }
     this.lostPlaces.clear();
-    this.exposures.closeAll(); // nobody may wait for ever on a room that is gone
+    // Nobody may wait for ever on a room that is gone. Unreachable today (every exposure is closed by removePlayer, and
+    // Colyseus rejects every hold on close); a safety net for a new path that forgets to.
+    this.exposures.closeAll();
     for (const [token, live] of liveSessions) if (live.room === this) liveSessions.delete(token);
   }
 
@@ -609,11 +615,22 @@ export class GameRoom extends Room<{ state: GameState }> {
     this.controls.get(sessionId)?.away?.timer.clear();
     try {
       this.saves.saveNow(sessionId);
-      // By owner, never by pal id: a newer session of the same device uses the same pal ids.
-      this.state.companions.forEach((c, id) => {
-        if (c.ownerId === sessionId) this.party.despawnCompanion(id);
-      });
     } finally {
+      // The pals go whatever the save did, each on its own: one that fails is logged and dropped from the state, so
+      // none is left behind without an owner. By owner, never by pal id: a newer session of the same device uses the
+      // same pal ids.
+      const pals: string[] = [];
+      this.state.companions.forEach((c, id) => {
+        if (c.ownerId === sessionId) pals.push(id);
+      });
+      for (const id of pals) {
+        try {
+          this.party.despawnCompanion(id);
+        } catch (err) {
+          console.error(`GameRoom ${this.roomId}: removing pal ${id} of ${sessionId} failed`, err);
+          this.state.companions.delete(id);
+        }
+      }
       // Whatever went wrong above, the session ends: the bookkeeping that others wait on or read goes first, so a join of
       // the same device never waits on, or finds, a session that is half removed.
       const live = token ? liveSessions.get(token) : undefined;
@@ -633,13 +650,17 @@ export class GameRoom extends Room<{ state: GameState }> {
   /**
    * The same device joined again, here or in another world: this session ends now. It is saved and removed (so
    * the newer one reads its latest progress), then its held place is let go, or its open connection is told why.
-   * Safe on a room that is closing.
+   * Safe on a room that is closing. The old session is ended even when saving or removing it fails (the failure still
+   * reaches the join), so it never keeps a socket without a player.
    */
   private endSession(sessionId: string) {
     const hold = this.holds.get(sessionId);
-    this.removePlayer(sessionId);
-    if (hold) hold.reject(false);
-    else this.clients.find((c) => c.sessionId === sessionId)?.leave(CLOSE_REPLACED);
+    try {
+      this.removePlayer(sessionId);
+    } finally {
+      if (hold) hold.reject(false);
+      else this.clients.find((c) => c.sessionId === sessionId)?.leave(CLOSE_REPLACED);
+    }
   }
 
   /**

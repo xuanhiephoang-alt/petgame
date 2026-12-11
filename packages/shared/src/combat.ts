@@ -5,7 +5,7 @@ import { NAV_MAX_CLEARANCE, type NavGrid } from "./pathfind.ts";
 import type { Element, PalSpecies } from "./pals.ts";
 import { BOSS } from "./boss.ts";
 import { ALPHA } from "./alphas.ts";
-import { WILD_SKILL_MAX_LEVEL, skillLandsWithinMs, type SkillDef } from "./skills.ts";
+import { WILD_SKILL_MAX_LEVEL, getSkill, skillLandsWithinMs, skillReach, type SkillDef } from "./skills.ts";
 import { scaledMaxHp } from "./progression.ts";
 import type { Reward } from "./rewards.ts";
 import type { Resource } from "./work.ts";
@@ -81,19 +81,29 @@ export function wildTriesSkill(pal: Pick<WildCaster, "alpha">, random: () => num
   return random() <= (pal.alpha ? ALPHA.skillChance : WILD_SKILL_CHANCE);
 }
 
-/**
- * The longest time (ms) any attack takes from the moment it starts (a bite or a stomp crouching, a skill casting) to
- * the moment it lands: the longest of the wild bite, the boss's bite and stomp, and every skill in `skills`.
- * DROP_SHELTER_DELAY_MS has to exceed it by at least two ticks, or dropping the connection could call off a blow.
- */
-export function attackLandsWithinMs(skills: readonly SkillDef[]): number {
-  return Math.max(WILD_WINDUP_MS, BOSS.biteWindupMs, BOSS.stompWindupMs, ...skills.map(skillLandsWithinMs));
-}
 /** The bite still lands if its target is this close when the wind-up ends (pixels). */
 export const WILD_BITE_REACH = WILD_ATTACK_RANGE + 10;
 /** A bite pushes its target back this far (pixels); the boss's stomp much farther. */
 export const BITE_KNOCKBACK = 16;
 export const STOMP_KNOCKBACK = 44;
+
+/**
+ * The longest time (ms) any attack takes from the moment it starts (a bite or a stomp crouching, a skill casting) to
+ * the moment it lands: the longest of the wild bite, the boss's bite and stomp, every skill in `skills` and every one
+ * in `bossSkills`. The boss casts when the edge of its body is in reach (`wildSkill` takes BOSS.radius off the
+ * distance), so a boss skill's flight is timed from its centre: `reach + BOSS.radius`.
+ * DROP_SHELTER_DELAY_MS has to exceed it by at least two ticks, or dropping the connection could call off a blow.
+ */
+export function attackLandsWithinMs(skills: readonly SkillDef[], bossSkills: readonly SkillDef[] = BOSS.skills.map(getSkill)): number {
+  return Math.max(
+    WILD_WINDUP_MS,
+    BOSS.biteWindupMs,
+    BOSS.stompWindupMs,
+    ...skills.map((s) => skillLandsWithinMs(s)), // not `.map(skillLandsWithinMs)`: map would pass the index as `reach`
+    ...bossSkills.map((s) => skillLandsWithinMs(s, skillReach(s) + BOSS.radius)),
+  );
+}
+
 /** At 1 HP a wild pal is dizzy this long (ms): easy to catch, and one more hit knocks it out. */
 export const DIZZY_MS = 6000;
 /** A dizzy pal is this much easier to catch (multiplies the ball's bonus). */

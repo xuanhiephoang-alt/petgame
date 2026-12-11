@@ -3,6 +3,7 @@ import { ColyseusTestServer } from "@colyseus/testing";
 import { CloseCode, ErrorCode, defineRoom, defineServer } from "colyseus";
 import {
   CLOSE_REPLACED,
+  Companion,
   EMPTY_WORLD_HOLD_MS,
   COMPANION_FOLLOW_DISTANCE,
   CollisionGrid,
@@ -3422,6 +3423,7 @@ describe("reconnecting after a dropped connection", () => {
     useStore(new SqliteStore(":memory:"));
     const token = "resume-g1-token-0123456789";
     const { room, client, player } = await setup(token);
+    room.state.pals.clear(); // no wild pal bites while the player stands there
     player.x += 300;
     player.y += 200;
     player.hp = 37;
@@ -3581,6 +3583,7 @@ describe("reconnecting after a dropped connection", () => {
     const back = reconnected(client);
     cutConnection(room, sid, { realDelay: true });
     await back;
+    expect(room.clock.currentTime, "the player was back only after the bite landed: inconclusive").toBeLessThan(landsAt);
     await untilClock(room, landsAt + 2 * TICK_MS);
     expect(player.hp).toBeLessThan(hpBefore);
     expect(aggro()?.target.id).toBe(sid);
@@ -4593,6 +4596,57 @@ describe("keeping an empty world open", () => {
     expect(errors).toHaveBeenCalledTimes(1);
     expect(String(errors.mock.calls[0][0])).toContain(room.roomId);
     await vi.waitFor(() => expect(isOpen(room)).toBe(false), { timeout: 4000 });
+  });
+
+  it("E1: a device joining again ends its old session even when saving it fails", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "end-e1-token-0123456789ab";
+    const { room, client: first } = await setup(token);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn((room as any).saves, "saveNow").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    const left = new Promise<number>((resolve) => first.onLeave.once(resolve));
+    const second = await colyseus.connectTo(room, { name: "Tester", token }).then(() => "joined", () => "refused");
+    expect(second).toBe("refused"); // the failure still reaches the join
+    expect(await left).toBe(CLOSE_REPLACED);
+    expect(room.state.players.has(first.sessionId)).toBe(false);
+    const third = await colyseus.connectTo(room, { name: "Tester", token });
+    expect(room.state.players.has(third.sessionId)).toBe(true);
+    errors.mockRestore();
+  });
+
+  it("E2: a pal that fails to be put away does not stop the rest, and nothing of the player is left behind", async () => {
+    const { room, client, player } = await setup();
+    await capture(room, client, player);
+    const sid = client.sessionId;
+    const extra = new Companion();
+    extra.ownerId = sid;
+    room.state.companions.set("extra-pal", extra);
+    const mine = () => [...room.state.companions.values()].filter((c) => c.ownerId === sid);
+    expect(mine().length).toBe(2);
+    vi.spyOn((room as any).party, "despawnCompanion").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => (room as any).removePlayer(sid)).not.toThrow();
+    expect(mine()).toEqual([]);
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(room.state.players.has(sid)).toBe(false);
+  });
+
+  it("E3: saving a leaving player fails: still none of their pals is left behind", async () => {
+    const { room, client, player } = await setup();
+    await capture(room, client, player);
+    const sid = client.sessionId;
+    const mine = () => [...room.state.companions.values()].filter((c) => c.ownerId === sid);
+    expect(mine().length).toBe(1);
+    vi.spyOn((room as any).saves, "saveNow").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    expect(() => (room as any).removePlayer(sid)).toThrow("boom");
+    expect(mine()).toEqual([]);
+    expect(room.state.players.has(sid)).toBe(false);
   });
 
   it("a dropped player whose grace runs out while leaving fails does not take the server down; the world still closes", async () => {
