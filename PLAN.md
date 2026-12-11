@@ -1,146 +1,184 @@
-# PLAN: T92 Dọn nhỏ sau T25
+# PLAN: T94 Dọn nhỏ sau T26
 
-Code đọc ở `bf185b6` ("Mark T90b done and start T92"). Nguồn:
-- dòng T92 trong `TASKS.md`;
-- `git show 29344e0:REVIEW.md` (T25), góp ý 2-5;
-- `git show 7ef8b01:REVIEW.md` (T25b), góp ý 1-3 và mục `closeAll`;
-- `git show 031f4d6:REVIEW.md` (T90b).
+Code đọc ở HEAD sau `55d43cb` (T92). Nguồn:
+- dòng T94 trong `TASKS.md`;
+- `git show b54afd6:REVIEW.md` (T26), góp ý 1-4;
+- `git show b54afd6:PROGRESS.md` (vì sao S2 không bắt được M1).
 
 ## Mục tiêu
 
-Không có thay đổi người chơi thấy được. Nhiệm vụ này làm ba việc:
-- chắc test khoá 1,5 s vẫn đúng khi trùm có chiêu bay sau này;
-- dọn hai đường lỗi hiếm của server: phiên cũ không bị đuổi, và thú đi theo mồ côi;
-- siết vài test và chú thích.
+Người chơi thấy hai thay đổi:
+- Mạng rớt rồi có lại thì nút hoặc bảng HUD đang được focus lúc rớt nhận focus trở lại, theo đúng nguồn cũ (phím hay chuột).
+- Một trang được trình duyệt khôi phục từ bộ nhớ đệm khi bấm Lùi/Tiến (bfcache) không còn đứng ở màn "đã rời" với hình đứng im: trang tự tải lại vào sảnh của thế giới đó.
 
 ## Đối chiếu từng mục
 
-| # | Mục | Hiện trạng ở `bf185b6` | Quyết định |
+| # | Mục | Hiện trạng | Quyết định |
 |---|---|---|---|
-| 1 | `attackLandsWithinMs` tính chiêu của trùm từ tâm trùm (tầm + `BOSS.radius`) | Chưa làm (`combat.ts:89`). `wildSkill` xét tầm bằng `distance - BOSS.radius` (`skills.ts:343`), nên quãng bay thật dài hơn tầm 40 px. Kết quả hôm nay không đổi, vì `horn_charge` và `rock_spikes` không bay theo tốc độ. | **Làm** (bước 1) |
-| 2 | `cutConnection(..., { realDelay: true })` đặt lại rõ `shelterDelayMs` | **Đã xong ở T25b.** `GameRoom.test.ts:2972` đặt cả hai chiều: `realDelay ? DROP_SHELTER_DELAY_MS : 0`. | **Bỏ** |
-| 3 | T1 kiểm việc nối lại xong trước khi cú cắn trúng | Chưa làm. Test "a quick drop and return calls off nothing…" (khoảng dòng 3568) có `await back` nhưng không có câu kiểm thời gian. | **Làm** (bước 4) |
-| 4 | Dời `attackLandsWithinMs` xuống sau các hằng số cắn, thêm dòng trống | Chưa làm: hàm vẫn chen giữa `WILD_WINDUP_MS` và `WILD_BITE_REACH`, và không có dòng trống phía sau. | **Làm** (cùng bước 1) |
-| 5 | `endSession` đuổi client cũ trong `finally` | Chưa làm (`GameRoom.ts:638-643`). `removePlayer` ném lỗi thì `hold.reject` và `leave(CLOSE_REPLACED)` không chạy: phiên cũ giữ socket mà không còn `Player`. | **Làm** (bước 2) |
-| 6 | `despawnCompanion` ném giữa chừng thì các thú đi theo còn lại mồ côi | Chưa làm, và **nặng hơn góp ý**. `removePlayer` (`GameRoom.ts:610-616`) đặt vòng cất thú *trong* `try`, ngay sau `saveNow`. Nên chỉ cần `saveNow` ném là *mọi* thú đi theo của người đó nằm lại trong state. | **Làm** (bước 2) |
-| 7 | Hạn chờ của `onJoin` dùng đồng hồ của phòng đang vào | Vẫn như cũ (`GameRoom.ts:291`). Muốn `onJoin` treo thì phải có cùng lúc hai điều. (a) Phòng đang vào bị `disconnect()` trong lúc chờ. Phòng có client đang vào không bao giờ "trống" (`isEmpty` đếm `clients`, và client đang vào đã nằm trong đó), nên chỉ có tắt server hay test mới gây ra (a). (b) Phiên ở phòng khác không bao giờ xong, tức là có lỗi khác. Hậu quả chỉ là rò một promise lúc server đang tắt. | **Bỏ**, ghi lý do này vào chú thích cạnh `cap` (bước 3) |
-| 8 | `closeAll` trong `onDispose` không với tới được | Đúng: mọi đường mở khoảng phơi đều đóng nó trong `removePlayer`, và Colyseus từ chối hold khi đóng phòng. Reviewer T25b đồng ý giữ làm lưới an toàn. | **Giữ code**, sửa chú thích cho nói rõ (bước 3) |
-| 9 | G1 thêm `room.state.pals.clear()` | Chưa làm (`GameRoom.test.ts:3421`). | **Làm** (bước 4) |
-| 10 | JSDoc `onLeave`: client đang chơi tự đóng bằng 4003 vẫn vào `onDrop` | Chưa có. JSDoc hiện chỉ nói về đường hết hạn chờ (`GameRoom.ts:563-566`). | **Làm** (bước 3) |
+| 1 | Trả focus về nút HUD khi online lại | Chưa làm. `Hud.setInert` (`hud.ts:142`) chỉ đặt `root.inert`. Từ T20b-d, nguồn focus do `Keyboard` theo dõi (`keyFocused`, `refocus`, `pointerdown`), nên một `focus()` thường có thể đổi nguồn: focus do chuột thành focus do phím nếu người chơi bấm phím trong lúc rớt (luật T20b). | **Làm**, dùng `refocus` (bước 1) |
+| 2 | Phím tắt mở bảng khi HUD `inert` | Vẫn vậy: Q, C, T, Escape (`party.ts:186`, `crafting.ts:50`, `wardrobe.ts:221`) và M, N (`hudBridge.ts:95-96`) đều nghe trên `window`. Bảng mở hoặc đóng phía sau màn che; `focus()` vào phần tử `inert` không có tác dụng. Online lại thì bảng vẫn mở và không có focus, nên dùng được ngay. 1, 2, 3 (chiêu) đã chặn khi không online. Tắt tiếng (M) trong lúc chờ là việc có ích. | **Vô hại: chỉ ghi lại** vào `hud.md` (bước 4) |
+| 3 | bfcache: `pageshow.persisted` | Chưa làm. `watchJoined` (`main.ts:188`) rời phòng ở mọi `pagehide`, kể cả khi trang vào bfcache. Trang được khôi phục thì đứng ở "lost: left" với ticker đã dừng. | **Làm**: tải lại (bước 2), lý do và ảnh hưởng ở mục Thiết kế |
+| 4 | (Tuỳ chọn) bằng chứng tích hợp cho M1 (bỏ `cancelWindup`) | Hiện chỉ S1 (gọi thẳng `calmPalsTargeting`) bắt được. S2 không bắt được, vì AI xoá tư thế ở cùng nhịp. Có cách rẻ hơn cách reviewer đề nghị: bọc `protect` để đọc `pal.windup` ngay khi nó trả về, trước khi AI chạy. | **Làm**, nhỏ (bước 3) |
 
 ## Phạm vi
 
-**Làm:** mục 1, 3, 4, 5, 6, 9, 10, và chú thích cho mục 7, 8.
-
 **KHÔNG làm:**
-- Không đổi `DROP_SHELTER_DELAY_MS`, dữ liệu chiêu, `BOSS`.
-- Không đổi schema, message, `Profile`, client, e2e.
-- Không đổi cách hạn chờ của `onJoin` chạy (mục 7).
-- Không đụng T93 (rời chủ động, tab thứ hai).
+- Không chặn phím tắt khi không online (mục 2).
+- Không đổi luật `Keyboard`, `focusByKeyboard`, `worldKeysPaused`.
+- Không thêm e2e dùng bfcache thật (lý do ở dưới).
+- Không đổi server, schema, message, `Profile`.
 
 ## Thiết kế
 
-- **Mục 1:** thời gian một chiêu của trùm từ lúc bắt đầu tới lúc trúng, tính ở quãng bay xa nhất: `castMs + skillTravelMs(skill, skillReach(skill) + BOSS.radius)`. Thú thường và thú đầu đàn giữ nguyên `skillReach(skill)`. Hôm nay kết quả vẫn là 1350 ms (`blizzard`), nên 1,5 s vẫn đủ.
-- **Mục 5:** phiên cũ *luôn* bị kết thúc phía Colyseus (hold bị từ chối, hoặc socket bị đóng bằng `CLOSE_REPLACED`), kể cả khi lưu hay xoá lỗi. Lỗi vẫn ném ra như hôm nay, nên lần vào mới thất bại. Lần vào sau đó gặp `liveSessions` đã được dọn trong `finally` của `removePlayer`, nên vào được.
-- **Mục 6:** cất thú đi theo là phần "dọn dẹp bắt buộc", chuyển vào `finally` của `removePlayer`:
-  - mỗi con có `try/catch` riêng;
-  - lỗi của từng con được ghi `console.error` rồi xoá cứng con đó khỏi `state.companions`, không ném lại;
-  - lỗi của `saveNow` vẫn ném ra như cũ.
+### Trả focus (mục 1)
 
-  Thứ tự "lưu trước, rồi cất thú" giữ nguyên.
+- **Lúc HUD chuyển sang `inert`** (từ không `inert`): nhớ `document.activeElement` nếu nó nằm trong `root`. Chỉ nhớ ở lần chuyển, để lần gọi `setInert(true)` thứ hai (ví dụ từ `reconnecting` sang `lost`) không xoá mất.
+- **Lúc gỡ `inert`:**
+  - gỡ thuộc tính trước;
+  - rồi, nếu có phần tử đã nhớ **và** focus đang ở `body` hoặc `null` (người chơi chưa tự đặt focus đi đâu), gọi `refocus(el)`;
+  - xoá phần tử đã nhớ.
+- **Không cần tự kiểm phần tử còn hiện hay còn trong DOM:** `focus()` trên phần tử đã bị tách khỏi trang, bị ẩn, hay nằm trong bảng đã đóng (ví dụ người chơi bấm Q trong lúc rớt) không làm gì, và không có `focusin`.
+- **Nguồn focus theo luật T20b-d:**
+  - `refocus` giữ nguồn của focus cũ: `previousByKeyboard` = `keyFocused !== null`.
+  - Focus cũ do phím (Tab) thì phím của thế giới vẫn tạm dừng trong bảng.
+  - Focus cũ do chuột, hoặc người chơi đã nhấn chuột/chạm bất kỳ đâu trong lúc rớt (`pointerdown` xoá `keyFocused`, luật T20d), thì phím của thế giới chạy, dù người chơi có bấm phím trong lúc rớt.
+- **Màn che:** đi qua HUD là đúng, vì màn che là phần tử ngang hàng, không nằm trong `root`. Mất hẳn (`lost`) thì không bao giờ online lại, nút Về sảnh vẫn nhận focus như T26.
+- Không có chữ hiển thị mới.
+
+### bfcache (mục 3)
+
+Khi `pageshow` có `persisted` (trang được khôi phục, không phải tải mới) sau khi đã vào thế giới: `location.reload()`.
+- **Địa chỉ lúc đó** đã là `lobbyUrl(roomId, keepWorld)`. `react` gọi `setAddress` khi `lost`, và `pagehide` → `watch.leave()` → `lost: left`. Vì vậy tải lại sẽ ra sảnh của đúng thế giới đó (thế giới còn mở ít nhất 60 s), giống bấm Về sảnh. Đúng luật T23: rời trang là rời chủ động, quay lại thì vào từ sảnh.
+- **`AUTO_ENTER_KEY`:** sảnh đọc và xoá khoá này ngay khi chạy, nên một khoá ghi trước khi trang vào bfcache đã bị trang sảnh kế tiếp dùng hết. Có một ca biên hiếm:
+  - trang vào bfcache lúc `retakePlace` đang chờ;
+  - khi khôi phục, `enter` chạy sau `pageshow`, nên lệnh `assign` của nó đè lên lệnh tải lại;
+  - kết quả là tự vào lại đúng thế giới vừa mất chỗ, cũng là điều trang định làm.
+
+  Chấp nhận, không thêm code.
+- **`leaving`:** là biến trong bộ nhớ, tải lại thì mất. Không sao: sảnh không tự vào khi không có khoá, và nút Về sảnh đã xoá khoá trước khi rời trang (T90).
+- **`/resume`:** một câu hỏi đang dở bị bỏ khi tải lại. Sảnh không hỏi `/resume`.
+- **`AUTO_REJOIN_AT_KEY`:** nằm trong sessionStorage, không đổi, nên giới hạn một lần mỗi phút vẫn tính.
+- **Không tải lại khi `persisted` sai:** lần `pageshow` của lần tải đầu đã qua trước khi vào thế giới. Nhưng logic này vẫn có unit test riêng.
+
+**Vì sao không có e2e bfcache thật:**
+- Playwright 1.56.1 tự thêm `--disable-back-forward-cache` cho Chromium (`playwright-core/lib/server/chromium/chromiumSwitches.js:57`). Muốn bật lại phải có trình duyệt riêng với `ignoreDefaultArgs`.
+- Kể cả khi bật, Chrome vẫn có thể không đưa trang vào bfcache: trang vừa có WebSocket, chế độ headless, hay header cache của `index.html`. Kết quả phụ thuộc phiên bản Chrome (container dùng Chrome 153 khác bản của Playwright), nên test sẽ chập chờn.
+- **Cách thay:**
+  - (a) unit test cho hàm nghe `pageshow`, phân biệt `persisted`;
+  - (b) e2e phát sự kiện giả: `PageTransitionEvent("pagehide"/"pageshow", { persisted: true })` trên `window`. Cách này kiểm cả luồng thật của trang (rời phòng → màn "đã rời" → tải lại vào sảnh), chỉ trừ phần bộ nhớ đệm của trình duyệt.
 
 ## Kế hoạch triển khai (một vòng coder, một commit)
 
-**1. `packages/shared/src/skills.ts` và `combat.ts`**
-- `skillLandsWithinMs(skill: SkillDef, reach = skillReach(skill))`, trả về `skill.castMs + skillTravelMs(skill, reach)`. Sửa JSDoc: "at `reach` (its full reach unless told)".
-- `combat.ts`:
-  - Dời `attackLandsWithinMs` cùng JSDoc xuống ngay sau `STOMP_KNOCKBACK`, có dòng trống trước và sau.
-  - Chữ ký mới: `attackLandsWithinMs(skills: readonly SkillDef[], bossSkills: readonly SkillDef[] = BOSS.skills.map(getSkill))`. Trả về max của các wind-up cũ, `skills.map((s) => skillLandsWithinMs(s))`, và `bossSkills.map((s) => skillLandsWithinMs(s, skillReach(s) + BOSS.radius))`.
-  - Lưu ý: không viết `skills.map(skillLandsWithinMs)`, vì `map` truyền chỉ số vào tham số thứ hai.
-  - JSDoc nói: trùm tung chiêu khi mép thân trong tầm (`wildSkill` trừ `BOSS.radius`), nên quãng bay tính từ tâm dài thêm `BOSS.radius`.
-  - `getSkill` và `skillReach` import từ `./skills.ts` (đã import file này; không tạo vòng import).
-
-**2. `packages/server/src/rooms/GameRoom.ts`**
-- `endSession`: `try { this.removePlayer(sessionId); } finally { if (hold) hold.reject(false); else ...leave(CLOSE_REPLACED); }`. JSDoc thêm: "the old session is ended even when saving or removing it fails; the failure still reaches the join".
-- `removePlayer`:
-  - `try` chỉ còn `this.saves.saveNow(sessionId)`.
-  - Đầu `finally` cất thú. Lấy trước danh sách id các thú có `ownerId === sessionId`, rồi với từng id:
-    ```ts
-    try { this.party.despawnCompanion(id); }
-    catch (err) { console.error(`GameRoom ${this.roomId}: removing pal ${id} of ${sessionId} failed`, err); this.state.companions.delete(id); }
-    ```
-  - Sau đó là phần dọn dẹp hiện có.
-  - Giữ chú thích "By owner, never by pal id".
-
-**3. Chú thích trong `GameRoom.ts`**
-- `onLeave` JSDoc (mục 10), thêm sau câu về 4003: "A client that is playing and closes with 4003 itself goes to onDrop, not here: Colyseus calls onLeave directly only for CONSENTED or a session still RECONNECTING."
-- Cạnh `cap` trong `onJoin` (mục 7): "It runs on this room's clock: if this room is disconnected mid-wait (only a shutdown: a room with a joining client is never empty) and the other session never settles either, the join is left pending. Accepted."
-- Cạnh `closeAll` (mục 8): "Unreachable today (every exposure is closed by removePlayer, and Colyseus rejects every hold on close); a safety net for a new path that forgets to."
-
-**4. Test**
-- `packages/shared/src/skills.test.ts`, trong `describe("how long an attack takes to land (T25)")`, thêm **S1** "a boss skill is timed from the boss's centre":
+**1. `packages/client/src/ui/hud.ts`, `setInert`**
+- Trường riêng `private focusBeforeInert: HTMLElement | null = null`, có JSDoc.
+- Thân hàm:
   ```ts
-  const bolt = { ...getSkill("ember"), speed: 100 };
-  expect(attackLandsWithinMs([], [bolt])).toBe(bolt.castMs + Math.round(((skillReach(bolt) + BOSS.radius) / 100) * 1000));
+  if (on && !this.root.inert) {
+    const a = document.activeElement;
+    this.focusBeforeInert = a instanceof HTMLElement && this.root.contains(a) ? a : null;
+  }
+  this.root.inert = on;
+  if (!on) {
+    const el = this.focusBeforeInert;
+    this.focusBeforeInert = null;
+    const a = document.activeElement;
+    if (el && (a === null || a === document.body)) refocus(el);
+  }
   ```
-  Kết quả lớn hơn mọi wind-up. Hai test cũ (1350, và `≥ attackLandsWithinMs + 2 nhịp`) giữ nguyên.
-- `GameRoom.test.ts`:
-  - **T1** (sau `await back;`): thêm `expect(room.clock.currentTime, "the player was back only after the bite landed: inconclusive").toBeLessThan(landsAt);`.
-  - **G1**: thêm `room.state.pals.clear();` ngay sau `setup`, trước khi dời người chơi.
-  - **E1** (mới, đặt cạnh test "a leave that fails half-way is logged…", khoảng dòng 4526): "a device joining again ends its old session even when saving it fails".
-    - Client A vào với token.
-    - `vi.spyOn((room as any).saves, "saveNow").mockImplementationOnce(() => { throw new Error("boom"); })`.
-    - Ghi `A.onLeave` vào một promise.
-    - `connectTo` client B cùng token: kỳ vọng reject, bắt bằng `.then(() => "joined", () => "refused")`.
-    - Kiểm: A rời với mã `CLOSE_REPLACED` (`vi.waitFor`); `state.players.has(A.sessionId)` sai; lần `connectTo` thứ ba cùng token vào được.
-  - **E2** (mới): "a pal that fails to be put away does not stop the rest, and nothing of the player is left behind".
-    - Người chơi có thú đi theo (`capture`), thêm một `Companion` thứ hai có `ownerId` là người đó vào `state.companions`.
-    - `vi.spyOn((room as any).party, "despawnCompanion").mockImplementationOnce(() => { throw new Error("boom"); })`.
-    - `vi.spyOn(console, "error").mockImplementation(() => {})`.
-    - Gọi `(room as any).removePlayer(sid)`: không ném.
-    - Kiểm: không còn companion nào có `ownerId === sid`; `console.error` được gọi đúng 1 lần.
-  - **E3** (mới): "saving a leaving player fails: still none of their pals is left behind".
-    - `saveNow` ném một lần, và `removePlayer` ném lỗi đó ra (`expect(() => ...).toThrow("boom")`).
-    - Kiểm: không còn companion nào của người chơi, `players.has(sid)` sai.
+- Import `refocus` từ `./keyboard.ts`.
+- JSDoc của `setInert` thêm: focus quay lại phần tử cũ khi online lại, giữ nguồn phím hay chuột; người chơi đã tự đặt focus nơi khác thì không lấy.
 
-**5. Tài liệu `docs/architecture.md`**
-- Dòng 61 (T25): "`attackLandsWithinMs` tính chiêu của trùm từ tâm (tầm + `BOSS.radius`)".
-- Dòng 65 (`liveSessions`): "`endSession` kết thúc phiên cũ trong `finally`; `removePlayer` cất từng thú đi theo trong `finally` với `try` riêng".
+**2. bfcache**
+- `packages/client/src/net/reconnect.ts`: thêm hàm:
+  ```ts
+  /** A page brought back from the back/forward cache left its world in pagehide: load it afresh (the lobby of that world). */
+  export function reloadWhenRestored(target: EventTarget, reload: () => void): void {
+    target.addEventListener("pageshow", (e) => {
+      if ((e as Event & { persisted?: boolean }).persisted === true) reload();
+    });
+  }
+  ```
+  Hàm không đụng DOM, nên chạy được trong unit test Node.
+- `packages/client/src/main.ts`, trong `watchJoined`, ngay sau listener `pagehide`: `reloadWhenRestored(window, () => location.reload());`. Thêm chú thích một dòng.
+
+**3. Test tích hợp cho M1 (`GameRoom.test.ts`)**
+
+Trong test S2 ("a pal that starts winding up during the 1.5 s after a drop is called off by the shelter…", khoảng dòng 4100), hoặc trong một test mới ngay sau nó (coder chọn cách gọn hơn):
+- Bọc `protect` bằng `vi.spyOn(inner, "protect")` có implementation: gọi hàm gốc (`inner.constructor.prototype.protect.call(inner, sid)`), rồi ghi `pal2.windup` vào biến `atShelter`.
+- Kiểm `expect(atShelter).toBe("")`, kèm câu báo "inconclusive" nếu `protect` chưa chạy.
+- `pal2` là thú bắt đầu gồng *sau* khi rớt.
+- Lý do: `protect` chạy trong hẹn giờ của đồng hồ, trước phần mô phỏng của cùng nhịp, nên đọc ngay sau nó thì AI chưa kịp xoá tư thế.
+
+**4. Tài liệu**
+- `docs/design/hud.md`, cạnh dòng 178:
+  - "Online lại thì focus quay về nút hoặc bảng HUD có focus lúc rớt, giữ nguồn phím hay chuột (T94); đã tự đặt focus nơi khác hoặc phần tử không còn hiện thì thôi."
+  - "Phím tắt Q, C, T, Escape, M, N vẫn chạy khi HUD `inert`: bảng mở hoặc đóng phía sau màn che, không bấm được gì trong đó; vô hại, và M (tắt tiếng) trong lúc chờ là việc có ích. Phím chiêu 1-3 bị chặn khi không online."
+- `docs/design/multiplayer.md`, mục "Quay lại": "Trang được trình duyệt khôi phục khi bấm Lùi hay Tiến (bộ nhớ đệm trang): trang đã rời thế giới lúc bị rời đi, nên tự tải lại vào sảnh của thế giới đó (T94)."
+- `docs/architecture.md`, dòng `net/reconnect.ts`: nhắc `reloadWhenRestored`; dòng HUD: nhắc `setInert` nhớ và trả focus bằng `refocus`.
+
+## Test
+
+**Unit (`packages/client/src/net/reconnect.test.ts`, `describe("reloadWhenRestored")`):**
+- **U1:** dùng `new EventTarget()`. Phát `pageshow` với `persisted: false` (tạo bằng `Object.assign(new Event("pageshow"), { persisted: false })`), rồi `persisted: true`, rồi `true` lần nữa. `reload` được gọi đúng 2 lần, không lần nào với `false`.
+
+**E2E (`tests/e2e/reconnect.spec.ts`), dùng `openWithSwitch` trên desktop:**
+- **F1** "the keyboard's focus in a panel comes back to the same button when the connection is back, and the world's keys stay paused there":
+  - Nhấn Q để mở bảng thú; Tab tới một nút trong bảng. Ghi lại phần tử bằng một thuộc tính đánh dấu (`data-test-mark`) qua `evaluate`.
+  - Kiểm `__petgame.game.keyboard.paused()` là `true`.
+  - `cut()`, chờ "Đang kết nối lại". **Câu kiểm "inconclusive":** focus không còn trong `.hud` (`!document.activeElement?.closest(".hud")`). Nếu trình duyệt vẫn để focus ở phần tử `inert`, test không chứng minh được gì.
+  - `restore()`, chờ `.net-overlay` ẩn.
+  - Kiểm phần tử có dấu được focus (`toBeFocused`) và `paused()` là `true`.
+- **F2** "a focus the mouse gave comes back as the mouse's, even after a key pressed while away":
+  - Nhấn T để mở tủ đồ; **bấm chuột** vào một nút tab của tủ đồ. Kiểm `paused()` là `false`.
+  - `cut()`, chờ "Đang kết nối lại", nhấn phím `x` (không có hành động nào, nhưng là một lần nhấn phím mới).
+  - `restore()`, chờ màn che ẩn.
+  - Kiểm nút tab đó được focus và `paused()` là `false`.
+  - F1 và F2 có thể là hai phần của cùng một test, để chỉ dựng thế giới một lần.
+- **B1** "a page brought back from the back/forward cache loads afresh into the lobby of its world":
+  - Dùng `join`. Có `observer` làm bạn. Đếm số lần `load`.
+  - `evaluate` phát `new PageTransitionEvent("pagehide", { persisted: true })`.
+  - Bạn thấy người chơi rời (`players.size` về 1). `.net-title` hiện chữ của `lost: left` (lấy từ `CONNECTION_TEXT.left` trong `ui/strings.ts`). Bước này chứng minh trạng thái reviewer mô tả.
+  - `evaluate` phát `new PageTransitionEvent("pageshow", { persisted: true })`.
+  - `expect.poll(loads).toBe(1)`. URL chứa `room=${roomId}`. Nút vào thế giới của sảnh hiện ra.
+
+**Tích hợp:** câu kiểm `atShelter` ở bước 3.
 
 ## Đột biến (tester chạy từng cái, test phải hỏng, rồi hoàn lại)
 
 | Mã | Đột biến | Test phải hỏng |
 |---|---|---|
-| M1 | `attackLandsWithinMs`: bỏ `+ BOSS.radius` | S1 |
-| M2 | `attackLandsWithinMs`: bỏ hẳn phần `bossSkills` | S1 |
-| M3 | `endSession`: bỏ `finally` (trở lại như cũ) | E1 (A không bao giờ nhận `CLOSE_REPLACED`) |
-| M4 | `removePlayer`: vòng cất thú trở lại trong `try` sau `saveNow` | E3 |
-| M5 | `removePlayer`: bỏ `try/catch` riêng từng con | E2 (ném lỗi, con thứ hai còn lại) |
-| M6 | `removePlayer`: trong `catch` bỏ `state.companions.delete(id)` | E2 (con bị lỗi còn lại) |
-| M7 | Đột biến ở phía test, cho câu kiểm mới của T1: đổi wind-up `900` thành `50` | T1 hỏng ở câu "inconclusive". Trước bước 4, T1 vẫn qua một cách vô nghĩa |
-| M8 | Đột biến ở phía test, cho G1: chèn `foeBeside(room, player, client.sessionId)` ngay *trước* dòng `pals.clear()` mới | G1 vẫn qua. Bỏ dòng `clear()` thì G1 hỏng ở câu kiểm máu (cú cắn làm máu xuống dưới 37). Chứng minh dòng `clear()` có tác dụng |
+| M1 | `setInert`: bỏ phần trả focus | F1, F2 (không được focus) |
+| M2 | `setInert`: `el.focus()` thay cho `refocus(el)` | F2 (phím `x` biến focus do chuột thành focus do phím, nên `paused()` là `true`) |
+| M3 | `setInert`: nhớ ở *mọi* lần `setInert(true)`, không chỉ lần chuyển | Không test tự động nào bắt được: hôm nay mỗi lần rớt chỉ có một lần chuyển sang `inert`. Reviewer kiểm bằng đọc code |
+| M4 | `setInert`: bỏ điều kiện "focus đang ở `body`" | Không test tự động nào bắt được: trong lúc rớt, Tab không tới được chỗ nào khác ngoài màn che, mà màn che ẩn đi khi online. Reviewer kiểm bằng đọc code |
+| M5 | `main.ts`: bỏ lời gọi `reloadWhenRestored` | B1 |
+| M6 | `reloadWhenRestored`: bỏ kiểm `persisted` | U1 (`reload` 3 lần) |
+| M7 | `calmPalsTargeting`: bỏ `cancelWindup` (M1 của T26) | câu kiểm `atShelter` ở bước 3 (và S1 như cũ) |
 
 ## Lệnh
 
 - `npm run typecheck`
-- `npx vitest run packages/shared/src/skills.test.ts`
-- `npx vitest run packages/server/src/rooms/GameRoom.test.ts`
+- `npx vitest run packages/client/src/net/reconnect.test.ts`
+- `npx vitest run packages/server/src/rooms/GameRoom.test.ts -t "shelter"`
 - `npm test`
-- Không cần e2e: không đổi client hay giao thức. Tester vẫn chạy `npm run test:e2e` một lần theo CI.
+- `npm run build`
+- `npx playwright test tests/e2e/reconnect.spec.ts`, rồi `--repeat-each 3 -g "focus"`
+- `npm run test:e2e`
+
+Không chạy `playwright install`. Không chạy build hay shots song song với e2e.
 
 ## Tiêu chí hoàn thành
 
-- [ ] `attackLandsWithinMs` nằm sau `STOMP_KNOCKBACK`, có dòng trống trước và sau, và tính chiêu trùm với `skillReach + BOSS.radius`. Test "1350" và test chốt 1,5 s không đổi và vẫn qua.
-- [ ] `endSession` từ chối hold hoặc đóng client trong `finally`.
-- [ ] `removePlayer` cất từng thú trong `finally`, mỗi con có `try/catch` riêng, ghi lỗi và xoá cứng. Lỗi `saveNow` vẫn ném ra.
-- [ ] Chú thích cho `onLeave` (4003 khi đang chơi vào `onDrop`), `cap` (mục 7, đã chấp nhận) và `closeAll` (lưới an toàn).
-- [ ] T1 có câu kiểm "inconclusive"; G1 xoá thú hoang.
-- [ ] S1, E1, E2, E3 qua. M1-M6 bị bắt, M7 và M8 cho kết quả như bảng.
-- [ ] `docs/architecture.md` dòng 61 và 65 đã cập nhật.
-- [ ] typecheck, `npm test`, build sạch. Không đổi `packages/client`, `tests/e2e`, `schema.ts`, `messages.ts`, `persistence/`.
+- [ ] `setInert` nhớ focus trong HUD ở lần chuyển sang `inert`, và trả lại bằng `refocus` khi gỡ, chỉ khi focus đang ở `body` hoặc `null`.
+- [ ] `reloadWhenRestored` nằm trong `net/reconnect.ts`, có JSDoc, được gọi trong `watchJoined`.
+- [ ] U1, F1, F2, B1 và câu kiểm `atShelter` qua. F1 có câu kiểm "inconclusive".
+- [ ] M1, M2, M5, M6, M7 làm test hỏng như bảng. M3, M4 được ghi rõ là chỉ kiểm bằng đọc code.
+- [ ] `hud.md` (trả focus, phím tắt khi `inert`), `multiplayer.md` (bfcache) và `architecture.md` đã cập nhật.
+- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch. Không đổi server ngoài file test, không đổi schema, message, `Profile`.
 
 ## Rủi ro, câu hỏi mở
 
-- **E1:** lỗi trong `onJoin` của client B được Colyseus in ra console, nên test có thể cần `vi.spyOn(console, "error")` để log gọn. Không chặn.
-- **E2:** dựng `Companion` thứ hai bằng tay có thể thiếu trường. Chỉ cần `ownerId` và id cho vòng cất. Coder dùng cách tạo companion có sẵn trong test nếu có.
+- **F1 với Chromium:** nếu focus không rời phần tử khi HUD thành `inert`, câu "inconclusive" sẽ hỏng. Khi đó coder ghi lại trong PROGRESS.md và thêm `blur()` vào `setInert(true)`, sau khi đã nhớ phần tử: Tab và phím không được nằm trong HUD đã khoá. Không chặn.
+- **F2:** nút tab của tủ đồ phải nhận focus khi bấm chuột (`button`). Nếu lần vẽ lại của tủ đồ thay nút đó khi online lại, coder chọn một nút khác trong tủ đồ, hoặc nút "đóng" của bảng thú, miễn là bấm vào không gửi gì lên server.
+- **B1:** chỉ kiểm phần của trang, không kiểm bộ nhớ đệm thật của trình duyệt (lý do ở mục Thiết kế). Nên thử tay một lần trên Safari iOS khi có dịp. Không chặn.
 - Không có mục "CHẶN:". Khối lượng vừa một vòng, nên không đề xuất tách.
