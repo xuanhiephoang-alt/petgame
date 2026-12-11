@@ -224,3 +224,59 @@ test("connection: a page that was already hidden when the game came up still tel
   });
   await expect.poll(() => !!seen()?.offline || !!seen()?.away).toBe(false);
 });
+
+// T24c: a line that really dies (context.setOffline): the socket stays open on the server's side, and only its ping
+// finds out (6-9 s, plus the 1.5 s before the shelter). The route switch of openWithSwitch cannot show this: it relays
+// the close, which tells the server at once.
+
+/** Opens a player and an observer in the same world; `seen()` is the player's state as the observer has it. */
+async function playerAndObserver(browser: import("@playwright/test").Browser, name: string) {
+  const page = await join(browser, name);
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const { roomId, sessionId } = await page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return { roomId: room.roomId as string, sessionId: room.sessionId as string };
+  });
+  const friend = await observer(roomId, "Friend");
+  const seen = () => friend.state.players?.get(sessionId) as { offline: boolean } | undefined;
+  await expect.poll(() => !!seen()).toBe(true);
+  return { page, friend, sessionId, seen };
+}
+
+test("connection: a line that dies without a word: the server finds out by its ping, and the player comes back as themselves", async ({ browser }) => {
+  test.slow();
+  const { page, friend, sessionId, seen } = await playerAndObserver(browser, "Dead");
+  const diedAt = Date.now();
+  await page.context().setOffline(true);
+  // The page notices at once (the browser reports the loss); the server has been told nothing.
+  await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
+  expect(seen()!.offline).toBe(false);
+  await expect.poll(() => seen()?.offline, { timeout: 30_000 }).toBe(true);
+  // Not before the ping could have found out (6 s, taken a second lower so a quick ping does not flake the test).
+  expect(Date.now() - diedAt).toBeGreaterThan(5000);
+
+  await page.context().setOffline(false);
+  await expect(page.locator(".hud-toasts")).toContainText("Đã kết nối lại", { timeout: 60_000 });
+  expect(await page.evaluate(() => (window as any).__petgame.room.sessionId)).toBe(sessionId);
+  await expect.poll(() => seen()?.offline).toBe(false);
+  expect(friend.state.players.size).toBe(2);
+});
+
+test("connection: when the line is back before the server noticed, the try waits for the old connection to end and the same player comes back", async ({ browser }) => {
+  test.slow();
+  const { page, friend, sessionId, seen } = await playerAndObserver(browser, "Quick");
+  await page.context().setOffline(true);
+  await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
+  expect(seen()!.offline).toBe(false); // the server still holds the old connection
+  await page.context().setOffline(false);
+  let most = 0;
+  await expect.poll(async () => {
+    most = Math.max(most, friend.state.players.size);
+    return (await page.evaluate(() => (window as any).__petgame.room.sessionId)) === sessionId
+      && (await page.locator(".net-title").isHidden());
+  }, { timeout: 30_000, intervals: [250] }).toBe(true);
+  await expect.poll(() => seen()?.offline).toBe(false);
+  expect(friend.state.players.size).toBe(2);
+  expect(most).toBeLessThanOrEqual(2);
+});
