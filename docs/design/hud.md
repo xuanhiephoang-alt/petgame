@@ -43,8 +43,11 @@ Thanh nằm đúng giữa màn hình, mép trên ngang mép trên cột, không 
 - Thanh là một ô như các ô khác của cột: nền tối, viền trái màu cam (ô nhiệm vụ viền vàng), tên bên trái, số bên phải. Thanh đứng sau ô trạng thái, trước thông báo.
 - **Ô nhiệm vụ ẩn trong lúc thanh hiện**, hiện lại khi thanh ẩn.
   - Lý do: chèn thêm thanh vào cột thì cột dài thêm 22-38 px. Trên iPhone cầm dọc có tai thỏ, 2 thông báo khi đó đè tên mình 14 px.
-  - Ô thanh (khoảng 38 px) thấp hơn ô nhiệm vụ (khoảng 57 px), nên cột còn ngắn hơn lúc thường.
   - Lúc đánh trùm, nhiệm vụ thường chính là "Hạ Vua Đá Boulderhorn".
+- **Từ T100b, ô nhiệm vụ ẩn mà vẫn giữ chỗ:** thanh nằm trên cùng chỗ đó. Chỗ cao bằng ô nhiệm vụ hoặc thanh, cái nào cao hơn. Thường đó là ô nhiệm vụ (khoảng 57 px, thanh khoảng 38-46 px). Khoảng trống dưới thanh để trống.
+  - Lý do: thanh hiện hay ẩn (đến gần, đi xa, hạ trùm) không làm cột cao hay thấp đi. Thông báo đang hiện không nhảy lên xuống, và không tụt xuống đè tên mình.
+  - Trước T100b: hạ trùm thì tin "Hạ được trùm" và tin lên cấp tới trước khi trùm bị xoá. Hai thông báo được tính chỗ theo cột có thanh (ngắn hơn). Ngay sau đó thanh ẩn, ô nhiệm vụ trở lại, và hai thông báo tụt khoảng 26 px, đè tên mình 10-15 px trong 5-7 giây (390×844 có tai thỏ 47).
+  - Cái giá: ở gần trùm, số chỗ thông báo bằng lúc có ô nhiệm vụ. Ví dụ 390×844 có tai thỏ còn 1 cái thay vì 2. Số thông báo cùng lúc vì vậy không đổi khi đến gần hay rời trùm.
 - Đặt sau ô trạng thái để hàng máu và trạng thái không nhảy lên xuống khi người chơi đi ra vào vùng 450 px.
 
 **Chạm và lớp vẽ:**
@@ -226,7 +229,15 @@ Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng
 - màn dọc thấp hơn 790 px (ví dụ Safari trên iPhone khi có thanh địa chỉ): cột trái nằm ngay trên đầu nhân vật, 2 thông báo sẽ đè lên tên mình (trước T62 mốc là 760);
 - màn dọc từ 790 px trở lên mà 2 thông báo dài nhất không vừa giữa cột trái và tên mình (mục "Thông báo và tên mình khi cầm dọc").
 
-Màn hình đổi cỡ (xoay máy, thanh địa chỉ hiện hay ẩn, đổi cỡ cửa sổ) thì số chỗ được tính lại ngay. Số chỗ giảm thì cái yếu nhất đang hiện (mức thấp nhất, cùng mức thì cũ nhất) tạm rời màn hình, về hàng chờ, rồi hiện lại đủ thời gian khi có chỗ (mức thường, thấp chờ như thường, quá thì bỏ). Bố cục đổi mà màn hình không đổi cỡ (ô nhiệm vụ dài ra, thanh trùm hiện) thì thông báo đang hiện không bị cắt.
+Màn hình đổi cỡ (xoay máy, thanh địa chỉ hiện hay ẩn, đổi cỡ cửa sổ) thì số chỗ được tính lại ngay. Số chỗ giảm thì cái yếu nhất đang hiện (mức thấp nhất, cùng mức thì cũ nhất) tạm rời màn hình, về hàng chờ, rồi hiện lại đủ thời gian khi có chỗ (mức thường, thấp chờ như thường, quá thì bỏ).
+
+Từ T100b, cột trái đổi cỡ mà màn hình không đổi cỡ cũng làm vậy: số chỗ được tính lại ngay, và thông báo thừa về hàng chờ. Ví dụ: ô nhiệm vụ sang một nhiệm vụ dài hơn, hay ô trạng thái xuống dòng. Trước T100b, thông báo đang hiện không bị cắt, nên có thể tụt xuống đè tên mình.
+- Thanh trùm hiện hay ẩn không làm cột đổi cỡ, vì chỗ của ô nhiệm vụ được giữ (mục "Thanh máu trùm"). Nên đến gần, đi xa hay hạ trùm không làm thông báo nào chớp tắt.
+- Chỉ còn trường hợp hiếm là chớp tắt: nhiệm vụ mới cao hơn hẳn đúng lúc đang có 2 thông báo, ví dụ hạ trùm xong chuyển sang nhiệm vụ kế mà ô dài thêm một dòng. Chấp nhận, vì đè tên mình tệ hơn một thông báo hiện lại sau vài giây.
+- **Đã cân nhắc:**
+  - (a) Chỉ tính lại số chỗ khi cột đổi cỡ, không giữ chỗ cho ô nhiệm vụ: lúc hạ trùm, chính tin "Hạ được trùm" (cũ nhất) sẽ chớp tắt 50 ms sau khi hiện rồi chờ vài giây.
+  - (b) Đổi thứ tự tin ở server: tin và bản cập nhật trạng thái đi hai đường, không bảo đảm được thứ tự.
+  - (d) Giữ thanh trùm (máu 0) tới khi hết thông báo: thanh sai khi đã cách trùm quá 450 px, và cần thêm trạng thái ở HUD, mà chỉ được thêm một chỗ ở gần trùm trên màn có tai thỏ.
 
 ### Thông báo và tên mình khi cầm dọc
 
@@ -241,11 +252,19 @@ Màn hình đổi cỡ (xoay máy, thanh địa chỉ hiện hay ẩn, đổi c�
 Lý do: số chỗ chỉ tính theo chiều cao màn hình. Nó không tính tai thỏ (cột xuống theo `env(safe-area-inset-top)`), thanh máu dưới tên khi bị thương (đẩy tên lên 8 px), kiểu tóc hay mũ (tóc xoăn cao 55,8, mũ phù thủy 68,9, tóc buộc hai bên 46,3 đơn vị thế giới), và ô nhiệm vụ cao bao nhiêu.
 
 **Luật:** màn dọc cao ≥ 790 px chỉ hiện 2 thông báo khi **2 thông báo dài nhất vừa giữa cột và tên mình, cách tên ít nhất 4 px**:
-- chỗ bắt đầu thông báo: đo thật trên màn, ngay dưới ô nhiệm vụ hoặc thanh máu trùm. Nhờ vậy tai thỏ và ô nhiệm vụ cao bao nhiêu đều đã được tính;
+- chỗ bắt đầu thông báo: đo thật trên màn, ngay dưới chỗ của ô nhiệm vụ. Từ T100b, khi thanh máu trùm ở trong cột, chỗ đó cao bằng ô nhiệm vụ hoặc thanh, cái nào cao hơn. Nhờ vậy tai thỏ và ô nhiệm vụ cao bao nhiêu đều đã được tính;
 - mép trên tên mình: tính lúc đứng yên, theo chiều cao màn hình, độ phóng của camera và chiều cao nhân vật lúc này (tóc, mũ). **Luôn coi như đang bị thương** (có thanh máu dưới tên), vì lúc đánh nhau thanh máu hiện, ẩn liên tục, và lúc đó lại nhiều thông báo nhất. Từ T63, nhãn khác không bao giờ đẩy tên mình lên (`docs/design/pals.md`, mục "Nhãn tên và thanh máu"), nên lúc đứng yên tên mình nằm đúng chỗ đã tính;
 - mỗi thông báo coi như cao 61 px (3 dòng chữ 13 px, cái dài nhất), cách nhau 4 px.
 
-Không vừa thì chỉ 1 cái; cái thứ hai chờ, như khi cầm ngang. Thông báo đang hiện không bị cắt. Số chỗ được tính lại mỗi khi có thông báo mới, và trong lúc có thông báo đang chờ thì tính lại mỗi 250 ms, và khi màn hình đổi cỡ (T31). Màn ngang và desktop không cần đo gì.
+Không vừa thì chỉ 1 cái; cái thứ hai chờ, như khi cầm ngang. Số chỗ được tính lại:
+- mỗi khi có thông báo mới;
+- mỗi 250 ms trong lúc có thông báo đang chờ;
+- khi màn hình đổi cỡ (T31);
+- từ T100b, cả khi cột trái đổi cỡ.
+
+Số chỗ giảm thì thông báo thừa về hàng chờ. Màn ngang và desktop không cần đo gì.
+
+Từ T100b, dòng "390×844, tai thỏ 47, thanh máu trùm" ở bảng dưới là **1 cái**, vì chỗ của ô nhiệm vụ được giữ; số đo cũ giữ lại để đối chiếu.
 
 **Kết quả** (hai thông báo dài nhất, đã bị thương; số là khoảng cách từ đáy thông báo cuối đến mép trên tên mình, âm là đè):
 

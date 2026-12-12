@@ -1,134 +1,128 @@
-# PLAN: T100 Test e2e `boss bar (phone upright, notch)` chập chờn
+# PLAN: T100b Toast tụt xuống đè tên mình khi vừa hạ trùm (điện thoại dọc có tai thỏ)
 
-Code đọc ở `d58f19f`. Bằng chứng gồm:
-- hai trace hỏng `/tmp/claude-0/s/327752083339/scratchpad/bbfail/r1` và `/tmp/claude-0/s/327752083339/scratchpad/bbfail/r2`;
-- ảnh DOM được giải từ `0-trace.trace` bằng script đọc `/tmp/claude-0/s/327752083339/scratchpad/snap.js`;
-- khung hình screencast.
+Code đọc ở `087691e`. Luật thiết kế đã được game-designer sửa sẵn trong `docs/design/hud.md`:
+- mục "Thanh máu trùm" → "Trong cột trái";
+- mục "Thông báo" → "Bao nhiêu cái cùng lúc";
+- mục "Thông báo và tên mình khi cầm dọc".
 
 ## Mục tiêu
 
-Test `boss bar (...)` không còn chập chờn (0 lần hỏng trong 40 lần chạy) mà vẫn bắt được lỗi bố cục thật. Người chơi không thấy thay đổi nào: lỗi nằm ở test (xem mục Nguyên nhân). Một chỗ hở gần đó của sản phẩm được tách thành đề xuất T100b.
+Hạ trùm trên điện thoại dọc có tai thỏ (390×844, tai thỏ 47): thông báo "Hạ được trùm" và thông báo lên cấp không còn tụt xuống đè tên mình. Từ giờ thông báo cũng không nhảy lên xuống khi người chơi đến gần hay rời trùm.
 
-## Nguyên nhân
+## Nguyên nhân (từ T100)
 
-### Kiểu 1: đếm toast (`multiplayer.spec.ts:2867`, cần 2, thấy 1). Đã chứng minh bằng cả hai trace.
+- `defeatBoss` gửi `notify` (đi ngay) trước `removePal`, mà `removePal` chỉ tới client ở bản cập nhật state kế tiếp. Vì vậy client đếm chỗ cho toast khi thanh trùm còn trong cột.
+- Thanh trùm thấp hơn ô nhiệm vụ, nên với cột như vậy có 2 chỗ.
+- Khoảng 50 ms sau thanh ẩn, ô nhiệm vụ quay lại (CSS `display: none` được gỡ), và cột cao thêm khoảng 26 px.
+- `Hud` chỉ đếm lại chỗ khi có toast mới, khi có toast chờ, và khi cửa sổ đổi cỡ. Nên 2 toast cứ ở yên mà tụt xuống, đè tên mình.
+- Nhiệm vụ "Hạ Vua Đá Boulderhorn" cũng xong đúng lúc đó, nên ô nhiệm vụ quay lại có thể là nhiệm vụ kế ("Hạ hoặc bắt một thú đầu đàn") với chiều cao khác.
 
-Diễn biến (DOM giải từ trace, giống nhau ở r1 và r2):
+## Chọn hướng: (c) làm bằng CSS, cộng (a) làm lưới an toàn
 
-| Thời điểm | `.hud-left` | Thanh trùm | Máu |
-|---|---|---|---|
-| Sau `goNearBoss` (call@50) | `hud-left boss-near` | hiện | 100/100 |
-| Sau `toHaveCount(0)` (call@52, chờ 6,3 s) | `hud-left` (mất `boss-near`) | `hidden` | 91/100 |
-| Sau `pushToasts` (call@54) | `hud-left` | ẩn | |
-| Lúc hỏng | | | 82/100 |
+1. **(c) Giữ chỗ của ô nhiệm vụ.** Khi thanh trùm ở trong cột, ô nhiệm vụ chuyển thành `visibility: hidden` thay vì `display: none`, và thanh nằm chồng lên đúng ô lưới đó.
+   - Chỗ đó cao bằng cái cao hơn. Thanh hiện hay ẩn không làm cột đổi cỡ, nên toast không nhảy lên xuống và không chớp tắt.
+   - Chiều cao lấy từ ô nhiệm vụ đang có (kể cả nội dung đổi trong lúc nó ẩn), không phải số nhớ lại, vì ô ẩn bằng `visibility` vẫn được trình duyệt tính bố cục.
+   - `toastFit` không phải sửa: nó đo chỗ bắt đầu toast thật trên màn.
+2. **(a) Đếm lại chỗ khi cột trái đổi cỡ** (`ResizeObserver` trên `.hud-left`), dùng cùng đường với lúc cửa sổ đổi cỡ (`measureSlots`, `shrink`, `update`, `renderToasts`).
+   - Lưới này chỉ có việc khi cột cao thêm thật, ví dụ nhiệm vụ mới dài hơn đúng lúc đang có 2 toast. Lúc đó toast thừa về hàng chờ (chớp tắt hiếm khi), thay vì đè tên.
 
-Sau `pushToasts` chỉ có toast "Hạ được trùm" hiện; "Frostfang…" nằm hàng chờ. Đến lúc hỏng, toast đầu hết giờ thì toast thứ hai mới hiện.
+**Vì sao không chỉ (a):** lúc hạ trùm, toast thừa phải về hàng chờ lại chính là "Hạ được trùm" (cùng mức cao, cũ nhất, theo luật `shrink` của T31). Nó chớp tắt khoảng 50 ms sau khi hiện, rồi vài giây sau mới quay lại. Tin quan trọng nhất của trận đánh lại là tin bị chớp.
 
-Chuỗi nhân quả:
-1. `goNearBoss` đưa người chơi tới cách trùm 180-340 px. Thanh trùm chỉ hiện khi khoảng cách ≤ 450 px (`hudBridge.ts:204`).
-2. Test chờ mọi toast tan (`toHaveCount(0)`, 6,3 s).
-   - Chờ lâu vì ngoài toast vào vùng "Đến 🌋 Núi lửa" (mức thấp), còn có toast mức thường "Núi lửa: nóng quá! 🥵 …" (thấy trong khung hình).
-   - Emberpup là thú hệ lửa, **không** chống nóng (`protectedFrom`: nóng cần thú hệ nước hoặc mũ). Người chơi mất 3 máu mỗi 2 s (100 → 91 → 82, `world.ts:tickClimate`).
-3. Trong 6 s đó trùm đi lang thang (`stepWander`, tốc độ 45 px/s, `movement.ts:162`), ra xa hơn 450 px.
-   - Khung hình cho thấy người chơi đứng yên, nên người đi xa là trùm.
-   - Chú thích "it stands still when not hit" ở `multiplayer.spec.ts:2825` sai.
-4. Thanh trùm ẩn, ô nhiệm vụ quay lại cột trái, nên chỗ bắt đầu toast thấp xuống. Đo trên khung hình: khoảng 214 px khi có thanh trùm, khoảng 240 px khi có ô nhiệm vụ (CSS px).
-5. `pushToasts` chạy vào lúc đó.
-   - `showToast` đo số chỗ (`toastRoom`). Mép trên tên mình lúc đứng yên ≈ 356 px: 422 + (16 − 56 − 6) × 0,886 − 17 − 8.
-   - Với ô nhiệm vụ: 240 + 2×61 + 4 + 4 = 370 > 356, nên chỉ có 1 chỗ.
-   - Toast thứ hai (cùng mức cao) không thay được toast đầu, nên phải chờ.
-6. Bản **không** tai thỏ có cột cao hơn 35 px nên vẫn vừa 2 chỗ (khoảng 205 + 130 ≤ 356). Vì vậy chỉ bản tai thỏ hỏng.
+**Vì sao không chỉ (c):** khi hạ trùm, nhiệm vụ cũng chuyển sang nhiệm vụ kế, mà ô mới có thể cao hơn ô cũ (đang được giữ chỗ). Không có (a) thì toast vẫn tụt, chỉ ít hơn.
 
-**Kết luận kiểu 1: lỗi ở test.** Sản phẩm đếm đúng theo luật T62: khi ô nhiệm vụ hiện, 2 toast dài nhất sẽ chạm tên mình. Test đẩy toast mà không kiểm thanh trùm còn nằm trong cột vào đúng lúc đẩy.
+**Cái giá, đã ghi vào `hud.md`:** ở gần trùm trên 390×844 có tai thỏ chỉ còn 1 toast, giống lúc có ô nhiệm vụ. Test `boss bar (phone upright, notch)` vì vậy đổi `room` từ 2 thành 1.
 
-**Giả thuyết "camera còn trượt" không đúng:** `restingNameTop` tính mép tên lúc đứng yên, chỉ từ chiều cao màn, độ phóng và chiều cao nhân vật. Vị trí camera không ảnh hưởng tới số chỗ.
+**Đã loại:**
+- (b) Đổi thứ tự tin ở server: tin và bản cập nhật state đi hai đường, không bảo đảm thứ tự.
+- (d) Giữ thanh trùm (máu 0) tới khi hết toast: thanh sai khi người chơi đã ở xa hơn 450 px, HUD phải giữ thêm trạng thái, mà chỉ được thêm một chỗ toast ở gần trùm.
 
-### Kiểu 2: "The boss bar never settled" (dòng 2761). Giả thuyết, chưa có trace.
-
-`settledBossLayout` chỉ nhận số đo khi `layout.hurt === hurtBefore`. `watchHurt` đếm mọi tin `damage` nhắm vào mình, gồm cả **sát thương nóng** mỗi 2 s (`attackerId: ""`), nên lần thử nào kéo qua một nhịp khí hậu đều bị loại.
-
-Cộng thêm:
-- trùm lang thang (thanh ẩn, phải `goNearBoss` lại);
-- `prepare` đẩy toast lúc thanh trùm ẩn: được 1 chỗ, nên `accept` (`toasts.length === 2`) sai cho tới khi toast hết giờ, khoảng 5-7 s;
-
-10 lần thử có thể hết trước khi có một khoảnh khắc yên.
-
-### Kiểu 3: toast chồng một phần HUD (dòng 2880). Chưa rõ.
-
-Không có trace. Lúc đo, thanh trùm phải đang hiện và camera đã yên, nên hình của cột giống lúc đẩy toast. Có hai khả năng:
-- dòng trạng thái đổi số dòng giữa lúc đẩy và lúc đo;
-- tên mình không ở chỗ lúc đứng yên.
-
-Bản sửa bỏ được hai nguồn nhiễu (nóng, đẩy toast lúc thanh trùm ẩn). Nếu kiểu 3 còn xuất hiện khi đo sau sửa, ghi lại nguyên câu báo (có tên phần bị chồng và toạ độ) cùng trace, rồi mở nhiệm vụ riêng.
-
-### Chỗ hở của sản phẩm ở gần đó: không phải nguyên nhân, đề xuất T100b
-
-Khi hạ trùm, server gửi `notify` "Hạ được trùm" và tin lên cấp **trước** khi `removePal` xoá trùm khỏi state (`leaders.ts:defeatBoss`). Tin đi ngay, còn bản vá state đi theo nhịp.
-
-Vì vậy client hiện 2 toast trong lúc thanh trùm còn trong cột. Khoảng 50 ms sau thanh trùm ẩn, ô nhiệm vụ quay lại, và 2 toast tụt xuống khoảng 26 px. Trên 390×844 có tai thỏ, chúng chồng lên tên mình 10-15 px trong 5-7 s.
-
-`hud.md` (mục T31) hiện **cố ý** chấp nhận chuyện này: "Bố cục đổi mà màn hình không đổi cỡ … thì thông báo đang hiện không bị cắt". Đổi luật đó là việc thiết kế riêng. Ví dụ: tính lại số chỗ khi cột trái đổi cỡ, bằng `ResizeObserver` trên `.hud-left`, rồi `shrink`; cái giá là toast cũ chớp tắt rồi hiện lại. Nên tách ra, không gộp vào việc sửa test chập chờn. Đề xuất ở cuối.
+**Bố cục của thanh trong ô:** `align-self: start`. Thanh giữ đúng chiều cao cũ, phần còn trống bên dưới để trống. Không kéo dãn thanh, để thanh trông như cũ.
 
 ## Phạm vi
 
-**Làm:** chỉ sửa `tests/e2e/multiplayer.spec.ts`, phần test `boss bar (...)` và các helper riêng của nó.
+**Làm:**
+- CSS cột trái ở chế độ thanh trùm nằm trong cột (`index.html`).
+- `ResizeObserver` trong `Hud`.
+- Hai e2e mới, sửa test boss bar.
 
 **KHÔNG làm:**
-- Không đổi code sản phẩm.
-- Không nới ngưỡng, số lần thử, timeout hay câu kiểm nào của test.
-- Không đụng test T61 `short sideways phone` (có bản `goNearBoss` riêng, chưa thấy chập chờn).
-
-## Thiết kế của bản sửa (test)
-
-1. **Không còn nóng:** cho người chơi thú hệ nước thay Emberpup: `debug:givePal { species: "frostfang", level: 8 }`.
-   - Người chơi được chống nóng (`protectedFrom`), nên không có toast "nóng quá", không mất máu, và `watchHurt` không đếm nhịp nóng.
-   - Thanh chiêu vẫn hiện (thú đi theo cấp 8, có chiêu). Chữ toast giả vẫn giữ nguyên.
-   - Không dùng mũ Nón lá, vì mũ đổi chiều cao nhân vật, tức đổi chính mép tên mà test đang đo.
-2. **Đẩy toast cùng lúc với việc kiểm thanh trùm (một `evaluate`):** chỉ gọi `showToast` khi `.hud-left` đang có `boss-near` và không còn toast nào. Trả về `"pushed"`, `"busy"` hay `"far"`.
-   - Trong một `evaluate` không có khung hình nào chen vào, nên `showToast` đo số chỗ đúng với cột đang có thanh trùm.
-   - `"far"` thì `goNearBoss` rồi thử lại.
-   - Dùng hàm này cho cả lần đẩy đầu và `prepare` của `settledBossLayout`.
-3. **Thứ tự chờ:** ở mỗi vòng, `toHaveCount(0)` chạy trước, rồi mới kiểm và đẩy. Không còn khoảng chờ dài nào giữa "thấy thanh trùm" và "đẩy toast".
-4. **Canh chuyện nóng:** đếm riêng tin `damage` có `cause` là `"heat"` hoặc `"cold"` vào `window.__bossClimate`. Cuối phần đo, kiểm bằng 0. Nếu sau này có ai đổi thú lại, test báo ngay nguyên nhân thay vì chập chờn.
-5. **Sửa chú thích sai:** "it stands still when not hit" thành "it wanders (45 px/s); the bar shows within 450 px".
+- Không đổi `ToastQueue`, `toastRoom`, `TOAST`, server, schema, message.
+- Không đổi bố cục thanh trùm ở giữa trên (màn rộng ≥ 1248 px, điện thoại ngang).
+- Không đổi luật `shrink`: vẫn là thấp nhất, cùng mức thì cũ nhất.
 
 ## Kế hoạch triển khai (một vòng coder)
 
-**Bước 0 (tester, trước khi sửa): đo nền.**
-
-`npx playwright test tests/e2e/multiplayer.spec.ts -g "boss bar \(phone upright, notch\)" --repeat-each=40 --workers=1 --trace retain-on-failure`, chạy trên HEAD hiện tại.
-- Ghi số lần hỏng và kiểu hỏng (dự kiến khoảng 3/40, chủ yếu kiểu 1) vào PROGRESS.md.
-- Chạy một mình: cổng 2567 phải trống, không build hay shots song song. Lệnh mất khoảng 30-40 phút.
-
-**Bước 1 (coder), `tests/e2e/multiplayer.spec.ts`:**
-- Trong test `boss bar (...)` (khoảng dòng 2815):
-  - đổi `debug:givePal` sang `{ species: "frostfang", level: 8 }`;
-  - giữ `expect.poll(companions.size).toBe(1)` và `.skill-bar` hiện.
-- `watchHurt` (dòng 2708): thêm biến đếm `w.__bossClimate`, tăng khi `m.targetId === sessionId && (m.cause === "heat" || m.cause === "cold")`. Thêm trường `climate` vào `bossLayout` (đọc `__bossClimate`). JSDoc nói rõ trường này để làm gì.
-- Thay `pushToasts` (dòng 2860-2865) bằng `pushToastsNearBoss`, có JSDoc:
-  ```ts
-  for (let attempt = 0; attempt < 5; attempt++) {
-    await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
-    const result = await page.evaluate(() => {
-      if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return "busy";
-      if (!document.querySelector(".hud-left")!.classList.contains("boss-near")) return "far";
-      const { hud } = (window as any).__petgame.game;
-      hud.showToast(/* hai chữ cũ, giữ nguyên */, "high");
-      hud.showToast(/* … */, "high");
-      return "pushed";
-    });
-    if (result === "pushed") return;
-    if (result === "far") await goNearBoss();
-  }
-  throw new Error("Could not push the toasts while the boss bar was in its place");
+**1. `packages/client/index.html`**, trong `@media (max-width: 600px), (max-width: 1247px) and (min-height: 521px)` (khoảng dòng 82-87):
+- `.hud-left` đổi sang lưới một cột:
+  ```css
+  .hud-left { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; align-items: start; }
+  .hud-health { grid-row: 1; } .hud-status { grid-row: 2; }
+  .hud-quest, .boss-bar { grid-row: 3; grid-column: 1; }
+  .hud-toasts { grid-row: 4; }
   ```
-  - Dòng 2858 (`toHaveCount(0)` đứng riêng) và 2866 đổi thành một lời gọi `await pushToastsNearBoss()`.
-  - `settledBossLayout(..., pushToastsNearBoss)` thay cho `pushToasts` ở `prepare`. Ở `prepare`, nếu đang có toast thì `pushToastsNearBoss` không được chờ tới khi chúng tan, nên cần tham số `{ waitForNone: false }`: khi đang có toast thì trả về ngay, như `pushToasts` cũ.
-- Sau `expectBarClear(layout, ...)` thêm `expect(layout.climate, "heat or cold hurt me: the follower must keep the climate off").toBe(0)`.
-- Sửa chú thích dòng 2825 như mục Thiết kế, điểm 5.
-- Không đổi ngưỡng nào: `WILD_CLEAR_PX`, `lag < 1`, số lần thử, các `expect*`.
+  Giữ `gap` hiện có (lưới dùng chung `gap`). Giữ `max-width` của `.hud-left` ở các media query khác.
+- `.boss-bar`: `align-self: stretch` của flex đổi thành `justify-self: stretch; align-self: start;`.
+- `.hud-left.boss-near > .hud-quest { display: none; }` đổi thành `{ visibility: hidden; }`.
+- Chú thích CSS, viết bằng tiếng Anh như các chú thích CSS có sẵn: "the quest keeps its place under the bar (T100b): the column does not change height as the bar comes and goes, so shown toasts never slide onto my name".
+- Kiểm `.hud-quest:empty { display: none }`: không có ô nhiệm vụ thì ô lưới chỉ có thanh. Đúng như mong muốn.
+- **Phương án dự phòng,** chỉ dùng khi lưới làm hỏng e2e bố cục có sẵn mà không sửa được trong vòng: `Hud.setBoss` đặt `bossBar.style.minHeight` bằng chiều cao ô nhiệm vụ đo ngay trước khi ẩn nó. Cách này kém hơn, vì nhiệm vụ đổi trong lúc ẩn thì số đo cũ; nhưng lưới an toàn (a) vẫn đỡ được. Nếu dùng, ghi lý do vào PROGRESS.md.
 
-**Bước 2 (tester): đo sau sửa và chạy đột biến** (mục Test).
+**2. `packages/client/src/ui/hud.ts`**
+- Đổi tên `resized()` thành `layoutChanged()`. JSDoc: "The screen or the left column changed size: count the places again; extra toasts go back to wait." Thân hàm giữ nguyên.
+- Listener `resize` của `window` gọi `layoutChanged`.
+- Trong constructor, sau `parent.append(this.root)`:
+  ```ts
+  // The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b).
+  new ResizeObserver(() => this.layoutChanged()).observe(this.left);
+  ```
+  Một observer cho cả vòng đời trang, như HUD.
+- Không cần so sánh trước khi tính lại:
+  - `layoutChanged` lặp lại thì không đổi gì (`shrink` chỉ chạy khi số toast vượt số chỗ);
+  - toast được thêm làm cột cao lên, nhưng không đổi chỗ bắt đầu toast;
+  - màn ngang và desktop thì `toastRoom` trả số ngay mà không đọc bố cục.
+- JSDoc của `measureSlots` thêm "and when the left column changes size (T100b)".
+
+**3. `tests/e2e/multiplayer.spec.ts`**
+- **Test `boss bar (...)`:**
+  - `BOSS_SCREENS` (khoảng dòng 2779): `phone upright, notch` đổi `room: 2` thành `room: 1`, kèm chú thích "the quest's place is kept under the bar (T100b)".
+  - Đổi chữ toast giả ở `pushToastsNearBoss` (khoảng dòng 2881): `Emberpup +250 XP` thành `Frostfang +250 XP` (thú đi theo của test này là Frostfang).
+  - Không sửa `LONGEST_TOASTS` trong `helpers.ts`, vì test T62 vẫn dùng Emberpup.
+- **Tách helper:**
+  - `pushToastsNearBoss` ra cấp module, dạng `pushToastsNearBoss(page, goNear, texts, { waitForNone })`. Hành vi giữ nguyên.
+  - `nameAndToasts` của test T62 (khoảng dòng 3190) ra cấp module, có JSDoc.
+  - Test cũ gọi lại đúng như trước.
+- **E2E mới E1, đặt sau các test `boss bar`:** `toasts (upright phone, notch): beating the boss while two toasts show: they neither slide onto my name nor blink`. Các bước:
+  1. `join` 390×844, `hasTouch`, `isMobile`, `safeArea({ top: 47, bottom: 34 })`. `waitForWorld`, đợi `frames > 0`.
+  2. `debug:givePal { species: "frostfang", level: 8 }` (chống nóng ở núi lửa, xem T100). `debug:wardrobe`, `setLook { hair: "curly" }`, poll tới khi tóc đổi (trường hợp xấu nhất, như T62).
+  3. `debug:quest { index: <chỉ số nhiệm vụ "boss"> }`, rồi đợi `.hud-quest` chứa "Hạ Vua Đá Boulderhorn". e2e không import shared, nên dùng số 15 kèm chú thích, và kiểm chữ để bắt lệch.
+  4. `nearBoss(page)`, rồi `debug:clearPals` (xoá thú hoang quanh đó, không xoá trùm).
+  5. `pushToastsNearBoss(page, () => nearBoss(page), BOSS_TOASTS)`. `BOSS_TOASTS` là hằng mới ở cấp module, gồm hai chữ của test boss bar ("… Frostfang +250 XP" và "Frostfang lên cấp 15! …"), dùng chung cho test boss bar và E1. Ngay sau đó, trong một `evaluate`:
+     - đánh dấu toast đang hiện đầu tiên: `el.dataset.mark = "first"`;
+     - ghi `pushed = số .toast:not(.out)`.
+  6. Giả lập hạ trùm ở phía client: thanh ẩn và nhiệm vụ chuyển cùng lúc.
+     - Gửi liên tiếp `debug:quest { index: 16 }` ("Hạ hoặc bắt một thú đầu đàn") và `debug:teleport` tới điểm trên đường thẳng từ trùm qua người chơi, cách trùm 520 px.
+     - Đi ngắn để camera yên nhanh, trong khi toast còn sống khoảng 5 s.
+  7. Đợi theo trạng thái, không đợi theo giờ:
+     - `.boss-bar` ẩn;
+     - `.hud-quest` chứa "thú đầu đàn";
+     - `waitForFunction`: camera yên (`lag < 1`, cùng công thức `bossLayout`) và không còn hoạt ảnh toast nào đang chạy.
+  8. Đo bằng `nameAndToasts` (mép tên mình khi bị thương), rồi kiểm theo thứ tự:
+     - `gap = hurt − max(toast.bottom) ≥ 2`, câu báo `"toasts on my name after the boss bar went"`. **HEAD hỏng ở đây.** Dự kiến 2 toast, đè khoảng −5 đến −34 tuỳ chiều cao ô nhiệm vụ mới.
+     - `.toast[data-mark="first"]:not(.out)` vẫn còn, câu báo `"the boss toast blinked off"`. Chỉ có (a) mà thiếu (c) thì hỏng ở đây.
+     - `pushed === 1`: chỗ ô nhiệm vụ được giữ.
+     - Nếu toast đánh dấu đã hết giờ tự nhiên trước lúc đo (đo chậm hơn khoảng 4,8 s), báo "inconclusive: measured too late", không qua suông. So `performance.now()` với lúc đẩy, ghi trong `evaluate` ở bước 5.
+- **E2E mới E2, lưới an toàn (a):** `toasts (upright phone 390×844): when the column grows under two toasts, the one that no longer fits goes back to wait`.
+  - Dựng như ca `390×844` của T62: không tai thỏ, tóc xoăn, `wizardhat`, nhiệm vụ 0. Bảng T62 cho ca này 2 chỗ, cách tên +18.
+  - Đẩy `LONGEST_TOASTS`, rồi kiểm có 2 toast.
+  - `debug:quest { index: 3 }` (ô 86 px, cao thêm 29 px; bảng T62 cho 1 chỗ, −11 nếu giữ 2).
+  - Kiểm:
+    - `expect.poll(số .toast:not(.out)).toBe(1)` (**HEAD hỏng ở đây**);
+    - đợi camera yên, rồi `gap ≥ 2`;
+    - cuối cùng `.hud-toasts` sẽ chứa lại chữ của toast đã về hàng chờ (toast không bị mất), timeout 10 s, như T62.
+
+**4. Tài liệu**
+- `docs/design/hud.md`: đã sửa, coder không phải sửa.
+- `docs/architecture.md`: ở dòng của `ui/hud.ts`, thêm "đếm lại chỗ toast khi cửa sổ hoặc cột trái đổi cỡ (`layoutChanged`, `ResizeObserver`, T100b)". Ở dòng CSS cột trái nếu có, thêm "ô nhiệm vụ giữ chỗ dưới thanh trùm".
 
 ## Giao thức
 
@@ -136,49 +130,39 @@ Không đổi.
 
 ## Test
 
-**Đo trước và sau (bắt buộc, ghi vào PROGRESS.md):**
+- **Unit:** không có logic thuần mới. `ToastQueue.shrink` và `toastRoom` không đổi và đã có test. Phần mới là CSS và lời gọi DOM, nên e2e phủ.
+- **Bước 0 (tester, trước khi sửa code):** viết E1 và E2 trước, chạy trên HEAD. **Cả hai phải hỏng**: E1 ở câu `gap`, E2 ở câu đếm. Ghi câu báo vào PROGRESS.md, đó là bằng chứng lỗi có thật.
+- **Sau sửa:**
+  - E1 và E2 qua 10/10 (`--repeat-each=10 --workers=1`);
+  - `-g "boss bar \("` qua 5×10;
+  - các test T62 `toasts (upright phone` và `TOAST_SCREENS` qua;
+  - `npm run test:e2e` sạch.
 
-| Lần chạy | Lệnh | Tiêu chí |
+**Đột biến (tester chạy từng cái, rồi hoàn lại):**
+
+| Mã | Đột biến | Test phải hỏng |
 |---|---|---|
-| Nền, HEAD trước khi sửa | `-g "boss bar \(phone upright, notch\)" --repeat-each=40 --workers=1` | Ghi số lần hỏng và kiểu |
-| Sau sửa | cùng lệnh | **0/40** |
-| Sau sửa, mọi bản | `-g "boss bar \(" --repeat-each=10 --workers=1` (5 bản × 10) | **0/50** |
-| Sau sửa | `npm run test:e2e` | Sạch |
-
-Nếu còn hỏng: giữ trace (`--trace retain-on-failure`), ghi kiểu hỏng và nguyên câu báo. Kiểu 3 thì mở nhiệm vụ riêng, không nới test.
-
-**Đột biến (tester chạy từng cái, test phải hỏng một cách chắc chắn, rồi hoàn lại):**
-
-| Mã | Đột biến | Kỳ vọng |
-|---|---|---|
-| M1 | `toastQueue.ts` `toastRoom`: màn dọc cao luôn `return 1` | Bản `phone upright, notch` hỏng ở `toHaveCount(screen.room)`. Câu kiểm số toast vẫn bắt được lỗi đếm chỗ |
-| M2 | `index.html`: bỏ luật CSS ẩn `.hud-quest` khi `.boss-near` | Hỏng ở `expectBarInColumn` ("quest hidden"), hoặc toast tụt xuống chồng tên. Thanh trùm vẫn được canh |
-| M3 | `index.html`: đưa `.hud-toasts` lên trước thanh trùm trong cột (đổi `order`) | Hỏng ở `expectBarClear` hoặc `expectBarInColumn` (`bar.bottom ≤ toasts[0].top − 2`) |
-| M4 | Ở phía test: đổi `frostfang` về `emberpup` | Hỏng ở câu kiểm `climate === 0`. Chứng minh câu kiểm mới có tác dụng |
-| M5 | Ở phía test: bỏ điều kiện `boss-near` trong `pushToastsNearBoss`, và chèn `await page.waitForFunction(() => !document.querySelector(".hud-left")!.classList.contains("boss-near"), undefined, { timeout: 60_000 })` ngay trước lần đẩy đầu | Hỏng ở dòng đếm toast (cần 2, thấy 1), đúng kiểu 1. Chứng minh câu kiểm `boss-near` là thứ đóng chỗ hở. Phải để trùm đi xa (khoảng 6-15 s), nên test chậm hơn: chạy một lần |
+| M1 | CSS: trả `.hud-left.boss-near > .hud-quest` về `display: none` (bỏ (c), còn (a)) | E1 ở "the boss toast blinked off" (2 chỗ lúc đẩy, rồi (a) cất toast cũ nhất); `boss bar (phone upright, notch)` (thấy 2, cần 1) |
+| M2 | `hud.ts`: bỏ `ResizeObserver` (bỏ (a), còn (c)) | E2 (vẫn 2 toast, `gap` âm) |
+| M3 | Cả M1 và M2 (như HEAD) | E1 ở `gap` |
+| M4 | `layoutChanged` chỉ gọi `measureSlots`, bỏ `shrink` | E2 |
+| M5 | CSS: `.boss-bar` thiếu `grid-row: 3` (thanh rơi xuống một hàng riêng) | `boss bar (...)` (`expectBarInColumn` hoặc thanh nằm dưới toast) và E1 (`pushed` hay `gap`) |
 
 ## Tiêu chí hoàn thành
 
-- [ ] Nguyên nhân kiểu 1 ghi trong PROGRESS.md đúng như PLAN, kèm số đo nền.
-- [ ] Test dùng thú hệ nước. Toast chỉ được đẩy trong một `evaluate` có kiểm `boss-near` và không còn toast nào, cho cả lần đầu lẫn `prepare`. Không có `waitForTimeout` mới.
-- [ ] Có câu kiểm `climate === 0`. Chú thích về trùm lang thang đã sửa.
-- [ ] Không câu kiểm, ngưỡng hay số lần thử nào bị nới hay bỏ. Không đổi code sản phẩm.
-- [ ] 0/40 cho bản tai thỏ, 0/50 cho cả 5 bản, `npm run test:e2e` sạch.
-- [ ] M1-M5 cho kết quả như bảng.
-- [ ] `npm run typecheck` sạch (spec e2e có trong typecheck).
+- [ ] Thanh trùm trong cột nằm chồng lên ô nhiệm vụ đang `visibility: hidden`. Cột không đổi chiều cao khi thanh hiện hay ẩn, trừ khi thanh cao hơn ô nhiệm vụ.
+- [ ] `Hud.layoutChanged` chạy khi cửa sổ đổi cỡ và khi `.hud-left` đổi cỡ (`ResizeObserver`).
+- [ ] E1 và E2 hỏng trên HEAD (có câu báo trong PROGRESS.md), qua sau sửa (10/10).
+- [ ] Test boss bar có `room: 1` cho `phone upright, notch` và chữ toast "Frostfang +250 XP". Không ngưỡng hay câu kiểm nào khác bị nới.
+- [ ] M1-M5 làm test hỏng như bảng.
+- [ ] `docs/architecture.md` đã cập nhật. `hud.md` khớp với code.
+- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch. Không đổi server, `toastQueue.ts`, schema, message.
 
 ## Rủi ro, câu hỏi mở
 
-- **Frostfang:** nếu thú hệ nước đi theo làm nhãn hoặc thanh chiêu khác đi (cỡ thú 17, có thể bay), đó là bố cục HUD hợp lệ mà test vẫn phải qua. Nếu lộ ra chồng chéo thật thì đó là lỗi sản phẩm: ghi lại, không đổi lại thú để né.
-- **Kiểu 2 và 3 chưa có trace.** Bản sửa nhắm vào các nguồn nhiễu đã thấy (nóng, đẩy toast lúc thanh trùm ẩn). Tiêu chí 0/40 và 0/50 là bằng chứng.
-- **Bước đo tốn thời gian** (khoảng 1,5 giờ cho cả ba lần). Có thể chạy song song với việc đọc code, nhưng không được chạy song song với e2e khác hay build.
-- Không có mục "CHẶN:".
-
-## Đề xuất thêm nhiệm vụ (cho agent chính cập nhật `TASKS.md`)
-
-**T100b (ưu tiên vừa): toast chồng tên mình sau khi hạ trùm, trên điện thoại dọc có tai thỏ.**
-- Tin "Hạ được trùm" và tin lên cấp tới trước bản vá xoá trùm, nên 2 toast được đếm theo cột có thanh trùm. Ngay sau đó ô nhiệm vụ quay lại, và hai toast tụt xuống khoảng 26 px, chồng tên mình 10-15 px trong 5-7 s.
-- Luật hiện tại ở `hud.md` mục T31 cố ý chấp nhận ("bố cục đổi … không bị cắt"), nên cần thiết kế lại. Hai hướng:
-  - (a) Tính lại số chỗ khi cột trái đổi cỡ (`ResizeObserver` trên `.hud-left`, rồi `shrink` như khi đổi cỡ màn hình). Cái giá: toast cũ chớp tắt rồi hiện lại sau.
-  - (b) Server xoá trùm khỏi state trước khi gửi tin, hoặc client ẩn thanh trùm ngay khi nhận `BossDefeated` và xếp toast sau. Thứ tự tin và bản vá vẫn không bảo đảm.
-- Đề xuất (a), kèm e2e: đẩy 2 toast khi có thanh trùm, dịch chuyển về nhà, rồi kiểm bản tai thỏ còn 1 toast.
+- **Lưới thay cho flex có thể lệch vài px** ở các e2e bố cục (`TOAST_SCREENS`, T62, `touchTargets`, boss bar ở 1024×768), ví dụ bề rộng cột hay bề rộng toast (`max-width: min(100%, 420px)` tính theo ô lưới).
+  - Nếu lệch: sửa CSS cho khớp bố cục cũ, không nới test.
+  - Không sửa được trong vòng: dùng phương án dự phòng `minHeight`.
+- **E1 dùng `debug:teleport` để giả lập trùm biến mất**, vì không có hook xoá trùm. Phía client thì giống hệt: thanh ẩn trong khi toast đang hiện, ô nhiệm vụ đổi cùng lúc. Thứ tự tin ở server không phải đối tượng của test.
+- **Chỉ số nhiệm vụ 15 và 16 viết cứng trong e2e,** có kiểm chữ. Thêm nhiệm vụ mới làm lệch chỉ số thì test báo ngay.
+- Không có mục "CHẶN:". Quyết định UI nhỏ, đảo ngược được, đã ghi lý do vào `hud.md`.
