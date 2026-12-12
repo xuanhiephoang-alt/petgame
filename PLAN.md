@@ -1,184 +1,184 @@
-# PLAN: T94 Dọn nhỏ sau T26
+# PLAN: T100 Test e2e `boss bar (phone upright, notch)` chập chờn
 
-Code đọc ở HEAD sau `55d43cb` (T92). Nguồn:
-- dòng T94 trong `TASKS.md`;
-- `git show b54afd6:REVIEW.md` (T26), góp ý 1-4;
-- `git show b54afd6:PROGRESS.md` (vì sao S2 không bắt được M1).
+Code đọc ở `d58f19f`. Bằng chứng gồm:
+- hai trace hỏng `/tmp/claude-0/s/327752083339/scratchpad/bbfail/r1` và `/tmp/claude-0/s/327752083339/scratchpad/bbfail/r2`;
+- ảnh DOM được giải từ `0-trace.trace` bằng script đọc `/tmp/claude-0/s/327752083339/scratchpad/snap.js`;
+- khung hình screencast.
 
 ## Mục tiêu
 
-Người chơi thấy hai thay đổi:
-- Mạng rớt rồi có lại thì nút hoặc bảng HUD đang được focus lúc rớt nhận focus trở lại, theo đúng nguồn cũ (phím hay chuột).
-- Một trang được trình duyệt khôi phục từ bộ nhớ đệm khi bấm Lùi/Tiến (bfcache) không còn đứng ở màn "đã rời" với hình đứng im: trang tự tải lại vào sảnh của thế giới đó.
+Test `boss bar (...)` không còn chập chờn (0 lần hỏng trong 40 lần chạy) mà vẫn bắt được lỗi bố cục thật. Người chơi không thấy thay đổi nào: lỗi nằm ở test (xem mục Nguyên nhân). Một chỗ hở gần đó của sản phẩm được tách thành đề xuất T100b.
 
-## Đối chiếu từng mục
+## Nguyên nhân
 
-| # | Mục | Hiện trạng | Quyết định |
+### Kiểu 1: đếm toast (`multiplayer.spec.ts:2867`, cần 2, thấy 1). Đã chứng minh bằng cả hai trace.
+
+Diễn biến (DOM giải từ trace, giống nhau ở r1 và r2):
+
+| Thời điểm | `.hud-left` | Thanh trùm | Máu |
 |---|---|---|---|
-| 1 | Trả focus về nút HUD khi online lại | Chưa làm. `Hud.setInert` (`hud.ts:142`) chỉ đặt `root.inert`. Từ T20b-d, nguồn focus do `Keyboard` theo dõi (`keyFocused`, `refocus`, `pointerdown`), nên một `focus()` thường có thể đổi nguồn: focus do chuột thành focus do phím nếu người chơi bấm phím trong lúc rớt (luật T20b). | **Làm**, dùng `refocus` (bước 1) |
-| 2 | Phím tắt mở bảng khi HUD `inert` | Vẫn vậy: Q, C, T, Escape (`party.ts:186`, `crafting.ts:50`, `wardrobe.ts:221`) và M, N (`hudBridge.ts:95-96`) đều nghe trên `window`. Bảng mở hoặc đóng phía sau màn che; `focus()` vào phần tử `inert` không có tác dụng. Online lại thì bảng vẫn mở và không có focus, nên dùng được ngay. 1, 2, 3 (chiêu) đã chặn khi không online. Tắt tiếng (M) trong lúc chờ là việc có ích. | **Vô hại: chỉ ghi lại** vào `hud.md` (bước 4) |
-| 3 | bfcache: `pageshow.persisted` | Chưa làm. `watchJoined` (`main.ts:188`) rời phòng ở mọi `pagehide`, kể cả khi trang vào bfcache. Trang được khôi phục thì đứng ở "lost: left" với ticker đã dừng. | **Làm**: tải lại (bước 2), lý do và ảnh hưởng ở mục Thiết kế |
-| 4 | (Tuỳ chọn) bằng chứng tích hợp cho M1 (bỏ `cancelWindup`) | Hiện chỉ S1 (gọi thẳng `calmPalsTargeting`) bắt được. S2 không bắt được, vì AI xoá tư thế ở cùng nhịp. Có cách rẻ hơn cách reviewer đề nghị: bọc `protect` để đọc `pal.windup` ngay khi nó trả về, trước khi AI chạy. | **Làm**, nhỏ (bước 3) |
+| Sau `goNearBoss` (call@50) | `hud-left boss-near` | hiện | 100/100 |
+| Sau `toHaveCount(0)` (call@52, chờ 6,3 s) | `hud-left` (mất `boss-near`) | `hidden` | 91/100 |
+| Sau `pushToasts` (call@54) | `hud-left` | ẩn | |
+| Lúc hỏng | | | 82/100 |
+
+Sau `pushToasts` chỉ có toast "Hạ được trùm" hiện; "Frostfang…" nằm hàng chờ. Đến lúc hỏng, toast đầu hết giờ thì toast thứ hai mới hiện.
+
+Chuỗi nhân quả:
+1. `goNearBoss` đưa người chơi tới cách trùm 180-340 px. Thanh trùm chỉ hiện khi khoảng cách ≤ 450 px (`hudBridge.ts:204`).
+2. Test chờ mọi toast tan (`toHaveCount(0)`, 6,3 s).
+   - Chờ lâu vì ngoài toast vào vùng "Đến 🌋 Núi lửa" (mức thấp), còn có toast mức thường "Núi lửa: nóng quá! 🥵 …" (thấy trong khung hình).
+   - Emberpup là thú hệ lửa, **không** chống nóng (`protectedFrom`: nóng cần thú hệ nước hoặc mũ). Người chơi mất 3 máu mỗi 2 s (100 → 91 → 82, `world.ts:tickClimate`).
+3. Trong 6 s đó trùm đi lang thang (`stepWander`, tốc độ 45 px/s, `movement.ts:162`), ra xa hơn 450 px.
+   - Khung hình cho thấy người chơi đứng yên, nên người đi xa là trùm.
+   - Chú thích "it stands still when not hit" ở `multiplayer.spec.ts:2825` sai.
+4. Thanh trùm ẩn, ô nhiệm vụ quay lại cột trái, nên chỗ bắt đầu toast thấp xuống. Đo trên khung hình: khoảng 214 px khi có thanh trùm, khoảng 240 px khi có ô nhiệm vụ (CSS px).
+5. `pushToasts` chạy vào lúc đó.
+   - `showToast` đo số chỗ (`toastRoom`). Mép trên tên mình lúc đứng yên ≈ 356 px: 422 + (16 − 56 − 6) × 0,886 − 17 − 8.
+   - Với ô nhiệm vụ: 240 + 2×61 + 4 + 4 = 370 > 356, nên chỉ có 1 chỗ.
+   - Toast thứ hai (cùng mức cao) không thay được toast đầu, nên phải chờ.
+6. Bản **không** tai thỏ có cột cao hơn 35 px nên vẫn vừa 2 chỗ (khoảng 205 + 130 ≤ 356). Vì vậy chỉ bản tai thỏ hỏng.
+
+**Kết luận kiểu 1: lỗi ở test.** Sản phẩm đếm đúng theo luật T62: khi ô nhiệm vụ hiện, 2 toast dài nhất sẽ chạm tên mình. Test đẩy toast mà không kiểm thanh trùm còn nằm trong cột vào đúng lúc đẩy.
+
+**Giả thuyết "camera còn trượt" không đúng:** `restingNameTop` tính mép tên lúc đứng yên, chỉ từ chiều cao màn, độ phóng và chiều cao nhân vật. Vị trí camera không ảnh hưởng tới số chỗ.
+
+### Kiểu 2: "The boss bar never settled" (dòng 2761). Giả thuyết, chưa có trace.
+
+`settledBossLayout` chỉ nhận số đo khi `layout.hurt === hurtBefore`. `watchHurt` đếm mọi tin `damage` nhắm vào mình, gồm cả **sát thương nóng** mỗi 2 s (`attackerId: ""`), nên lần thử nào kéo qua một nhịp khí hậu đều bị loại.
+
+Cộng thêm:
+- trùm lang thang (thanh ẩn, phải `goNearBoss` lại);
+- `prepare` đẩy toast lúc thanh trùm ẩn: được 1 chỗ, nên `accept` (`toasts.length === 2`) sai cho tới khi toast hết giờ, khoảng 5-7 s;
+
+10 lần thử có thể hết trước khi có một khoảnh khắc yên.
+
+### Kiểu 3: toast chồng một phần HUD (dòng 2880). Chưa rõ.
+
+Không có trace. Lúc đo, thanh trùm phải đang hiện và camera đã yên, nên hình của cột giống lúc đẩy toast. Có hai khả năng:
+- dòng trạng thái đổi số dòng giữa lúc đẩy và lúc đo;
+- tên mình không ở chỗ lúc đứng yên.
+
+Bản sửa bỏ được hai nguồn nhiễu (nóng, đẩy toast lúc thanh trùm ẩn). Nếu kiểu 3 còn xuất hiện khi đo sau sửa, ghi lại nguyên câu báo (có tên phần bị chồng và toạ độ) cùng trace, rồi mở nhiệm vụ riêng.
+
+### Chỗ hở của sản phẩm ở gần đó: không phải nguyên nhân, đề xuất T100b
+
+Khi hạ trùm, server gửi `notify` "Hạ được trùm" và tin lên cấp **trước** khi `removePal` xoá trùm khỏi state (`leaders.ts:defeatBoss`). Tin đi ngay, còn bản vá state đi theo nhịp.
+
+Vì vậy client hiện 2 toast trong lúc thanh trùm còn trong cột. Khoảng 50 ms sau thanh trùm ẩn, ô nhiệm vụ quay lại, và 2 toast tụt xuống khoảng 26 px. Trên 390×844 có tai thỏ, chúng chồng lên tên mình 10-15 px trong 5-7 s.
+
+`hud.md` (mục T31) hiện **cố ý** chấp nhận chuyện này: "Bố cục đổi mà màn hình không đổi cỡ … thì thông báo đang hiện không bị cắt". Đổi luật đó là việc thiết kế riêng. Ví dụ: tính lại số chỗ khi cột trái đổi cỡ, bằng `ResizeObserver` trên `.hud-left`, rồi `shrink`; cái giá là toast cũ chớp tắt rồi hiện lại. Nên tách ra, không gộp vào việc sửa test chập chờn. Đề xuất ở cuối.
 
 ## Phạm vi
 
+**Làm:** chỉ sửa `tests/e2e/multiplayer.spec.ts`, phần test `boss bar (...)` và các helper riêng của nó.
+
 **KHÔNG làm:**
-- Không chặn phím tắt khi không online (mục 2).
-- Không đổi luật `Keyboard`, `focusByKeyboard`, `worldKeysPaused`.
-- Không thêm e2e dùng bfcache thật (lý do ở dưới).
-- Không đổi server, schema, message, `Profile`.
+- Không đổi code sản phẩm.
+- Không nới ngưỡng, số lần thử, timeout hay câu kiểm nào của test.
+- Không đụng test T61 `short sideways phone` (có bản `goNearBoss` riêng, chưa thấy chập chờn).
 
-## Thiết kế
+## Thiết kế của bản sửa (test)
 
-### Trả focus (mục 1)
+1. **Không còn nóng:** cho người chơi thú hệ nước thay Emberpup: `debug:givePal { species: "frostfang", level: 8 }`.
+   - Người chơi được chống nóng (`protectedFrom`), nên không có toast "nóng quá", không mất máu, và `watchHurt` không đếm nhịp nóng.
+   - Thanh chiêu vẫn hiện (thú đi theo cấp 8, có chiêu). Chữ toast giả vẫn giữ nguyên.
+   - Không dùng mũ Nón lá, vì mũ đổi chiều cao nhân vật, tức đổi chính mép tên mà test đang đo.
+2. **Đẩy toast cùng lúc với việc kiểm thanh trùm (một `evaluate`):** chỉ gọi `showToast` khi `.hud-left` đang có `boss-near` và không còn toast nào. Trả về `"pushed"`, `"busy"` hay `"far"`.
+   - Trong một `evaluate` không có khung hình nào chen vào, nên `showToast` đo số chỗ đúng với cột đang có thanh trùm.
+   - `"far"` thì `goNearBoss` rồi thử lại.
+   - Dùng hàm này cho cả lần đẩy đầu và `prepare` của `settledBossLayout`.
+3. **Thứ tự chờ:** ở mỗi vòng, `toHaveCount(0)` chạy trước, rồi mới kiểm và đẩy. Không còn khoảng chờ dài nào giữa "thấy thanh trùm" và "đẩy toast".
+4. **Canh chuyện nóng:** đếm riêng tin `damage` có `cause` là `"heat"` hoặc `"cold"` vào `window.__bossClimate`. Cuối phần đo, kiểm bằng 0. Nếu sau này có ai đổi thú lại, test báo ngay nguyên nhân thay vì chập chờn.
+5. **Sửa chú thích sai:** "it stands still when not hit" thành "it wanders (45 px/s); the bar shows within 450 px".
 
-- **Lúc HUD chuyển sang `inert`** (từ không `inert`): nhớ `document.activeElement` nếu nó nằm trong `root`. Chỉ nhớ ở lần chuyển, để lần gọi `setInert(true)` thứ hai (ví dụ từ `reconnecting` sang `lost`) không xoá mất.
-- **Lúc gỡ `inert`:**
-  - gỡ thuộc tính trước;
-  - rồi, nếu có phần tử đã nhớ **và** focus đang ở `body` hoặc `null` (người chơi chưa tự đặt focus đi đâu), gọi `refocus(el)`;
-  - xoá phần tử đã nhớ.
-- **Không cần tự kiểm phần tử còn hiện hay còn trong DOM:** `focus()` trên phần tử đã bị tách khỏi trang, bị ẩn, hay nằm trong bảng đã đóng (ví dụ người chơi bấm Q trong lúc rớt) không làm gì, và không có `focusin`.
-- **Nguồn focus theo luật T20b-d:**
-  - `refocus` giữ nguồn của focus cũ: `previousByKeyboard` = `keyFocused !== null`.
-  - Focus cũ do phím (Tab) thì phím của thế giới vẫn tạm dừng trong bảng.
-  - Focus cũ do chuột, hoặc người chơi đã nhấn chuột/chạm bất kỳ đâu trong lúc rớt (`pointerdown` xoá `keyFocused`, luật T20d), thì phím của thế giới chạy, dù người chơi có bấm phím trong lúc rớt.
-- **Màn che:** đi qua HUD là đúng, vì màn che là phần tử ngang hàng, không nằm trong `root`. Mất hẳn (`lost`) thì không bao giờ online lại, nút Về sảnh vẫn nhận focus như T26.
-- Không có chữ hiển thị mới.
+## Kế hoạch triển khai (một vòng coder)
 
-### bfcache (mục 3)
+**Bước 0 (tester, trước khi sửa): đo nền.**
 
-Khi `pageshow` có `persisted` (trang được khôi phục, không phải tải mới) sau khi đã vào thế giới: `location.reload()`.
-- **Địa chỉ lúc đó** đã là `lobbyUrl(roomId, keepWorld)`. `react` gọi `setAddress` khi `lost`, và `pagehide` → `watch.leave()` → `lost: left`. Vì vậy tải lại sẽ ra sảnh của đúng thế giới đó (thế giới còn mở ít nhất 60 s), giống bấm Về sảnh. Đúng luật T23: rời trang là rời chủ động, quay lại thì vào từ sảnh.
-- **`AUTO_ENTER_KEY`:** sảnh đọc và xoá khoá này ngay khi chạy, nên một khoá ghi trước khi trang vào bfcache đã bị trang sảnh kế tiếp dùng hết. Có một ca biên hiếm:
-  - trang vào bfcache lúc `retakePlace` đang chờ;
-  - khi khôi phục, `enter` chạy sau `pageshow`, nên lệnh `assign` của nó đè lên lệnh tải lại;
-  - kết quả là tự vào lại đúng thế giới vừa mất chỗ, cũng là điều trang định làm.
+`npx playwright test tests/e2e/multiplayer.spec.ts -g "boss bar \(phone upright, notch\)" --repeat-each=40 --workers=1 --trace retain-on-failure`, chạy trên HEAD hiện tại.
+- Ghi số lần hỏng và kiểu hỏng (dự kiến khoảng 3/40, chủ yếu kiểu 1) vào PROGRESS.md.
+- Chạy một mình: cổng 2567 phải trống, không build hay shots song song. Lệnh mất khoảng 30-40 phút.
 
-  Chấp nhận, không thêm code.
-- **`leaving`:** là biến trong bộ nhớ, tải lại thì mất. Không sao: sảnh không tự vào khi không có khoá, và nút Về sảnh đã xoá khoá trước khi rời trang (T90).
-- **`/resume`:** một câu hỏi đang dở bị bỏ khi tải lại. Sảnh không hỏi `/resume`.
-- **`AUTO_REJOIN_AT_KEY`:** nằm trong sessionStorage, không đổi, nên giới hạn một lần mỗi phút vẫn tính.
-- **Không tải lại khi `persisted` sai:** lần `pageshow` của lần tải đầu đã qua trước khi vào thế giới. Nhưng logic này vẫn có unit test riêng.
-
-**Vì sao không có e2e bfcache thật:**
-- Playwright 1.56.1 tự thêm `--disable-back-forward-cache` cho Chromium (`playwright-core/lib/server/chromium/chromiumSwitches.js:57`). Muốn bật lại phải có trình duyệt riêng với `ignoreDefaultArgs`.
-- Kể cả khi bật, Chrome vẫn có thể không đưa trang vào bfcache: trang vừa có WebSocket, chế độ headless, hay header cache của `index.html`. Kết quả phụ thuộc phiên bản Chrome (container dùng Chrome 153 khác bản của Playwright), nên test sẽ chập chờn.
-- **Cách thay:**
-  - (a) unit test cho hàm nghe `pageshow`, phân biệt `persisted`;
-  - (b) e2e phát sự kiện giả: `PageTransitionEvent("pagehide"/"pageshow", { persisted: true })` trên `window`. Cách này kiểm cả luồng thật của trang (rời phòng → màn "đã rời" → tải lại vào sảnh), chỉ trừ phần bộ nhớ đệm của trình duyệt.
-
-## Kế hoạch triển khai (một vòng coder, một commit)
-
-**1. `packages/client/src/ui/hud.ts`, `setInert`**
-- Trường riêng `private focusBeforeInert: HTMLElement | null = null`, có JSDoc.
-- Thân hàm:
+**Bước 1 (coder), `tests/e2e/multiplayer.spec.ts`:**
+- Trong test `boss bar (...)` (khoảng dòng 2815):
+  - đổi `debug:givePal` sang `{ species: "frostfang", level: 8 }`;
+  - giữ `expect.poll(companions.size).toBe(1)` và `.skill-bar` hiện.
+- `watchHurt` (dòng 2708): thêm biến đếm `w.__bossClimate`, tăng khi `m.targetId === sessionId && (m.cause === "heat" || m.cause === "cold")`. Thêm trường `climate` vào `bossLayout` (đọc `__bossClimate`). JSDoc nói rõ trường này để làm gì.
+- Thay `pushToasts` (dòng 2860-2865) bằng `pushToastsNearBoss`, có JSDoc:
   ```ts
-  if (on && !this.root.inert) {
-    const a = document.activeElement;
-    this.focusBeforeInert = a instanceof HTMLElement && this.root.contains(a) ? a : null;
-  }
-  this.root.inert = on;
-  if (!on) {
-    const el = this.focusBeforeInert;
-    this.focusBeforeInert = null;
-    const a = document.activeElement;
-    if (el && (a === null || a === document.body)) refocus(el);
-  }
-  ```
-- Import `refocus` từ `./keyboard.ts`.
-- JSDoc của `setInert` thêm: focus quay lại phần tử cũ khi online lại, giữ nguồn phím hay chuột; người chơi đã tự đặt focus nơi khác thì không lấy.
-
-**2. bfcache**
-- `packages/client/src/net/reconnect.ts`: thêm hàm:
-  ```ts
-  /** A page brought back from the back/forward cache left its world in pagehide: load it afresh (the lobby of that world). */
-  export function reloadWhenRestored(target: EventTarget, reload: () => void): void {
-    target.addEventListener("pageshow", (e) => {
-      if ((e as Event & { persisted?: boolean }).persisted === true) reload();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
+    const result = await page.evaluate(() => {
+      if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return "busy";
+      if (!document.querySelector(".hud-left")!.classList.contains("boss-near")) return "far";
+      const { hud } = (window as any).__petgame.game;
+      hud.showToast(/* hai chữ cũ, giữ nguyên */, "high");
+      hud.showToast(/* … */, "high");
+      return "pushed";
     });
+    if (result === "pushed") return;
+    if (result === "far") await goNearBoss();
   }
+  throw new Error("Could not push the toasts while the boss bar was in its place");
   ```
-  Hàm không đụng DOM, nên chạy được trong unit test Node.
-- `packages/client/src/main.ts`, trong `watchJoined`, ngay sau listener `pagehide`: `reloadWhenRestored(window, () => location.reload());`. Thêm chú thích một dòng.
+  - Dòng 2858 (`toHaveCount(0)` đứng riêng) và 2866 đổi thành một lời gọi `await pushToastsNearBoss()`.
+  - `settledBossLayout(..., pushToastsNearBoss)` thay cho `pushToasts` ở `prepare`. Ở `prepare`, nếu đang có toast thì `pushToastsNearBoss` không được chờ tới khi chúng tan, nên cần tham số `{ waitForNone: false }`: khi đang có toast thì trả về ngay, như `pushToasts` cũ.
+- Sau `expectBarClear(layout, ...)` thêm `expect(layout.climate, "heat or cold hurt me: the follower must keep the climate off").toBe(0)`.
+- Sửa chú thích dòng 2825 như mục Thiết kế, điểm 5.
+- Không đổi ngưỡng nào: `WILD_CLEAR_PX`, `lag < 1`, số lần thử, các `expect*`.
 
-**3. Test tích hợp cho M1 (`GameRoom.test.ts`)**
+**Bước 2 (tester): đo sau sửa và chạy đột biến** (mục Test).
 
-Trong test S2 ("a pal that starts winding up during the 1.5 s after a drop is called off by the shelter…", khoảng dòng 4100), hoặc trong một test mới ngay sau nó (coder chọn cách gọn hơn):
-- Bọc `protect` bằng `vi.spyOn(inner, "protect")` có implementation: gọi hàm gốc (`inner.constructor.prototype.protect.call(inner, sid)`), rồi ghi `pal2.windup` vào biến `atShelter`.
-- Kiểm `expect(atShelter).toBe("")`, kèm câu báo "inconclusive" nếu `protect` chưa chạy.
-- `pal2` là thú bắt đầu gồng *sau* khi rớt.
-- Lý do: `protect` chạy trong hẹn giờ của đồng hồ, trước phần mô phỏng của cùng nhịp, nên đọc ngay sau nó thì AI chưa kịp xoá tư thế.
+## Giao thức
 
-**4. Tài liệu**
-- `docs/design/hud.md`, cạnh dòng 178:
-  - "Online lại thì focus quay về nút hoặc bảng HUD có focus lúc rớt, giữ nguồn phím hay chuột (T94); đã tự đặt focus nơi khác hoặc phần tử không còn hiện thì thôi."
-  - "Phím tắt Q, C, T, Escape, M, N vẫn chạy khi HUD `inert`: bảng mở hoặc đóng phía sau màn che, không bấm được gì trong đó; vô hại, và M (tắt tiếng) trong lúc chờ là việc có ích. Phím chiêu 1-3 bị chặn khi không online."
-- `docs/design/multiplayer.md`, mục "Quay lại": "Trang được trình duyệt khôi phục khi bấm Lùi hay Tiến (bộ nhớ đệm trang): trang đã rời thế giới lúc bị rời đi, nên tự tải lại vào sảnh của thế giới đó (T94)."
-- `docs/architecture.md`, dòng `net/reconnect.ts`: nhắc `reloadWhenRestored`; dòng HUD: nhắc `setInert` nhớ và trả focus bằng `refocus`.
+Không đổi.
 
 ## Test
 
-**Unit (`packages/client/src/net/reconnect.test.ts`, `describe("reloadWhenRestored")`):**
-- **U1:** dùng `new EventTarget()`. Phát `pageshow` với `persisted: false` (tạo bằng `Object.assign(new Event("pageshow"), { persisted: false })`), rồi `persisted: true`, rồi `true` lần nữa. `reload` được gọi đúng 2 lần, không lần nào với `false`.
+**Đo trước và sau (bắt buộc, ghi vào PROGRESS.md):**
 
-**E2E (`tests/e2e/reconnect.spec.ts`), dùng `openWithSwitch` trên desktop:**
-- **F1** "the keyboard's focus in a panel comes back to the same button when the connection is back, and the world's keys stay paused there":
-  - Nhấn Q để mở bảng thú; Tab tới một nút trong bảng. Ghi lại phần tử bằng một thuộc tính đánh dấu (`data-test-mark`) qua `evaluate`.
-  - Kiểm `__petgame.game.keyboard.paused()` là `true`.
-  - `cut()`, chờ "Đang kết nối lại". **Câu kiểm "inconclusive":** focus không còn trong `.hud` (`!document.activeElement?.closest(".hud")`). Nếu trình duyệt vẫn để focus ở phần tử `inert`, test không chứng minh được gì.
-  - `restore()`, chờ `.net-overlay` ẩn.
-  - Kiểm phần tử có dấu được focus (`toBeFocused`) và `paused()` là `true`.
-- **F2** "a focus the mouse gave comes back as the mouse's, even after a key pressed while away":
-  - Nhấn T để mở tủ đồ; **bấm chuột** vào một nút tab của tủ đồ. Kiểm `paused()` là `false`.
-  - `cut()`, chờ "Đang kết nối lại", nhấn phím `x` (không có hành động nào, nhưng là một lần nhấn phím mới).
-  - `restore()`, chờ màn che ẩn.
-  - Kiểm nút tab đó được focus và `paused()` là `false`.
-  - F1 và F2 có thể là hai phần của cùng một test, để chỉ dựng thế giới một lần.
-- **B1** "a page brought back from the back/forward cache loads afresh into the lobby of its world":
-  - Dùng `join`. Có `observer` làm bạn. Đếm số lần `load`.
-  - `evaluate` phát `new PageTransitionEvent("pagehide", { persisted: true })`.
-  - Bạn thấy người chơi rời (`players.size` về 1). `.net-title` hiện chữ của `lost: left` (lấy từ `CONNECTION_TEXT.left` trong `ui/strings.ts`). Bước này chứng minh trạng thái reviewer mô tả.
-  - `evaluate` phát `new PageTransitionEvent("pageshow", { persisted: true })`.
-  - `expect.poll(loads).toBe(1)`. URL chứa `room=${roomId}`. Nút vào thế giới của sảnh hiện ra.
-
-**Tích hợp:** câu kiểm `atShelter` ở bước 3.
-
-## Đột biến (tester chạy từng cái, test phải hỏng, rồi hoàn lại)
-
-| Mã | Đột biến | Test phải hỏng |
+| Lần chạy | Lệnh | Tiêu chí |
 |---|---|---|
-| M1 | `setInert`: bỏ phần trả focus | F1, F2 (không được focus) |
-| M2 | `setInert`: `el.focus()` thay cho `refocus(el)` | F2 (phím `x` biến focus do chuột thành focus do phím, nên `paused()` là `true`) |
-| M3 | `setInert`: nhớ ở *mọi* lần `setInert(true)`, không chỉ lần chuyển | Không test tự động nào bắt được: hôm nay mỗi lần rớt chỉ có một lần chuyển sang `inert`. Reviewer kiểm bằng đọc code |
-| M4 | `setInert`: bỏ điều kiện "focus đang ở `body`" | Không test tự động nào bắt được: trong lúc rớt, Tab không tới được chỗ nào khác ngoài màn che, mà màn che ẩn đi khi online. Reviewer kiểm bằng đọc code |
-| M5 | `main.ts`: bỏ lời gọi `reloadWhenRestored` | B1 |
-| M6 | `reloadWhenRestored`: bỏ kiểm `persisted` | U1 (`reload` 3 lần) |
-| M7 | `calmPalsTargeting`: bỏ `cancelWindup` (M1 của T26) | câu kiểm `atShelter` ở bước 3 (và S1 như cũ) |
+| Nền, HEAD trước khi sửa | `-g "boss bar \(phone upright, notch\)" --repeat-each=40 --workers=1` | Ghi số lần hỏng và kiểu |
+| Sau sửa | cùng lệnh | **0/40** |
+| Sau sửa, mọi bản | `-g "boss bar \(" --repeat-each=10 --workers=1` (5 bản × 10) | **0/50** |
+| Sau sửa | `npm run test:e2e` | Sạch |
 
-## Lệnh
+Nếu còn hỏng: giữ trace (`--trace retain-on-failure`), ghi kiểu hỏng và nguyên câu báo. Kiểu 3 thì mở nhiệm vụ riêng, không nới test.
 
-- `npm run typecheck`
-- `npx vitest run packages/client/src/net/reconnect.test.ts`
-- `npx vitest run packages/server/src/rooms/GameRoom.test.ts -t "shelter"`
-- `npm test`
-- `npm run build`
-- `npx playwright test tests/e2e/reconnect.spec.ts`, rồi `--repeat-each 3 -g "focus"`
-- `npm run test:e2e`
+**Đột biến (tester chạy từng cái, test phải hỏng một cách chắc chắn, rồi hoàn lại):**
 
-Không chạy `playwright install`. Không chạy build hay shots song song với e2e.
+| Mã | Đột biến | Kỳ vọng |
+|---|---|---|
+| M1 | `toastQueue.ts` `toastRoom`: màn dọc cao luôn `return 1` | Bản `phone upright, notch` hỏng ở `toHaveCount(screen.room)`. Câu kiểm số toast vẫn bắt được lỗi đếm chỗ |
+| M2 | `index.html`: bỏ luật CSS ẩn `.hud-quest` khi `.boss-near` | Hỏng ở `expectBarInColumn` ("quest hidden"), hoặc toast tụt xuống chồng tên. Thanh trùm vẫn được canh |
+| M3 | `index.html`: đưa `.hud-toasts` lên trước thanh trùm trong cột (đổi `order`) | Hỏng ở `expectBarClear` hoặc `expectBarInColumn` (`bar.bottom ≤ toasts[0].top − 2`) |
+| M4 | Ở phía test: đổi `frostfang` về `emberpup` | Hỏng ở câu kiểm `climate === 0`. Chứng minh câu kiểm mới có tác dụng |
+| M5 | Ở phía test: bỏ điều kiện `boss-near` trong `pushToastsNearBoss`, và chèn `await page.waitForFunction(() => !document.querySelector(".hud-left")!.classList.contains("boss-near"), undefined, { timeout: 60_000 })` ngay trước lần đẩy đầu | Hỏng ở dòng đếm toast (cần 2, thấy 1), đúng kiểu 1. Chứng minh câu kiểm `boss-near` là thứ đóng chỗ hở. Phải để trùm đi xa (khoảng 6-15 s), nên test chậm hơn: chạy một lần |
 
 ## Tiêu chí hoàn thành
 
-- [ ] `setInert` nhớ focus trong HUD ở lần chuyển sang `inert`, và trả lại bằng `refocus` khi gỡ, chỉ khi focus đang ở `body` hoặc `null`.
-- [ ] `reloadWhenRestored` nằm trong `net/reconnect.ts`, có JSDoc, được gọi trong `watchJoined`.
-- [ ] U1, F1, F2, B1 và câu kiểm `atShelter` qua. F1 có câu kiểm "inconclusive".
-- [ ] M1, M2, M5, M6, M7 làm test hỏng như bảng. M3, M4 được ghi rõ là chỉ kiểm bằng đọc code.
-- [ ] `hud.md` (trả focus, phím tắt khi `inert`), `multiplayer.md` (bfcache) và `architecture.md` đã cập nhật.
-- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch. Không đổi server ngoài file test, không đổi schema, message, `Profile`.
+- [ ] Nguyên nhân kiểu 1 ghi trong PROGRESS.md đúng như PLAN, kèm số đo nền.
+- [ ] Test dùng thú hệ nước. Toast chỉ được đẩy trong một `evaluate` có kiểm `boss-near` và không còn toast nào, cho cả lần đầu lẫn `prepare`. Không có `waitForTimeout` mới.
+- [ ] Có câu kiểm `climate === 0`. Chú thích về trùm lang thang đã sửa.
+- [ ] Không câu kiểm, ngưỡng hay số lần thử nào bị nới hay bỏ. Không đổi code sản phẩm.
+- [ ] 0/40 cho bản tai thỏ, 0/50 cho cả 5 bản, `npm run test:e2e` sạch.
+- [ ] M1-M5 cho kết quả như bảng.
+- [ ] `npm run typecheck` sạch (spec e2e có trong typecheck).
 
 ## Rủi ro, câu hỏi mở
 
-- **F1 với Chromium:** nếu focus không rời phần tử khi HUD thành `inert`, câu "inconclusive" sẽ hỏng. Khi đó coder ghi lại trong PROGRESS.md và thêm `blur()` vào `setInert(true)`, sau khi đã nhớ phần tử: Tab và phím không được nằm trong HUD đã khoá. Không chặn.
-- **F2:** nút tab của tủ đồ phải nhận focus khi bấm chuột (`button`). Nếu lần vẽ lại của tủ đồ thay nút đó khi online lại, coder chọn một nút khác trong tủ đồ, hoặc nút "đóng" của bảng thú, miễn là bấm vào không gửi gì lên server.
-- **B1:** chỉ kiểm phần của trang, không kiểm bộ nhớ đệm thật của trình duyệt (lý do ở mục Thiết kế). Nên thử tay một lần trên Safari iOS khi có dịp. Không chặn.
-- Không có mục "CHẶN:". Khối lượng vừa một vòng, nên không đề xuất tách.
+- **Frostfang:** nếu thú hệ nước đi theo làm nhãn hoặc thanh chiêu khác đi (cỡ thú 17, có thể bay), đó là bố cục HUD hợp lệ mà test vẫn phải qua. Nếu lộ ra chồng chéo thật thì đó là lỗi sản phẩm: ghi lại, không đổi lại thú để né.
+- **Kiểu 2 và 3 chưa có trace.** Bản sửa nhắm vào các nguồn nhiễu đã thấy (nóng, đẩy toast lúc thanh trùm ẩn). Tiêu chí 0/40 và 0/50 là bằng chứng.
+- **Bước đo tốn thời gian** (khoảng 1,5 giờ cho cả ba lần). Có thể chạy song song với việc đọc code, nhưng không được chạy song song với e2e khác hay build.
+- Không có mục "CHẶN:".
+
+## Đề xuất thêm nhiệm vụ (cho agent chính cập nhật `TASKS.md`)
+
+**T100b (ưu tiên vừa): toast chồng tên mình sau khi hạ trùm, trên điện thoại dọc có tai thỏ.**
+- Tin "Hạ được trùm" và tin lên cấp tới trước bản vá xoá trùm, nên 2 toast được đếm theo cột có thanh trùm. Ngay sau đó ô nhiệm vụ quay lại, và hai toast tụt xuống khoảng 26 px, chồng tên mình 10-15 px trong 5-7 s.
+- Luật hiện tại ở `hud.md` mục T31 cố ý chấp nhận ("bố cục đổi … không bị cắt"), nên cần thiết kế lại. Hai hướng:
+  - (a) Tính lại số chỗ khi cột trái đổi cỡ (`ResizeObserver` trên `.hud-left`, rồi `shrink` như khi đổi cỡ màn hình). Cái giá: toast cũ chớp tắt rồi hiện lại sau.
+  - (b) Server xoá trùm khỏi state trước khi gửi tin, hoặc client ẩn thanh trùm ngay khi nhận `BossDefeated` và xếp toast sau. Thứ tự tin và bản vá vẫn không bảo đảm.
+- Đề xuất (a), kèm e2e: đẩy 2 toast khi có thanh trùm, dịch chuyển về nhà, rồi kiểm bản tai thỏ còn 1 toast.
