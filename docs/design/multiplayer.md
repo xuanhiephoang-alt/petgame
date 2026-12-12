@@ -223,6 +223,7 @@ Từ 1,5 giây sau khi rớt. Trong 1,5 giây đầu, nhân vật đứng yên t
 
 ## Quay lại
 
+- Trang được trình duyệt khôi phục khi bấm Lùi hay Tiến (bộ nhớ đệm trang): trang đã rời thế giới lúc bị rời đi, nên tự tải lại vào sảnh của thế giới đó (T94).
 - Mất hẳn kết nối thì game ngừng vẽ để đỡ tốn pin; màn hình và nút Về sảnh vẫn dùng được (T26).
 - Trong khoảng chờ: game **tự kết nối lại**, đúng nhân vật, đúng chỗ, cùng thú đi theo. Màn hình hiện "Đang kết nối lại…" (không bấm, không đi được trong lúc này) rồi báo "Đã kết nối lại".
 - Game thử tối đa 30 giây (`RECONNECT_TRY_MS`: 20 giây chờ cộng thời gian server có thể cần để phát hiện mất mạng). Quá hạn, hoặc server đã thôi giữ chỗ: "Không kết nối lại được" kèm nút **Về sảnh**. Nút này đưa về sảnh của đúng thế giới cũ (từ T49, cả khi chơi một mình): thế giới còn mở ít nhất 60 giây sau khi server thôi giữ chỗ (mục "Thế giới không còn ai"). Đã đóng thì như mục "Tải lại trang": một mình là vào thế giới mới ngay, có bạn bè thì thẻ "Thế giới này đã đóng". Thú, đồ và trại luôn còn.

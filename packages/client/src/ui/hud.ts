@@ -1,6 +1,7 @@
 import { MAX_PLAYERS, RESOURCES, RESOURCE_INFO, type Resource } from "@petgame/shared";
 import { HUD_TEXT } from "./strings.ts";
 import { onPress } from "./press.ts";
+import { refocus } from "./keyboard.ts";
 import { TOAST, ToastQueue, toastRoom, type ToastFit, type ToastLevel } from "./toastQueue.ts";
 
 /** How long (ms) a toast fades out before its element is removed; matches the CSS transition on `.toast`. */
@@ -48,6 +49,8 @@ export class Hud {
   private eatSecs: HTMLSpanElement;
   /** When the Ăn button is ready again (performance.now ms; 0 = ready), the wait's length, and what is shown now. */
   private eatUntil = 0;
+  /** The element of the HUD that had the focus when it went inert, to give it back when online again. */
+  private focusBeforeInert: HTMLElement | null = null;
   private eatTotal = 1;
   private eatPercent = 0;
   private eatSecsShown = 0;
@@ -137,10 +140,23 @@ export class Hud {
 
   /**
    * While the connection is not online the whole HUD is inert (T26): Tab and touch reach no button behind the connection
-   * screen, which is a sibling of the HUD and keeps working.
+   * screen, which is a sibling of the HUD and keeps working. The button or panel that had the focus when the HUD went
+   * inert gets it back when it is online again (T94), with the origin it had (key or pointer); not when the player put
+   * the focus somewhere else meanwhile.
    */
   setInert(on: boolean) {
+    // Remembered only at the change, so a second `setInert(true)` (reconnecting, then lost) does not forget it.
+    if (on && !this.root.inert) {
+      const a = document.activeElement;
+      this.focusBeforeInert = a instanceof HTMLElement && this.root.contains(a) ? a : null;
+    }
     this.root.inert = on;
+    if (!on) {
+      const el = this.focusBeforeInert;
+      this.focusBeforeInert = null;
+      const a = document.activeElement;
+      if (el && (a === null || a === document.body)) refocus(el);
+    }
   }
 
   /** The server let the player eat a berry: the Ăn button recharges for `ms`, counted from now. */

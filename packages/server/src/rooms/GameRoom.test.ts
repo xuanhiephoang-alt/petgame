@@ -4114,6 +4114,14 @@ describe("reconnecting after a dropped connection", () => {
     const pal2 = room.state.pals.get(foe2)!;
     const hp0 = player.hp;
     client.reconnection.enabled = false;
+    // Read the pose the moment the shelter returns, before the pal's own AI of the same tick could clear it: only the
+    // shelter's call-off (cancelWindup in calmPalsTargeting) makes it empty here.
+    const protect = inner.protect.bind(inner);
+    let atShelter: string | undefined;
+    vi.spyOn(inner, "protect").mockImplementation((...args: unknown[]) => {
+      protect(...(args as [string]));
+      atShelter = pal2.windup;
+    });
     const dropAt = await dropForReal(room, sid);
     await untilClock(room, dropAt + 1200);
     expect(player.hp).toBeLessThan(hp0); // the bite under way at the drop landed (900 ms)
@@ -4122,6 +4130,8 @@ describe("reconnecting after a dropped connection", () => {
     expect(pal2.windup).toBe("bite");
     await untilClock(room, dropAt + DROP_SHELTER_DELAY_MS + 100);
     expect(player.offline).toBe(true);
+    expect(atShelter, "the shelter did not run: inconclusive").toBeDefined();
+    expect(atShelter).toBe("");
     expect(pal2.windup).toBe("");
     expect(inner.wildAggro.get(foe2)).toBeUndefined();
     const hp = player.hp;

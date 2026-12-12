@@ -326,3 +326,78 @@ test("connection: when the line is back before the server noticed, the old conne
   expect(friend.state.players.size).toBe(2);
   expect(most).toBeLessThanOrEqual(2);
 });
+
+// T94: the focus the HUD had when the connection dropped comes back with it, with the origin it had.
+test("connection: a focus in a panel comes back to the same button when the line is back, as the keyboard's or the mouse's it was", async ({ browser }) => {
+  test.slow();
+  const { page, cut, restore } = await openWithSwitch(browser, "Refocus");
+  await enterLobby(page, "Refocus");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "leafkit", level: 3 });
+  await expect(page.locator(".party-btn")).toContainText("(1)");
+  const paused = () => page.evaluate(() => (window as any).__petgame.game.keyboard.paused() as boolean);
+  const away = async () => {
+    await cut();
+    await expect(page.locator(".net-overlay")).toBeVisible(); // the title keeps its text while hidden
+    await expect(page.locator(".net-title")).toContainText("Đang kết nối lại");
+    // Without this the test would prove nothing: the HUD must have let go of the focus.
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".hud")), "inconclusive: the focus stayed in the inert HUD").toBe(false);
+  };
+  const back = async () => {
+    restore();
+    await expect(page.locator(".net-overlay")).toBeHidden({ timeout: 60_000 });
+  };
+
+  // (F1) The keyboard's focus in the pals panel: back on the same button, and the world's keys stay paused there.
+  await page.keyboard.press("q");
+  await expect(page.locator(".pals-panel")).toBeVisible();
+  await page.locator(".party-btn").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".party-release-toggle")).toBeFocused();
+  await page.evaluate(() => document.activeElement!.setAttribute("data-test-mark", "1"));
+  await expect.poll(paused).toBe(true);
+  await away();
+  await back();
+  await expect(page.locator("[data-test-mark]")).toBeFocused();
+  expect(await paused()).toBe(true);
+  await page.evaluate(() => document.querySelector("[data-test-mark]")!.removeAttribute("data-test-mark"));
+  await page.keyboard.press("q"); // closes the panel
+  await expect(page.locator(".pals-panel")).toBeHidden();
+
+  // (F2) A focus the mouse gave, and a key pressed while away: back as the mouse's, so the world's keys run.
+  await page.keyboard.press("t");
+  const tab = page.locator(".wardrobe-tabs button").first();
+  await expect(tab).toBeVisible();
+  await tab.click();
+  await expect(tab).toBeFocused();
+  expect(await paused()).toBe(false);
+  await away();
+  await page.keyboard.press("x"); // a new key press, with nothing to do
+  await back();
+  await expect(tab).toBeFocused();
+  expect(await paused()).toBe(false);
+});
+
+// T94: a page restored from the back/forward cache left its world in pagehide: it loads afresh into the lobby.
+test("connection: a page brought back from the back/forward cache loads afresh into the lobby of its world", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Cached");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const roomId = await page.evaluate(() => (window as any).__petgame.room.roomId as string);
+  const friend = await observer(roomId, "Friend");
+  await expect.poll(() => friend.state.players?.size).toBe(2);
+  let loads = 0;
+  page.on("load", () => loads++);
+
+  // Into the cache: the page leaves the room. (Chromium under test never uses the cache itself: see the plan.)
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect.poll(() => friend.state.players.size).toBe(1);
+  await expect(page.locator(".net-title")).toHaveText("Bạn đã rời thế giới");
+  // Out of the cache: it loads afresh, into the lobby of the same world.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect.poll(() => loads).toBe(1);
+  expect(page.url()).toContain(`room=${roomId}`);
+  await expect(page.locator("#join-btn")).toBeVisible();
+});

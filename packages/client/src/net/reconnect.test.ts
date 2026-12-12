@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloseCode } from "@colyseus/sdk";
 import { CLOSE_REPLACED, RECONNECT_TRY_MS } from "@petgame/shared";
 import {
-  AUTO_REJOIN_GAP_MS, ConnectionWatch, HUNG_TRY_MS, PING_EVERY_MS, RESUME_RETRY_MS, STALL_MS, isTryHung, lostReason, mayRejoinAgain, retakePlace,
+  AUTO_REJOIN_GAP_MS, ConnectionWatch, HUNG_TRY_MS, PING_EVERY_MS, RESUME_RETRY_MS, STALL_MS, isTryHung, lostReason, mayRejoinAgain, reloadWhenRestored, retakePlace,
   type NetStatus, type RetakeDeps, type WatchedRoom,
 } from "./reconnect.ts";
 
@@ -512,5 +512,18 @@ describe("retakePlace", () => {
     // which ends in this question, shows its screen about that much later.
     expect(RESUME_RETRY_MS).toBeGreaterThanOrEqual(500);
     expect(RESUME_RETRY_MS).toBeLessThanOrEqual(3000);
+  });
+});
+
+describe("reloadWhenRestored", () => {
+  it("U1: reloads for a page restored from the cache (persisted), not for a fresh load", () => {
+    const target = new EventTarget();
+    const reload = vi.fn();
+    reloadWhenRestored(target, reload);
+    target.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+    expect(reload).not.toHaveBeenCalled();
+    target.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    target.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 });

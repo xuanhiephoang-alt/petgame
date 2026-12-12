@@ -9,7 +9,7 @@ import { DollPreview, LookPicker } from "./ui/wardrobe.ts";
 import { ConnectionOverlay } from "./ui/connection.ts";
 import { canResume, connect, joinFailure, lobbyUrl, type GameRoom } from "./net/connection.ts";
 import { arrival, arrivalHint, joinCard, recentWorlds, returnOffer, startCard, startFailure, withRecentWorld, withWorldClosed, type JoinCard } from "./ui/joinStatus.ts";
-import { ConnectionWatch, retakePlace, type NetStatus } from "./net/reconnect.ts";
+import { ConnectionWatch, reloadWhenRestored, retakePlace, type NetStatus } from "./net/reconnect.ts";
 import { SeenNotes } from "./net/seen.ts";
 import { LOBBY_TEXT } from "./ui/strings.ts";
 import { registerServiceWorker } from "./pwa/register.ts";
@@ -191,6 +191,8 @@ function watchJoined(room: GameRoom): Joined {
     joined.beforeLeave();
     joined.watch.leave();
   });
+  // Restored from the back/forward cache, the page stands at "left" with a stopped game: it loads afresh (T94).
+  reloadWhenRestored(window, () => location.reload());
   return joined;
 }
 

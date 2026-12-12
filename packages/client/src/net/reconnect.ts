@@ -127,6 +127,13 @@ export async function retakePlace(deps: RetakeDeps): Promise<"entered" | "failed
   return "failed";
 }
 
+/** A page brought back from the back/forward cache left its world in pagehide: load it afresh (the lobby of that world). */
+export function reloadWhenRestored(target: EventTarget, reload: () => void): void {
+  target.addEventListener("pageshow", (e) => {
+    if ((e as Event & { persisted?: boolean }).persisted === true) reload();
+  });
+}
+
 /** The readyState of the socket under a transport, or undefined when it cannot be told (the SDK does not declare `ws`). */
 function socketState(transport: unknown): number | undefined {
   if (typeof transport !== "object" || transport === null || !("ws" in transport)) return undefined;
