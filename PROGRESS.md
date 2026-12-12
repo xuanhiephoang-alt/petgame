@@ -1,40 +1,29 @@
-# PROGRESS
+# T100: sửa test e2e chập chờn `boss bar (phone upright, notch)`
 
-## T94: coder (dọn nhỏ sau T26)
-- [x] Bước 1 `packages/client/src/ui/hud.ts`: `focusBeforeInert`; `setInert` nhớ phần tử HUD đang có focus chỉ ở lần chuyển sang `inert`, và khi gỡ `inert` trả lại bằng `refocus(el)` chỉ khi focus đang ở `body`/`null`; JSDoc cập nhật. Không cần `blur()` (rủi ro của PLAN không xảy ra, xem F1 dưới).
-- [x] Bước 2 `net/reconnect.ts`: `reloadWhenRestored(target, reload)`; `main.ts` gọi `reloadWhenRestored(window, () => location.reload())` trong `watchJoined`, sau listener `pagehide`.
-- [x] Bước 3 `GameRoom.test.ts`, test S2: bọc `protect` (`vi.spyOn(inner, "protect")` gọi bản gốc rồi ghi `pal2.windup` vào `atShelter`), kiểm `atShelter` xác định (câu "inconclusive") và rỗng.
-- [x] Bước 4 tài liệu: `hud.md` (trả focus; phím tắt khi `inert`), `multiplayer.md` (bfcache), `architecture.md` (dòng `net/reconnect.ts` và dòng HUD/`setInert`).
-- [x] Test: U1 (`reconnect.test.ts`); e2e F1 + F2 trong một test "a focus in a panel comes back to the same button…" và B1 "a page brought back from the back/forward cache…" (`reconnect.spec.ts`; `--list`: 88 test, thêm 2).
-  - F1 có câu "inconclusive" (focus không còn trong `.hud` khi rớt). `away()` đợi `.net-overlay` hiện trước khi đọc `.net-title`, vì tiêu đề giữ chữ cũ khi màn che ẩn: lần đầu tôi để lọt lỗi đó và câu "inconclusive" hỏng giả ở lần rớt thứ hai. Chromium tự bỏ focus khỏi phần tử vừa thành `inert`, nên không cần `blur()`.
-  - F2 dùng nút tab đầu của tủ đồ (`.wardrobe-tabs button`), bấm chuột, rớt, nhấn `x`, nối lại: nút vẫn có focus và `paused()` là `false`.
-  - B1 phát `PageTransitionEvent` giả `pagehide` rồi `pageshow` (cùng `persisted: true`), kiểm bạn thấy người chơi rời, màn "Bạn đã rời thế giới", rồi tải lại đúng một lần vào `?room=…` với nút vào hiện ra.
+## Vòng 1 (coder)
+- [x] Bước 1: thú đi cùng đổi từ `emberpup` sang `frostfang` (thú hệ nước, không dính nóng) trong test `boss bar (...)` (`tests/e2e/multiplayer.spec.ts`).
+- [x] Bước 2: `pushToastsNearBoss` thay `pushToasts`: một `evaluate` chỉ đẩy toast khi không còn toast và `.hud-left` có `boss-near`; nếu "far" thì `goNearBoss` rồi thử lại (tối đa 5 lần, hết thì ném lỗi). Cùng helper làm bước `prepare` của `settledBossLayout` (`waitForNone: false`).
+- [x] Bước 3: `watchHurt` đếm thêm `__bossClimate` (damage có `cause` heat/cold); `bossLayout` trả `climate`; test kiểm `climate === 0`.
+- [x] Bước 4: sửa chú thích sai "stands still" thành "wanders (45 px/s); the bar shows within 450 px".
+- Nguyên nhân dạng 1: emberpup không chống nóng, ở vùng núi lửa người chơi bị nóng; trùm đi lang thang 45 px/s ra ngoài 450 px nên `boss-near` tắt, bảng nhiệm vụ quay lại cột và `showToast` chỉ còn chỗ cho 1 toast (mong 2, nhận 1).
+- Không đổi ngưỡng, số lần thử hay assertion cũ; không thêm `waitForTimeout`; không đụng test T61 (`short sideways phone`) hay code sản phẩm.
+- Đột biến (đã hoàn tác, `cmp` sạch):
+  - M4 (frostfang về emberpup): test FAIL đúng ở `climate` (mong 0, nhận 3). Đạt.
+  - M5 (bỏ điều kiện `boss-near`, chờ `boss-near` tắt trước khi đẩy): test vẫn PASS (22 s). Mutant sống sót: vòng `settledBossLayout` tự đưa lại gần trùm và đẩy lại toast, nên lỗi này được vòng thử lại che. Chưa phân biệt được trong 1 lần chạy; tester có thể thử M1-M3.
+  - M1-M3 (sản phẩm) chưa chạy.
+- Lệnh đã chạy: typecheck ✓; `-g "boss bar" --workers=1` 7/7 ✓ (1m29); `phone upright, notch` `--repeat-each=6` 6/6 ✓.
+- Bản vá lưu ở scratchpad `t100-backup/t100.patch`. Chưa commit.
 
-### Đột biến (hoàn tác từ bản sao, `cmp` sạch cho `hud.ts`, `main.ts`, `reconnect.ts`, `combat.ts`)
-| # | Đột biến | Kết quả |
-|---|---|---|
-| M1 | `setInert` bỏ phần trả focus | HỎNG: F1 (`toBeFocused`, inactive) |
-| M2 | `el.focus()` thay `refocus(el)` | HỎNG: F2 (`paused()` true thay vì false) |
-| M5 | bỏ lời gọi `reloadWhenRestored` trong `main.ts` | HỎNG: B1 (`loads` 0) |
-| M6 | bỏ kiểm `persisted` | HỎNG: U1 |
-| M7 | `calmPalsTargeting` bỏ `cancelWindup` | HỎNG: S1 và S2 (câu `atShelter`) |
-| M3 | nhớ ở mọi lần `setInert(true)` | KHÔNG có test bắt được (mỗi lần rớt chỉ có một lần chuyển sang inert). Reviewer đọc `hud.ts`, đoạn `if (on && !this.root.inert) { ... this.focusBeforeInert = ... }`: điều kiện `!this.root.inert` là phần M3 bỏ. |
-| M4 | bỏ điều kiện "focus đang ở body" | KHÔNG có test bắt được (khi rớt, Tab không tới được chỗ nào ngoài màn che, màn che ẩn khi online). Reviewer đọc `hud.ts`, đoạn `if (el && (a === null || a === document.body)) refocus(el);` |
-
-### Kiểm tra
-- typecheck ✓, `npm test` ✓ (895 test, 55 file), build ✓.
-- e2e mới `--repeat-each=5 --workers=1` (F1+F2 và B1): 10 passed.
-- E2E đầy đủ: 87 passed, 1 hỏng: `boss bar (phone upright, notch)` (`multiplayer.spec.ts:2797`), giữ nguyên thông báo lỗi: `Error: expect(locator).toHaveCount(expected) failed; Locator: locator('.hud-toasts > .toast:not(.out)'); Expected: 2; Received: 1; Timeout: 5000ms` (8 lần "resolved to 1 element"). Chạy lại riêng một lần thì qua. Không liên quan thay đổi này (thông báo trên màn hình, không đụng focus). Thời gian toàn bộ lần đầu: 10 phút 27 giây. Bản ghi đầy đủ: `/tmp/claude-0/s/327752083339/scratchpad/t94-bossbar-error.txt`.
-- Không đổi server ngoài file test, schema, message, `Profile`.
-- Sao lưu: `/tmp/claude-0/s/327752083339/scratchpad/t94-backup/`.
-
-## Kiểm thử vòng 1 (T94): PASS
-- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (88 qua, 15,5 phút, `--trace retain-on-failure`; lần này `boss bar (phone upright, notch)` qua; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T94.log`)   photo3d (không chạy)
-- Lặp `-g "connection:|keys:|by touch alone" --repeat-each=5 --workers=1`: 100/100 qua (20 test, 16,2 phút), gồm F1/F2, B1 và nhóm reconnect, cùng các test `keys:` và "by touch alone"; các test focus T20b-T20d chạy trong e2e đầy đủ, qua.
-- **`boss bar (phone upright, notch)`: KHÔNG do T94, hỏng chập chờn có từ trước.**
-  - Cây T94, `--repeat-each=20 --workers=1`: 2 hỏng / 18 qua; cả hai ở `multiplayer.spec.ts:2867` (`.hud-toasts > .toast:not(.out)` cần 2, thấy 1). Chép `error-context.md` và `trace.zip` vào `/tmp/claude-0/s/327752083339/scratchpad/bbfail/r1` và `r2`. Ảnh chụp trang lúc hỏng cho thấy chỉ còn toast thứ hai ("Frostfang lên cấp 15!"), toast "Hạ được trùm!" không có, trong khi thanh trùm đang hiện.
-  - HEAD không có T94 (worktree tạm ở scratchpad, đã dọn bằng `git worktree remove` + `prune`): 20 lần đầu 0 hỏng, rồi 40 lần sau 5 hỏng / 35 qua (10,1 phút). Ba kiểu hỏng khác nhau: (a) đếm toast 2 mà thấy 1 (dòng 2867, 2 lần); (b) "The boss bar never settled" (dòng 2761, 2 lần, với `lag` 0,95 và `hurt` 9-10: trùm đang đánh người chơi); (c) toast chồng thanh/phần HUD (dòng 2880, 1 lần). Tổng HEAD 5/60, cây 2/20: cùng mức, vậy T94 không liên quan.
-  - Nguyên nhân gốc (giả thuyết, chưa chứng minh bằng trace): số toast cùng lúc trên điện thoại dọc lấy từ `toastRoom` (toastQueue.ts, đo ở `Hud.measureSlots`), trả 1 khi tên người chơi (`nameTop`) nằm sát dưới chỗ toast bắt đầu (`toastsTop`; thanh trùm nằm trong cột trái nên làm `toastsTop` thấp xuống, tai thỏ cộng thêm). `nameTop` đi theo camera, mà camera còn đang trượt sau lệnh `debug:teleport` đến chỗ gần trùm và trùm đang đánh/đẩy người chơi (log lỗi (b) có `lag` 0,95, `hurt` 9-10). Khi đo ra 1, `ToastQueue.shrink` đưa toast cũ nhất ("Hạ được trùm!") về hàng chờ, chỉ còn toast thứ hai hiện, nên `toHaveCount(2)` hết 5 giây. Test đẩy toast ngay sau `goNearBoss` mà chưa chờ camera yên (`settledBossLayout` chỉ chờ sau dòng 2867). Đề xuất việc điều tra riêng: chờ camera yên (lag ~ 0) và trùm không đánh trước `pushToasts`, hoặc để `pushToasts` nằm trong `settledBossLayout`; không sửa ở đây vì không thuộc T94.
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch cho hud.ts, main.ts, reconnect.ts, combat.ts): M1 (bỏ trả focus) HỎNG F1 (multi `reconnect.spec.ts:362`); M2 (`el.focus()` thay `refocus`) HỎNG F2 (:379); M5 (bỏ `reloadWhenRestored`) HỎNG B1 (:400); M6 (bỏ kiểm `persisted`) HỎNG U1; M7 (`calmPalsTargeting` bỏ `cancelWindup`) HỎNG hai test của GameRoom.test.ts (calming the pals... và "a pal that starts winding up during the 1.5 s...").
-- M3 (nhớ ở mọi lần `setInert(true)`) và M4 (bỏ kiểm focus đang ở body) thử bằng tay: cả hai SỐNG SÓT ở test focus. Không có cách test ổn định, đây là đột biến tương đương trên đường thật: M3 chỉ khác khi `setInert(true)` gọi hai lần liền mà không có `online` giữa, nghĩa là reconnecting rồi lost, và lost không bao giờ trở lại online, nên focus nhớ không có chỗ dùng; M4 chỉ khác khi focus đang ở chỗ không phải body lúc trở lại online, mà màn che (chỗ duy nhất Tab tới được lúc inert) bị ẩn nên Chromium đưa focus về body trước đó. Hud không có test đơn vị không DOM nên không thêm được. Ghi lại để người rà soát đọc `hud.ts`.
-- Ràng buộc: không đổi giao thức/schema/Profile (git status chỉ có hud.ts, main.ts, reconnect.ts, các test và tài liệu); .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; worktree tạm đã dọn (`git worktree list` chỉ còn cây chính); không tiến trình nền; cổng 2567 trống. Không thêm hay sửa test ở vòng này.
+## Kiểm thử vòng 1 (T100): PASS
+- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (88 qua, 13,0 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T100.log`)   photo3d (không chạy)
+- Đo nền, HEAD không sửa (worktree tạm ở scratchpad, đã dọn): `-g "boss bar \(phone upright, notch\)" --repeat-each=40 --workers=1 --retries=0`: **3 hỏng / 37 qua** (10,9 phút), cả ba là kiểu 1: `expect(locator).toHaveCount(expected)`, Expected 2, Received 1, tại `multiplayer.spec.ts:2867` (`.hud-toasts > .toast:not(.out)`). Cộng với số đo T94 (HEAD 5/40 gồm kiểu 2 và 3), nền chập chờn khoảng 8-12%.
+- Sau sửa: cùng lệnh **40/40 qua** (8,5 phút). Cả 5 biến thể `-g "boss bar \(" --repeat-each=10 --workers=1 --retries=0`: **50/50 qua** (11,6 phút). Không gặp kiểu 2 ("never settled") hay kiểu 3 (toast chồng HUD) nên không có trace cần giữ.
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch cho toastQueue.ts, index.html, multiplayer.spec.ts), chạy trên bản `phone upright, notch`:
+  - M1 (`toastRoom` dọc cao luôn 1): HỎNG tại `toHaveCount(screen.room)` (mong 2, nhận 1), đúng kỳ vọng.
+  - M2 (bỏ luật CSS ẩn `.hud-quest` khi `boss-near`): HỎNG cùng dòng đếm toast (nhận 1): bảng nhiệm vụ ở lại trong cột và chiếm chỗ của một toast; chưa tới `expectBarInColumn`.
+  - M3 (`.boss-bar` order 5 -> 15): HỎNG "The boss bar never settled" (bar ở dưới toast, bố cục sai), đúng ý bắt lỗi bố cục.
+  - M4 (frostfang -> emberpup): HỎNG ở `climate` (mong 0, nhận 4), câu kiểm mới có tác dụng.
+  - M5 làm đúng như PLAN (bỏ điều kiện `boss-near` trong helper và chèn `waitForFunction` chờ `boss-near` tắt ngay trước lần đẩy đầu): HỎNG 2/3 lần, đều tại dòng đếm toast `toHaveCount(screen.room)` (mong 2, nhận 1) ngay sau lần đẩy đầu, TRƯỚC khi vòng `settledBossLayout` bắt đầu, nên vòng thử lại không che được; lần thứ ba `waitForFunction` hết 60 s vì trùm không đi ra xa. Vậy test bảo vệ đúng lỗi kiểu 1, câu kiểm `boss-near` là thứ đóng chỗ hở.
+  - Vì sao coder thấy M5 sống sót: tôi không tái hiện được. Cách làm của coder (bỏ điều kiện, chờ `boss-near` tắt) cho cùng kết quả như tôi chỉ khi trùm thực sự đi ra xa; nếu `waitForFunction` được đặt sau lần đẩy đầu, hoặc `boss-near` chưa kịp tắt khi đẩy (chờ ngắn), thì 2 toast hiện và test qua. Không phải lỗ hổng test: với M5 đúng PLAN test hỏng ở dòng 2893 (nay 2892-2893) trước vòng thử lại.
+  - Không cần đổi hay thêm test.
+- Ràng buộc: chỉ `tests/e2e/multiplayer.spec.ts` (và PROGRESS.md) đổi; code sản phẩm, `.claude`, CLAUDE.md, package-lock.json không đổi; không `git stash`; worktree tạm đã dọn; không tiến trình nền; cổng 2567 trống.

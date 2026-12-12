@@ -1,68 +1,47 @@
 PASS
-# REVIEW: T94 (dọn nhỏ sau T26), vòng 1
+# REVIEW: T100 Test e2e `boss bar (phone upright, notch)` chập chờn, vòng 1
 
 ## Kết luận
-Thay đổi đúng PLAN.md (b23c880):
-- `Hud.setInert` nhớ phần tử có focus ở lần HUD chuyển sang inert, rồi trả lại bằng `refocus` khi online lại, giữ nguồn phím hay chuột.
-- `reloadWhenRestored` tải lại trang được khôi phục từ bộ nhớ đệm trang (bfcache), không gây vòng tải lại, không đụng `AUTO_ENTER_KEY`.
-- S2, F1/F2, B1 và U1 kiểm hành vi thật.
-- Tài liệu khớp code.
+Bản sửa chỉ đụng tới test `boss bar (...)` và các helper riêng của nó. Nó đóng đúng chỗ hở đã chứng minh ở kiểu 1: toast được đẩy lúc thanh trùm đã rời cột. Nó cũng bỏ được nguồn nhiễu "nóng". Không câu kiểm, ngưỡng hay số lần thử nào bị nới, và có thêm một câu kiểm mới. Chẩn đoán khớp với code. Tôi đã chạy lại typecheck và 2 bản tai thỏ: đều sạch.
 
-Lập luận của tester về M3 đúng. Lập luận về M4 chỉ đúng một phần (xem góp ý), nhưng hành vi hiện tại khớp luật đã ghi, nên không phải lỗi.
-
-## Lỗi phải sửa (FAIL khi còn mục này)
+## Lỗi phải sửa
 Không có.
 
 ## Góp ý không bắt buộc
-- **M4 không hoàn toàn tương đương trên đường thật.** Thứ tự chạy khi online lại như sau:
-  - `react` của `main.ts` được đăng ký trước `Game.create` (`main.ts:371`, `375`), nên `overlay.show(online)` ẩn màn che **trước**, rồi `Game` mới gọi `setInert(false)`.
-  - Chromium không đưa focus về `body` ngay lúc phần tử bị ẩn. Tôi đo bằng script tạm `/tmp/claude-0/s/327752083339/scratchpad/probe/fix.mjs` trên Chromium 158:
-    - đọc ngay sau khi ẩn: focus vẫn ở nút đã ẩn;
-    - sau một khung và một `setTimeout`: vẫn ở nút đó;
-    - sau khoảng 300 ms: về `body` (`fix2.mjs`).
-  - Hệ quả: người chơi bấm Tab tới nút "Về sảnh" của màn che trong lúc đang kết nối lại (nút đó mờ nhưng vẫn nhận focus). Khi online, code hiện tại thấy focus không ở `body` nên **không** trả focus về HUD, còn M4 thì trả. Hai bản khác nhau thật trên đường này.
-  - Hành vi hiện tại đúng luật đã ghi ("đã tự đặt focus nơi khác thì thôi", `multiplayer.md` và JSDoc `setInert`), nên không phải lỗi.
-  - Nên sửa ghi chú M4 trong PROGRESS.md, và có thể thêm một bước e2e vào F1 để M4 bị bắt:
-    1. trong lúc đang kết nối lại, Tab tới `.net-lobby`;
-    2. `restore()`;
-    3. kiểm nút đã đánh dấu **không** có focus.
-  - Lưu ý: trong khoảng chưa tới 300 ms ấy, focus còn ở nút "Về sảnh" đã ẩn. Bấm Space ngay lúc đó sẽ chạy `goToLobby` (nút có listener Space riêng). Chỗ hở này có từ trước T94 và cực hẹp; chỉ ghi lại để biết.
-- **`reloadWhenRestored` đăng ký trong `watchJoined`,** nên một trang thử vào phòng nhiều lần (ví dụ `quietRetry`) sẽ có nhiều listener `pageshow`, và `reload()` bị gọi nhiều lần trong cùng một lần khôi phục. Vô hại, vì `reload` nhiều lần vẫn chỉ là một lần tải lại. Muốn gọn thì đăng ký một lần ở cấp module.
+- Toast giả vẫn ghi "Emberpup +250 XP" trong khi thú đi theo giờ là Frostfang. Chữ này chỉ để có độ dài toast dài nhất, nên không ảnh hưởng gì. Nếu muốn đọc cho khỏi lạ thì đổi tên nhưng giữ nguyên độ dài.
+- Câu kiểm `climate === 0` chỉ đúng chừng nào chỗ đứng quanh trùm còn là vùng núi lửa. Tôi đo bằng `biomeAt` quanh chỗ trùm xuất hiện mặc định (trùm đi xa tối đa `leash` 256 px, người chơi đứng cách trùm tối đa 340 px): 100% là `volcano`, vùng chỉ có nóng, ngày hay đêm như nhau, và thú hệ nước chống được. Chỉ khi chỗ mặc định bị chặn, trùm mới xuất hiện ngẫu nhiên xa núi hơn, và mép ngoài cùng của vòng đó có vài điểm `desert`/`snow` (lạnh về đêm, thú nước không chống). Rủi ro này rất nhỏ, và nếu xảy ra thì câu báo nói rõ nguyên nhân chứ không gây chập chờn khó hiểu. Không cần sửa.
+- Phần "Vì sao coder thấy M5 sống sót" trong PROGRESS.md: tester giải thích hợp lý (M5 chỉ hỏng khi trùm thật sự đi ra xa trước lần đẩy đầu). Không phải lỗ hổng của test.
 
-## Ghi chú: test `boss bar (phone upright, notch)`
-Đồng ý đây không phải lỗi của T94:
-- Test hỏng cả trên HEAD không có T94 (5/60); với T94 là 2/20.
-- T94 không đụng gì tới thanh máu trùm, camera hay bố cục điện thoại.
-
-Đề xuất agent chính thêm vào TASKS.md một việc điều tra riêng, ưu tiên trung bình:
-- Chạy `--repeat-each=30 --workers=1 --trace retain-on-failure` cho test đó.
-- Kiểm giả thuyết "camera chưa yên sau `debug:teleport`": ghi `game.camera` và hộp `.boss-bar` theo từng khung quanh lúc kiểm.
-- Nếu đúng, test nên đợi camera ổn định (vị trí camera không đổi qua hai khung) trước khi đo, thay vì đo một lần.
-
-## Đã kiểm (để tham khảo)
-- **Câu 1, `setInert`:**
-  - Chỉ nhớ phần tử khi `on && !this.root.inert`, tức đúng lần chuyển sang inert. Chỉ trả lại khi focus đang ở `body` hoặc `null`, và trả bằng `refocus` (giữ nguồn của focus cũ, luật T20b/T20d).
-  - **M3 tương đương thật:** `ConnectionWatch` không bao giờ rời trạng thái `lost` (`reconnect.ts:216, 233, 249`). `retakePlace` thành công thì tải trang mới (`location.assign`), không quay lại `online` trên cùng trang. Vì vậy lần `setInert(true)` thứ hai (đang kết nối lại rồi `lost`) không bao giờ có lần `setInert(false)` theo sau.
-  - Ngoài `Game.ts:243, 253` không chỗ nào khác đặt `inert`.
-  - Lúc khởi động mà đã không online: lần `setInert(true)` đầu nhớ `null`, vì focus không nằm trong HUD mới dựng. Không có hiệu ứng phụ.
-- **Câu 2, `reloadWhenRestored`:**
-  - Chỉ tải lại khi `persisted === true`. Trang tải mới có `persisted` là `false`, nên không có vòng tải lại.
-  - Không đăng ký ở sảnh chưa vào phòng: chỉ có trong `watchJoined`.
-  - Tải lại về URL hiện tại, tức sảnh của thế giới đó. `AUTO_ENTER_KEY` đã bị đọc và xoá lúc tải đầu (`main.ts:86-87`), nên sảnh không tự vào.
-  - Nếu trước đó người chơi đã bấm "Về sảnh" (`leaving`) hoặc `enter` đã điều hướng đi, trang cũ được khôi phục thì cũng chỉ tải lại vào sảnh. Không mất khoá của trang mới, vì trang mới đã dùng nó.
-- **Câu 3, test:**
-  - **S2:** spy `protect` rồi đọc `pal2.windup` ngay khi `protect` trả về, trước lượt AI của cùng nhịp. Có câu "inconclusive". M7 bị bắt.
-  - **F1:** focus bằng Tab vào "Thả bớt", rớt rồi nối lại: đúng nút đó có focus lại, phím vẫn dừng. Có câu "inconclusive" kiểm HUD đã nhả focus.
-  - **F2:** focus bằng chuột vào tab tủ đồ, bấm `x` trong lúc rớt: focus quay lại mà phím vẫn chạy. M2 bị bắt.
-  - **B1:** phát `pagehide`/`pageshow` giả với `persisted: true`. PLAN đã chấp nhận vì Chromium khi test không dùng bộ nhớ đệm trang. Test kiểm rời phòng, tải lại đúng một lần, URL có `room=` và sảnh hiện ra. M5 bị bắt.
-  - **U1:** `false` thì không tải lại, hai lần `true` thì tải lại hai lần. M6 bị bắt.
-  - Không có `waitForTimeout` mới. Tôi chạy độc lập F1/F2 và B1: 2/2. Unit `net` và `ui` của client: 164/164. S2 qua.
-- **Câu 4, tài liệu:**
-  - `hud.md` và `multiplayer.md` khớp code: focus quay về, giữ nguồn, đã đặt nơi khác thì thôi; phím Q, C, T, Escape, M, N vẫn chạy; phím 1-3 bị chặn khi không online (`hudBridge.ts:98-100`); trang khôi phục từ bộ nhớ đệm trang thì tải lại vào sảnh.
-  - `architecture.md` có `reloadWhenRestored` và cách `setInert` nhớ rồi trả focus.
-- **Ràng buộc trong CLAUDE.md:**
-  - Không đổi giao thức hay `Profile`: `shared`, `GameRoom.ts`, `systems/`, `persistence/` không đổi.
-  - `multiplayer.spec.ts`, `helpers.ts`, `CLAUDE.md`, `.claude/`, `package*.json` không đổi. Stash rỗng.
-  - Chú thích code bằng tiếng Anh, chữ người chơi bằng tiếng Việt.
-  - `tsc` cho client, server và e2e sạch.
-  - Không thêm việc gì vào tick.
+## Đã kiểm (theo 7 điểm agent chính hỏi)
+1. **Chẩn đoán khớp code.**
+   - Thanh trùm chỉ hiện trong 450 px (`hudBridge.ts:204`). `setBoss` bật/tắt `boss-near` cùng lúc với `hidden` của thanh (`hud.ts:204-207`).
+   - Trùm sinh ở chân núi lửa (`leaders.ts:spawnBoss`) và lang thang được.
+   - `protectedFrom`: nóng chỉ được chống bởi thú hệ nước hoặc mũ (`climate.ts:30-33`), nên Emberpup (lửa) không chống được.
+   - `tickClimate` gửi `damage` với `cause: climate.hazard` (`world.ts:222`; kiểu `cause?: "cold" | "heat"` ở `messages.ts:233`), và `watchHurt` cũ đếm cả các tin này. Vì vậy chuỗi "nóng → chờ toast lâu → trùm đi xa → ô nhiệm vụ quay lại → chỉ 1 chỗ" và nguồn nhiễu của kiểu 2 (`hurt` đổi trong lúc chờ) đều đúng.
+   - Frostfang có `element: "water"` (`pals.json`).
+2. **`pushToastsNearBoss`:**
+   - Kiểm "không còn toast", kiểm `boss-near` và hai lần `showToast` nằm trong cùng một `page.evaluate` đồng bộ, nên không có khung hình hay bản vá state nào chen vào giữa kiểm và đẩy.
+   - `boss-near` cũng được bật ở các màn đặt thanh trùm trên cùng (desktop, ngang), nên điều kiện "far" đúng ở cả 5 bản.
+   - Vòng thử lại có giới hạn: 5 lần × (chờ hết toast tối đa 20 s, rồi `goNearBoss` khi "far"). Hết lần thì ném lỗi rõ ràng.
+   - Vòng này không nới gì. Bản cũ trả về im lặng khi còn toast; nó không che lỗi thật, vì kiểm đếm `toHaveCount(screen.room)` vẫn chạy ngay sau lần đẩy đầu. Tester cho thấy M1 và M5 hỏng đúng ở dòng đó, trước khi vòng settle bắt đầu.
+3. **`prepare` với `waitForNone: false`:**
+   - Hàm chạy một lần rồi trả về, dù kết quả là "busy" hay "far". Như vậy giữ đúng nghĩa của `pushToasts` cũ (chỉ đẩy lại khi toast đã hết), chỉ thêm điều kiện thanh trùm đang ở chỗ.
+   - Vòng `settledBossLayout` vẫn giữ 10 lần thử, `accept` (`toasts.length === screen.room`), mọi điều kiện yên và lỗi "never settled". Khi "far", lần đo đó bị loại vì `barShown` sai, và lần sau `goNearBoss`.
+   - Kiểm chồng HUD vẫn đo trong một `evaluate` lúc đã yên. M3 vẫn hỏng.
+4. **`climate === 0`:**
+   - Đếm đúng tin `damage` nhắm vào mình có `cause` là heat hoặc cold.
+   - `watchHurt` được gắn trước `givePal`, nhưng người chơi ở nhà (đồng cỏ) không chịu khí hậu, còn dịch chuyển tới trùm chỉ xảy ra sau khi `companions.size === 1`.
+   - Vùng quanh trùm toàn núi lửa (xem góp ý), nên không phụ thuộc màn hình: ngang và desktop đứng cùng chỗ. Tester đo 50/50 trên 5 bản. M4 hỏng với số đo 3-4.
+5. **`emberpup` → `frostfang`:**
+   - Test chỉ cần một thú đi theo để có thanh chiêu (`.skill-bar` vẫn được kiểm) và `companions.size === 1`. Không chỗ nào khác của test dựa vào loài hay hệ của thú.
+   - Không dùng mũ, nên chiều cao nhân vật (mép tên) không đổi.
+6. **Quy ước:**
+   - Không đổi `WILD_CLEAR_PX`, `lag < 1`, số lần thử 10/2 hay câu `expect*` nào. Không có `waitForTimeout` mới.
+   - Chú thích bằng tiếng Anh. Chú thích sai "stands still" đã sửa.
+   - Code sản phẩm, `.claude`, CLAUDE.md và `package-lock.json` không đổi; `git stash list` trống.
+   - Tôi chạy lại: `npm run typecheck` sạch; `boss bar (phone upright|sideways, notch)` 2/2 qua (21,7 s).
+7. **Đề xuất T100b:**
+   - **Nên thành việc riêng, ưu tiên thấp đến vừa.** Lỗi có thật nhưng ngắn: chồng tên 10-15 px trong 5-7 s, chỉ sau khi hạ trùm, chỉ trên điện thoại dọc có tai thỏ. Nó cũng đang được `hud.md` (mục T31) cố ý chấp nhận, nên cần game-designer đổi luật trước.
+   - Hướng (b) (đổi thứ tự tin/bản vá ở server) không bảo đảm được, đồng ý loại.
+   - Ngoài hướng (a) (`ResizeObserver` rồi `shrink`, cái giá là toast chớp tắt), nên cân nhắc hướng (c): khi đang có thanh trùm trong cột, `toastRoom` tính theo cột cao hơn trong hai cách xếp (thanh trùm hoặc ô nhiệm vụ). Toast không bao giờ phải tụt xuống, và không chớp. Cái giá là bớt một chỗ toast lúc đứng gần trùm, trên màn thấp.
+   - Nếu chọn (c), câu kiểm `toHaveCount(screen.room)` của test này phải đổi theo luật mới (bản tai thỏ còn 1). Đó là đổi luật, không phải nới test.

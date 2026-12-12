@@ -2680,6 +2680,8 @@ const bossLayout = (page: Page) =>
       // Distance to the nearest wild pal (not the boss), and how many times a pal's blow has landed on me (`watchHurt`).
       wild: nearestWild(info.me),
       hurt: ((window as any).__bossHurt as number | undefined) ?? 0,
+      // How many of those were heat or cold (see `watchHurt`).
+      climate: ((window as any).__bossClimate as number | undefined) ?? 0,
       lag: Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16)),
       fading: document.querySelectorAll(".hud-toasts > .toast.out").length +
         document.getAnimations().filter((a) => (a.effect as KeyframeEffect | null)?.target?.closest?.(".hud-toasts") && a.playState === "running").length,
@@ -2704,12 +2706,21 @@ const bossLayout = (page: Page) =>
     };
   });
 
-/** Counts the blows that land on my player (the server's "damage" messages) in `window.__bossHurt`. */
+/**
+ * Counts the blows that land on my player (the server's "damage" messages) in `window.__bossHurt`, and those of them that
+ * are the climate's (heat or cold) in `window.__bossClimate`: a test that must not be hurt by the climate (a fire pal
+ * does not keep the heat off) reads the second to say so, instead of failing on a moved name tag.
+ */
 const watchHurt = (page: Page) =>
   page.evaluate(() => {
     const w = window as any;
     w.__bossHurt = 0;
-    w.__petgame.room.onMessage("damage", (m: any) => m.targetId === w.__petgame.room.sessionId && w.__bossHurt++);
+    w.__bossClimate = 0;
+    w.__petgame.room.onMessage("damage", (m: any) => {
+      if (m.targetId !== w.__petgame.room.sessionId) return;
+      w.__bossHurt++;
+      if (m.cause === "heat" || m.cause === "cold") w.__bossClimate++;
+    });
   });
 
 /** A wild pal this close (px) can reach me and bite: not a place to measure. */
@@ -2812,7 +2823,8 @@ for (const screen of BOSS_SCREENS) {
     expect(Math.abs(edges.columnLeft - Math.max(12, safe.left))).toBeLessThanOrEqual(1);
     expect(Math.abs(edges.buttonTop - Math.max(12, safe.top))).toBeLessThanOrEqual(1);
 
-    await sendFrom(page, "debug:givePal", { species: "emberpup", level: 8 });
+    // A water pal keeps the heat off (a fire pal does not): no "too hot" toast, no hurt, no moved name tag.
+    await sendFrom(page, "debug:givePal", { species: "frostfang", level: 8 });
     await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
     await expect(page.locator(".skill-bar")).toBeVisible();
     await expect(page.locator(".hud-quest")).toContainText(/\S/);
@@ -2822,7 +2834,7 @@ for (const screen of BOSS_SCREENS) {
       return { x: me.x as number, y: me.y as number };
     });
 
-    // Near the boss: it stands still when not hit.
+    // Near the boss: it wanders (45 px/s); the bar shows within 450 px.
     const goNearBoss = async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const boss = await bossPosition(page);
@@ -2855,22 +2867,36 @@ for (const screen of BOSS_SCREENS) {
     };
     await goNearBoss();
 
-    await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
-    // The two longest high toasts; put back when they have run out while the test looked for a calm spot.
-    const pushToasts = () => page.evaluate(() => {
-      const { hud } = (window as any).__petgame.game;
-      if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return;
-      hud.showToast("Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Emberpup +250 XP", "high");
-      hud.showToast("Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết", "high");
-    });
-    await pushToasts();
+    // The two longest high toasts, pushed only while the bar is in the column and no toast is left: `showToast` counts
+    // the room by the column as it is at that moment, and the boss wanders out of range (the quest tracker then comes
+    // back and takes the room of one toast). One evaluate: no frame comes between the look and the push.
+    // With `waitForNone` false (the settle loop's `prepare`) toasts still there are left alone, not waited for.
+    const pushToastsNearBoss = async ({ waitForNone = true } = {}) => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (waitForNone) await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
+        const result = await page.evaluate(() => {
+          if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return "busy";
+          if (!document.querySelector(".hud-left")!.classList.contains("boss-near")) return "far";
+          const { hud } = (window as any).__petgame.game;
+          hud.showToast("Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Emberpup +250 XP", "high");
+          hud.showToast("Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết", "high");
+          return "pushed";
+        });
+        if (result === "pushed") return;
+        if (!waitForNone) return; // the settle loop tries again after its own move
+        if (result === "far") await goNearBoss();
+      }
+      throw new Error("Could not push the toasts while the boss bar was in its place");
+    };
+    await pushToastsNearBoss();
     await expect(page.locator(".hud-toasts > .toast:not(.out)")).toHaveCount(screen.room);
 
     // Let the toasts' slide-in (4 px up) finish before measuring the gaps.
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.closest(".hud-toasts")).map((a) => a.finished)));
     // The boss may wander off while the toasts run: this goes back to it, and measures only at rest.
-    const layout = await settledBossLayout(page, goNearBoss, (l) => l.toasts.length === screen.room, pushToasts);
+    const layout = await settledBossLayout(page, goNearBoss, (l) => l.toasts.length === screen.room, () => pushToastsNearBoss({ waitForNone: false }));
     expect(layout.toasts).toHaveLength(screen.room);
+    expect(layout.climate, "heat or cold hurt me: the follower must keep the climate off").toBe(0);
     expectBarClear(layout, screen.name);
     // Toasts clear of the bar, the parts and my name, and on screen.
     for (const toast of layout.toasts) {
