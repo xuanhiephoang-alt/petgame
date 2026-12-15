@@ -1,27 +1,24 @@
-# T97: dọn nhỏ sau T40
+# T96b: dọn nhỏ sau T96
 
 ## Vòng 1 (coder)
-- [x] Bước 0: viết test trước, chạy trên `press.ts` chưa sửa: unit U1, U3, U4, U5 hỏng (4 failed, 19 passed; U2 qua vì HEAD đã bảo vệ ca giữ quá 5 s, đúng như plan nói); e2e hỏng ở (a): "a middle click held back Enter" (nhận 0, cần 1). (b) và (c) không tới được trên HEAD vì (a) hỏng trước; chúng được kiểm bằng M3 và M4 bên dưới (bỏ riêng từng cơ chế).
-- [x] Bước 1: `packages/client/src/ui/press.ts`: cờ `held`; `ends` chỉ làm việc khi `held`; nghe thêm `pointerleave`; `keydown` chặn (`preventDefault`) Enter có `repeat`; JSDoc `onPress` và `POINTER_HOLD_MAX_MS` cập nhật. Không đụng `keyboard.ts`.
-- [x] Bước 2: `press.test.ts`: U1 (chuột phải và chuột giữa), U2, U3 (hai ca), U4, U5; mở rộng helper `event` với `key`, `repeat`. Test cũ giữ nguyên.
-- [x] Bước 3: `tests/e2e/buttons.spec.ts`: test T97 (a) chuột giữa rồi Enter, (b) kéo ra `.hud-status` rồi nhả, chờ 1 s, Enter, (c) giữ Enter 3 lần keydown. `.hud-status` không có hành động khi bấm, nên dùng được.
-- [x] Bước 4: `docs/architecture.md` dòng `press.ts` thêm vế T97.
+- [x] Bước 1-3: `packages/shared/src/imports.test.ts`: bỏ `/// <reference types="vite/client" />`; kiểu cục bộ `ViteGlob`, gọi `(import.meta as unknown as ViteGlob).glob("./*.ts", {...})`; dòng chốt `// @ts-expect-error` + `void import.meta.env;`.
+- [x] Bước 4: `importGraph(sources)` thuần; regex mới có `from` tuỳ chọn (`[^;"]*?`), luật chỉ-kiểu mới (cả mệnh đề là đúng một khối `{ }` toàn tên `type`); JSDoc nói về `verbatimModuleSyntax` và `import()` động. Test chính giữ nguyên câu kiểm (`graph.size > 20`, không vòng).
+- [x] Bước 5: ba `it` nguồn giả (mọi dạng import/export; vòng do import trần và không vòng do import chỉ-kiểu; bỏ file test).
+- [x] Bước 6: `docs/architecture.md` thêm vế T96b ở dòng `wildSkill.ts`.
 - Lệch kế hoạch: không.
-- Đột biến (đã hoàn tác, `cmp` sạch):
-  - M1 (bỏ `if (!held) return`): U1, U4 hỏng; e2e (a) hỏng.
-  - M2 (dòng của reviewer thay `held`): U2 hỏng.
-  - M3 (bỏ `pointerleave`): U3 hỏng; e2e (b) hỏng "Enter after a drag-off was held back".
-  - M4 (bỏ `keydown`): U5 hỏng; e2e (c) hỏng "Enter held pressed Bóng more than once".
-  - M5 (chặn cả Enter không lặp): U5 hỏng; e2e "buttons (keyboard): Enter on a focused button..." hỏng, và T97 (a) cũng hỏng.
-  - M6 (bỏ `held = true`): U2, U3 và test cũ "runs twice for a press with no click..." hỏng; e2e (b) hỏng.
-- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (903); `npm run build` ✓; `buttons.spec.ts --repeat-each 3` 12/12 ✓; e2e `keys:` 1/1 ✓. Chưa chạy đủ `npm run test:e2e` và `touchTargets.spec.ts` (tester chạy).
-- Thời gian thực của phần (b): không đo riêng; chờ cố định 1 s như plan.
-- Bản vá: scratchpad `t97-backup/t97.patch`. Chưa commit.
+- P1 (probe kiểu, file probe đã xoá): sau khi sửa, `tsc -p packages/shared` báo TS2339 cho `env`, `glob`, `hot` và TS2591 cho `node:fs`; với bản trước (có reference) chỉ báo `node:fs`.
+- Đột biến (đã hoàn tác, `cmp`/git sạch):
+  - M1 (T96, `combat.ts` import `ALPHA` ở cấp module): "has no import cycle..." hỏng, nên Vite vẫn biến đổi glob khi `import.meta` bị ép kiểu.
+  - M2 (thêm lại reference): `tsc -p packages/shared` báo TS2578 Unused '@ts-expect-error'.
+  - M3 (regex bắt buộc `from`): hỏng "reads every form..." và "finds a cycle made by a bare import...".
+  - M4 (luật chỉ-kiểu cũ): hỏng "reads every form...".
+  - M5 (bỏ `continue` file test): hỏng "leaves test files out".
+- Lệnh đã chạy: typecheck ✓; `npm test` ✓. Không chạy e2e (chỉ đổi file test shared và một dòng tài liệu).
+- Bản vá: scratchpad `t96b-backup/t96b.patch`. Chưa commit.
 
-## Kiểm thử vòng 1 (T97): PASS
-- typecheck ✓   test ✓ (903, 57 file)   build ✓ (qua webServer e2e)   e2e ✓ (93 qua, 11,5 phút, `--retries=0 --trace retain-on-failure`, gồm `touchTargets.spec.ts`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T97.log`)   photo3d (không chạy)
-- Lặp: `buttons.spec.ts` x10 `--workers=1 --retries=0`: 40/40 (8,9 phút); cùng lệnh `--workers=2` (máy chậm hơn): 40/40 (5,1 phút); `-g "keys:|by touch alone|click" --repeat-each=3`: 15/15 (3,2 phút). Phần (b) chờ 1 s (800 + 200 ms) theo giờ: khoảng 0,8 s (cửa sổ của press đã kết thúc) tới 5 s (press còn giữ) rộng nên không chập chờn trong cả hai mức song song.
-- Từng phần trên code cũ (press.ts ở HEAD, spec tách ba test (a), (b), (c) trong scratchpad, đã xoá): cả ba HỎNG riêng: (a) "a middle click held back Enter"; (b) "Enter after a drag-off was held back"; (c) "Enter held pressed Bóng more than once". Vậy (b) và (c) có bảo vệ độc lập, không chỉ nhờ (a) hỏng trước. Hoàn tác `cmp` sạch.
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch press.ts): M1 (bỏ `if (!held) return`) HỎNG 2 unit và e2e (a); M2 (điều kiện theo `echoUntil` thay `held`) HỎNG unit "covers its own click when a press held past POINTER_HOLD_MAX_MS ends"; M3 (bỏ `pointerleave`) HỎNG unit và e2e (b); M4 (bỏ `keydown`) HỎNG unit và e2e (c); M5 (chặn cả Enter không lặp) HỎNG unit, test "buttons (keyboard): Enter on a focused button presses it once..." và e2e T97; M6 (bỏ `held = true`) HỎNG 3 unit và e2e (b).
-- Cảm ứng (CDP `Input.dispatchTouchEvent` trên context `hasTouch`/`isMobile` 390x844, spec tạm đã xoá, 3/3 lần): chạm giữ nút Bóng, kéo ngón ra `.hud-status` rồi nhả: hành động chạy đúng một lần (đếm 1 lúc đang giữ, 1 sau khi nhả, không chạy lại lúc ngón rời nút vì cảm ứng được bắt vào nút nên không có `pointerleave` lúc kéo); sau 1 s Enter trên nút đang focus vẫn bấm (đếm 2), tức không bị chặn sai. `tap()` rồi Enter sau 1 s cũng cho 1 rồi 2. Đọc code: `pointerleave` của cảm ứng đến sau `pointerup`, lúc đó `held` đã `false` nên `ends` thoát sớm, không kéo dài cửa sổ 800 ms.
-- Ràng buộc: sản phẩm chỉ đổi `press.ts` (và test, docs); không đổi giao thức/schema/keyboard.ts; .claude, CLAUDE.md, package-lock.json không đổi; không worktree, không `git stash`, không tiến trình nền, cổng 2567 trống. Không thêm hay sửa test ở vòng này.
+## Kiểm thử vòng 1 (T96b): PASS
+- typecheck ✓ (không cảnh báo mới)   test ✓ (906, 57 file)   build ✓   e2e (không chạy: không đổi code sản phẩm, chỉ `imports.test.ts` và một dòng tài liệu)   photo3d (không chạy)
+- Ổn định: `imports.test.ts` chạy lặp 3 lần, 4/4 mỗi lần.
+- P1 (file thử `zz_probe.ts` trong shared/src, đã xoá): `tsc -p packages/shared` báo cả bốn: TS2591 `node:fs`, TS2339 `env`, TS2339 `glob`, TS2339 `hot` (trên bản T96 chỉ báo `node:fs`).
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch imports.test.ts và combat.ts): M1 (T96: `combat.ts` import `ALPHA` ở cấp module) HỎNG "has no import cycle..." ("alphas.ts → combat.ts → alphas.ts"), nên Vite vẫn biến đổi `glob` dù `import.meta` bị ép kiểu; M2 (thêm lại `reference types="vite/client"`) `tsc -p packages/shared` báo TS2578 Unused '@ts-expect-error'; M3 (regex bắt buộc `from`) HỎNG "reads every form..." và "finds a cycle made by a bare import..."; M4 (luật chỉ-kiểu cũ) HỎNG "reads every form..."; M5 (bỏ `continue` file test) HỎNG "leaves test files out".
+- Ràng buộc: chỉ đổi file test và tài liệu; không `git stash`, không worktree, không tiến trình nền; .claude, CLAUDE.md, package-lock.json không đổi.

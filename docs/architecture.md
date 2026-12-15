@@ -34,7 +34,7 @@ packages/shared: dữ liệu JSON + logic thuần, cả hai bên cùng import
 | `crafting.ts` + `data/recipes.json` | Chế tạo, nâng trại (`craftBlocker` dùng chung client/server) |
 | `wardrobe.ts` + `data/wearables.json` | Ngoại hình, quần áo, mũ, vũ khí (chống rét/nắng, giáp, sát thương, tầm) |
 | `daycycle.ts`, `climate.ts` | Ngày đêm, lạnh/nóng theo vùng |
-| `boss.ts`, `alphas.ts`, `wildSkill.ts` | Trùm Vua Đá Boulderhorn; 6 thú đầu đàn và lãnh địa (`alphaLairs`); `palName` (tên kèm "đầu đàn", dùng chung); `wildSkill.ts`: cấp và xác suất chiêu của thú hoang, hàm thuần (`wildCastLevel` cho thú thường, đầu đàn, trùm; `wildTriesSkill` + `WILD_SKILL_CHANCE`), dùng ở `systems/movement.ts` và `Skills.wildSkill`; module riêng để `combat.ts` không import `alphas.ts` (vốn import `combat.ts`; `imports.test.ts` canh vòng import trong shared, T96) |
+| `boss.ts`, `alphas.ts`, `wildSkill.ts` | Trùm Vua Đá Boulderhorn; 6 thú đầu đàn và lãnh địa (`alphaLairs`); `palName` (tên kèm "đầu đàn", dùng chung); `wildSkill.ts`: cấp và xác suất chiêu của thú hoang, hàm thuần (`wildCastLevel` cho thú thường, đầu đàn, trùm; `wildTriesSkill` + `WILD_SKILL_CHANCE`), dùng ở `systems/movement.ts` và `Skills.wildSkill`; module riêng để `combat.ts` không import `alphas.ts` (vốn import `combat.ts`; `imports.test.ts` canh vòng import trong shared, T96; đọc nguồn bằng `import.meta.glob` ép kiểu tại chỗ, không có `vite/client`, để kiểu của Vite không thành toàn cục khi `tsc -p packages/shared`, và một dòng `@ts-expect-error` chốt điều đó, T96b) |
 | `rewards.ts`, `treasure.ts`, `quests.ts` | Phần thưởng, rương báu, chuỗi 17 nhiệm vụ |
 
 ## packages/server
