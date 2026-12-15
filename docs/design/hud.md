@@ -224,7 +224,7 @@ Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng
 
 ## Thông báo (toast)
 
-**Chỗ hiện.** Thông báo hết giờ hay bị thay thì mờ đi tại chỗ trong 0,2 giây nhưng không giữ chỗ: cái mới hiện ngay ở ô của nó, cái còn lại lên ngay (T31). Ngay dưới ô nhiệm vụ (hoặc dưới thanh máu trùm khi nó thế chỗ ô nhiệm vụ), trong cột trái. Cột cao bao nhiêu thì thông báo tự xuống theo, nên không bao giờ đè lên các ô của cột, các nút bên phải hay bản đồ. Rộng theo cột, desktop tối đa 420 px. Chữ đậm 15 px (điện thoại 13 px) trên nền đen mờ. Thông báo quan trọng có viền vàng bên trái.
+**Chỗ hiện.** Ngay dưới ô nhiệm vụ (hoặc dưới thanh máu trùm khi nó thế chỗ ô nhiệm vụ), trong cột trái. Cột cao bao nhiêu thì thông báo tự xuống theo, nên không bao giờ đè lên các ô của cột, các nút bên phải hay bản đồ. Rộng theo cột, desktop tối đa 420 px. Chữ đậm 15 px (điện thoại 13 px) trên nền đen mờ. Thông báo quan trọng có viền vàng bên trái. Thông báo hết giờ hay bị thay thì mờ đi tại chỗ trong 0,2 giây nhưng không giữ chỗ: cái mới hiện ngay ở ô của nó, cái còn lại lên ngay (T31).
 
 **Bao nhiêu cái cùng lúc.** Tối đa 2, xếp theo thứ tự hiện, cái mới ở dưới. Chỉ 1 cái khi:
 - điện thoại ngang (màn hình cao ≤ 520 px): để góc ngón cái trái trống cho cần điều khiển. Thông báo phải kết thúc trên mốc cao − 140 px (T18), cả trên màn chỉ cao 375 px (T61);
@@ -232,6 +232,10 @@ Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng
 - màn dọc từ 790 px trở lên mà 2 thông báo dài nhất không vừa giữa cột trái và tên mình (mục "Thông báo và tên mình khi cầm dọc").
 
 Màn hình đổi cỡ (xoay máy, thanh địa chỉ hiện hay ẩn, đổi cỡ cửa sổ) thì số chỗ được tính lại ngay. Số chỗ giảm thì cái yếu nhất đang hiện (mức thấp nhất, cùng mức thì cũ nhất) tạm rời màn hình, về hàng chờ, rồi hiện lại đủ thời gian khi có chỗ (mức thường, thấp chờ như thường, quá thì bỏ).
+- **Ca hiếm, hàng chờ đã đầy 4 cái** (T95): cái vừa về làm hàng chờ tràn. Luật tràn sẵn có (mục "Khi hết chỗ") bỏ cái yếu nhất trong hàng chờ: mức thấp nhất, cùng mức thì cái chờ lâu nhất.
+  - Cái vừa về tính giờ chờ từ lúc này, nên nó chỉ bị bỏ khi yếu hơn mọi cái đang chờ. Trên thực tế điều đó không xảy ra: thông báo mạnh hơn không phải chờ khi còn một cái yếu hơn đang hiện.
+  - Cái mất thường là một thông báo cùng mức đã chờ lâu nhất. Ví dụ 2 thông báo mức cao đang hiện, 4 cái mức cao đang chờ, rồi xoay máy: cái chờ lâu nhất bị bỏ và không bao giờ hiện, còn cái vừa về xếp cuối hàng.
+  - Chấp nhận, vì cần 6 thông báo mức cao gần như cùng lúc. Đây cũng là luật đã áp dụng cho thông báo mới tới khi hàng chờ đầy.
 
 Từ T100b, cột trái đổi cỡ mà màn hình không đổi cỡ cũng làm vậy: số chỗ được tính lại ở khung hình kế tiếp (T100c; người chơi không thấy khác), và thông báo thừa về hàng chờ. Ví dụ: ô nhiệm vụ sang một nhiệm vụ dài hơn, hay ô trạng thái xuống dòng. Trước T100b, thông báo đang hiện không bị cắt, nên có thể tụt xuống đè tên mình.
 - Thanh trùm hiện hay ẩn không làm cột đổi cỡ, vì chỗ của ô nhiệm vụ được giữ (mục "Thanh máu trùm"). Nên đến gần, đi xa hay hạ trùm không làm thông báo nào chớp tắt.
@@ -255,13 +259,15 @@ Lý do: số chỗ chỉ tính theo chiều cao màn hình. Nó không tính tai
 
 **Luật:** màn dọc cao ≥ 790 px chỉ hiện 2 thông báo khi **2 thông báo dài nhất vừa giữa cột và tên mình, cách tên ít nhất 4 px**:
 - chỗ bắt đầu thông báo: đo thật trên màn, ngay dưới chỗ của ô nhiệm vụ. Từ T100b, khi thanh máu trùm ở trong cột, chỗ đó cao bằng ô nhiệm vụ hoặc thanh, cái nào cao hơn. Nhờ vậy tai thỏ và ô nhiệm vụ cao bao nhiêu đều đã được tính;
-- mép trên tên mình: tính lúc đứng yên, theo chiều cao màn hình, độ phóng của camera và chiều cao nhân vật lúc này (tóc, mũ). **Luôn coi như đang bị thương** (có thanh máu dưới tên), vì lúc đánh nhau thanh máu hiện, ẩn liên tục, và lúc đó lại nhiều thông báo nhất. Từ T63, nhãn khác không bao giờ đẩy tên mình lên (`docs/design/pals.md`, mục "Nhãn tên và thanh máu"), nên lúc đứng yên tên mình nằm đúng chỗ đã tính;
+- mép trên tên mình: tính lúc đứng yên, theo chiều cao màn hình, độ phóng của camera và chiều cao nhân vật lúc này (tóc, mũ). **Luôn coi như đang bị thương** (có thanh máu dưới tên), vì lúc đánh nhau thanh máu hiện, ẩn liên tục, và lúc đó lại nhiều thông báo nhất. Từ T63, nhãn khác không bao giờ đẩy tên mình lên (`docs/design/pals.md`, mục "Nhãn tên và thanh máu"), nên lúc đứng yên tên mình nằm đúng chỗ đã tính.
+  - Chiều cao màn hình và độ phóng đọc từ cỡ khung game ngay lúc tính, không đợi lớp vẽ đổi cỡ (T95). Lớp vẽ chỉ đổi cỡ ở khung hình sau sự kiện đổi cỡ, nên trước T95 lần tính lúc đổi cỡ dùng cỡ cũ.
+  - Ví dụ: thanh địa chỉ hiện ra làm màn thấp đi mà cột không đổi cỡ. Lần tính dùng cỡ cũ thì vẫn cho 2 chỗ, và thông báo thứ hai đè tên mình tới khi hết giờ;
 - mỗi thông báo coi như cao 61 px (3 dòng chữ 13 px, cái dài nhất), cách nhau 4 px.
 
 Không vừa thì chỉ 1 cái; cái thứ hai chờ, như khi cầm ngang. Số chỗ được tính lại:
 - mỗi khi có thông báo mới;
 - mỗi 250 ms trong lúc có thông báo đang chờ;
-- khi màn hình đổi cỡ (T31);
+- khi màn hình đổi cỡ (T31), ngay trong sự kiện đổi cỡ, với cỡ mới (T95);
 - từ T100b, cả khi cột trái đổi cỡ.
 
 Số chỗ giảm thì thông báo thừa về hàng chờ. Màn ngang và desktop không cần đo gì.

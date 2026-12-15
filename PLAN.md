@@ -1,153 +1,164 @@
-# PLAN: T100c Dọn nhỏ sau T100b
+# PLAN: T95 Dọn nhỏ sau T31
 
-Code đọc ở `f84fc7e`. Nguồn:
-- dòng T100c trong `TASKS.md`;
-- `git show 67ef400:REVIEW.md` (T100b), góp ý 1, 2, 3;
-- `git show 604dbba:REVIEW.md` (T94b), hai góp ý về test sảnh.
+Code đọc ở `b7e5a1a`. Nguồn:
+- dòng T95 trong `TASKS.md`;
+- `git show e101d4d:REVIEW.md` (T31), góp ý 1-4;
+- `git show 067edfd:REVIEW.md` (T100c), góp ý về `architecture.md`.
 
-Một vòng coder, một commit. Chỉ client và test, không đổi server, schema, message hay `ToastQueue`. `docs/design/hud.md` (đoạn "Từ T100b, cột trái đổi cỡ…") đã được game-designer sửa.
+Một vòng coder, một commit. `docs/design/hud.md` đã được game-designer sửa cho cả 3 mục thiết kế (xem "Đối chiếu").
 
 ## Mục tiêu
 
-- **Bỏ sự kiện lỗi trên `window`.** Khi cột trái đổi cỡ trong lúc có thông báo, trình duyệt không còn phát `error` "ResizeObserver loop completed with undelivered notifications". Hiện nó vô hại, nhưng sẽ thành nhiễu khi thêm báo lỗi (`window.onerror`, Sentry).
-- **Chú thích khớp luật mới** (`shrink` cả khi cột trái đổi cỡ).
-- **Hai test e2e chặt hơn:** câu cuối của E2, và test sảnh không tải lại.
+- **Đếm đúng ngay lúc đổi cỡ.** Màn dọc thấp đi mà cột trái không đổi cỡ (thanh địa chỉ hiện ra, cửa sổ thấp đi) thì số chỗ thông báo được tính bằng cỡ mới ngay lúc đổi cỡ. Không còn thông báo thứ hai đè tên mình tới khi hết giờ.
+- **Dọn còn lại:** tài liệu đọc dễ hơn, ca tràn hàng chờ được ghi rõ, test server tách đôi.
 
-Người chơi không thấy khác: thông báo thừa vẫn về hàng chờ, chỉ chậm hơn một khung hình.
+## Đối chiếu từng mục với code hiện tại
+
+### (1) Đo lại sau `resize`: còn đúng, và cờ T100c không giải quyết được
+
+**Nguồn trễ thật.** `toastRoom` trên màn dọc ≥ 790 px đọc hai thứ:
+- **Chỗ bắt đầu thông báo:** đo DOM, nên luôn mới. Thanh trùm từ T100b chỉ còn do CSS đặt chỗ, không có `fit` tính bằng JS.
+- **Mép trên tên mình:** `restingNameTop(stage.height, stage.camera.zoom, …)` (`hudBridge.ts:56-58`). Hai số này chỉ đổi trong `Stage.resize()`, chạy từ sự kiện `resize` của renderer PixiJS. `ResizePlugin` của PixiJS 8.22 nghe `resize` của cửa sổ rồi mới đổi cỡ trong một `requestAnimationFrame` (`node_modules/pixi.js/lib/app/ResizePlugin.mjs:29-34`). Vì vậy, trong listener `resize` của `Hud`, `stage.height` và `zoom` vẫn là cỡ cũ.
+
+**Vì sao cờ `columnResized` của T100c không đủ:**
+- Cờ chỉ được đặt khi `.hud-left` đổi cỡ. Cột neo trên, rộng theo `100vw`, không có gì theo chiều cao. Đổi cỡ chỉ theo chiều cao (thanh địa chỉ, bàn phím ảo, kéo cửa sổ) không làm cột đổi cỡ, nên cờ không bao giờ được đặt.
+- Khi xoay máy, cột thường đổi rộng nên cờ có được đặt. Đó là lý do lỗi này chỉ còn ở ca đổi chiều cao.
+
+**Vì sao "đặt cờ trong listener `resize`" cũng không đủ.** Thứ tự trong khung N, khi sự kiện `resize` tới:
+1. Listener `resize` chạy (đặt cờ).
+2. Các callback `requestAnimationFrame` chạy theo thứ tự đăng ký. Ticker PixiJS đã đăng ký từ khung trước (`Ticker.mjs:128`), nên chạy trước: `tickToasts` đọc cờ ngay lúc này, vẫn với `stage.height` cũ.
+3. Sau đó mới tới `ResizePlugin.resize()` vừa xếp hàng.
+
+Cờ bị tiêu ở khung N với cỡ cũ. Muốn dùng cờ thì phải đặt nó trong sự kiện `resize` của renderer, tức thêm một đường nữa. Bố cục và chỗ thông báo không phụ thuộc lớp vẽ, nên đường đó là thừa.
+
+**Lỗi thấy được** (ví dụ 390 px rộng, ô nhiệm vụ 3 dòng, tóc xoăn và mũ phù thủy):
+- Ở 390×915, 2 thông báo vừa (dư khoảng 6 px trở lên).
+- Thanh địa chỉ hiện ra, màn còn 390×844: chỉ 1 vừa (E2 của T100b chứng minh 844 với ô 3 dòng là 1).
+- Lần đo lúc `resize` dùng `nameTop` của 915, cao hơn khoảng 35 px, nên vẫn cho 2. Không có gì đo lại: hàng chờ rỗng nên không có lần đo mỗi 250 ms, cột không đổi cỡ, và thông báo mới thì chưa có. Thông báo thứ hai đè tên mình khoảng 6 s, tới khi hết giờ.
+
+**Chiều ngược lại** (cao lên, dùng cỡ cũ nên đo thiếu) không cắt oan:
+- Cỡ cũ đã vừa với số thông báo đang hiện, nên `shrink` không bớt gì.
+- Chỉ chậm hiện cái đang chờ, và lần đo mỗi 250 ms (có hàng chờ) đã sửa việc đó.
+
+**Quyết định: đọc cỡ khung game ngay lúc tính, không đo lại ở khung sau.**
+- `nameTop` dùng `clientHeight`/`clientWidth` của phần tử cha của canvas (`#game`). Đó chính là thứ `ResizePlugin` sẽ đọc (`resizeTo: parent`), cùng `Stage.zoomFor`.
+- Lần đo trong listener `resize` có sẵn (T31) thành đúng ngay. Không cần cờ hay khung sau, và mọi lần đo khác (`showToast`, mỗi 250 ms) cũng hết lệch.
+- Chi phí: `toastFit` đã ép bố cục bằng `getBoundingClientRect`, nên đọc thêm `clientHeight` không tốn thêm lần bố cục nào. Không gọi mỗi khung.
+- Khoảng một khung, lúc tên mình còn vẽ theo cỡ cũ, thì số chỗ đã tính theo cỡ mới. Đúng ý: luật là "lúc đứng yên ở cỡ màn hiện tại".
+- **Đã cân nhắc:**
+  - (a) Đặt cờ trong `resize` của cửa sổ: không đủ (xem trên).
+  - (b) Đặt cờ trong `resize` của renderer, đếm ở khung sau: được, nhưng lần đo ngay lúc `resize` vẫn sai trong một khung, và thêm một đường gọi từ `Game` sang `Hud`.
+
+### (2) `hud.md`: ca hàng chờ đầy — đã ghi, và sửa lại cách hiểu
+
+Tôi chạy thử `ToastQueue` bằng `tsx`:
+- 6 thông báo mức cao: hiện `[A, B]`, chờ `[C, D, E, F]`.
+- `shrink` xuống 1 chỗ: hiện `[B]`, chờ `[D, E, F, A]`.
+
+Cái **vừa về chờ (A) được giữ**, vì giờ chờ của nó tính từ lúc này. Cái bị bỏ là **C, cái chờ lâu nhất**. Cái vừa về chỉ bị bỏ khi nó yếu hơn mọi cái đang chờ, mà điều đó không xảy ra: thông báo mạnh hơn không phải chờ khi còn một cái yếu hơn đang hiện. `hud.md` (đoạn "Màn hình đổi cỡ…") đã ghi đúng như vậy.
+
+Bước 3 thêm một unit test giữ hành vi này.
+
+### (3) Câu "mờ tại chỗ": đã chuyển
+
+Câu này đã được chuyển xuống cuối đoạn **Chỗ hiện** trong `hud.md`.
+
+### (4) Tách test server chữ phần thưởng trùm: còn nguyên
+
+Test ở `packages/server/src/rooms/GameRoom.test.ts:2082`. Bước 4.
+
+### (5) `architecture.md`, vế "ghim `top`/`width`" sau mệnh đề T100c: còn nguyên
+
+Bước 5.
+
+### Góp ý 5 của T31
+
+"`toasts.spec.ts` có bản chép helper" là việc của T16, không thuộc T95.
 
 ## Phạm vi
 
 **Làm:**
-- `packages/client/src/ui/hud.ts`
-- `packages/client/src/ui/toastQueue.ts` (chỉ chú thích)
-- `tests/e2e/multiplayer.spec.ts` (E1, E2)
-- `tests/e2e/reconnect.spec.ts` (test sảnh)
+- `packages/client/src/game/stage.ts`, `packages/client/src/game/hudBridge.ts`
+- `packages/client/src/ui/hud.ts` (chỉ chú thích)
+- `packages/client/src/ui/toastQueue.test.ts`
+- `packages/server/src/rooms/GameRoom.test.ts`
+- `tests/e2e/multiplayer.spec.ts`
 - `docs/architecture.md`
 
 **Không làm:**
-- Không đổi luật đếm chỗ (`toastRoom`), CSS hay logic `ToastQueue`.
-- Không đổi listener `resize` của cửa sổ.
-- Không sửa góp ý 4 của T100b (khe gấp đôi khi ô nhiệm vụ rỗng): reviewer đã ghi là không đáng sửa.
-
-## Thiết kế
-
-### 1. Dời việc vẽ lại khỏi callback `ResizeObserver`
-
-**Nguyên nhân:** callback gọi `layoutChanged`, tức `measureSlots` → `shrink`/`update` → `renderToasts`. `renderToasts` sửa DOM trong `.hud-left` ngay trong lượt giao thông báo của `ResizeObserver`. Phần tử bị đổi cỡ lần nữa ở cùng lượt, nên trình duyệt hoãn thông báo đó và phát `error` trên `window`.
-
-**Cách sửa: cờ cho `tickToasts`, không dùng `requestAnimationFrame`.**
-- `ResizeObserver` chỉ đặt `this.columnResized = true`.
-- `tickToasts` (gọi mỗi khung từ `Game`, `Game.ts:418`) thấy cờ thì xoá cờ, rồi làm việc `layoutChanged` vẫn làm.
-- Vì sao chọn cờ:
-  - Không cấp phát gì: callback là một arrow tạo một lần trong constructor, chỉ gán boolean.
-  - Không thêm vòng `requestAnimationFrame` riêng: mọi thay đổi thông báo theo khung đã nằm ở `tickToasts`.
-  - `tickToasts` chạy trong ticker của PixiJS (một callback `requestAnimationFrame`), tức trước bước bố cục của khung đó. Thay đổi DOM ở đó được `ResizeObserver` thấy ở lượt đầu, không thành "loop".
-- Callback mới không đổi DOM, nên không còn lỗi. Lần đổi cỡ do `renderToasts` gây ra chỉ đặt cờ lần nữa. Khung sau đếm lại và không đổi gì: số chỗ không phụ thuộc số thông báo (reviewer T100b, điểm 2).
-
-**Listener `resize` của cửa sổ vẫn gọi ngay**, vì:
-- sự kiện `resize` không nằm trong lượt `ResizeObserver`, nên không gây lỗi;
-- giữ nguyên các mốc 1000 ms của test xoay máy T31 (`toasts.spec.ts:95,112,114`).
-
-Khi cửa sổ đổi cỡ mà cột cũng đổi cỡ, khung sau đếm lại một lần nữa. Vô hại: lần đó chỉ đọc bố cục trên màn dọc ≥ 790 px, và thường không đổi gì.
-
-**Độ trễ:** thêm đúng một khung so với trước.
-- Probe T100b đo khoảng 30 ms từ lúc chữ nhiệm vụ đổi tới lúc thông báo về hàng chờ.
-- Dù Chromium vẽ WebGL bằng phần mềm (một khung có thể tới khoảng 100-200 ms khi 2 worker), vẫn còn dư xa so với `expect.poll` 1500 ms của E2.
-- Không đổi mốc 1500 ms: mốc đó là thứ bắt M4 của T100b (đợi 5 s thì thông báo tự hết giờ).
-
-**Tab ẩn:** khi tab ẩn, `requestAnimationFrame` dừng, nên cờ chờ tới khi tab hiện lại. Không sao: lúc đó thông báo cũng không hết giờ hay hiện thêm (cũng do `tickToasts`), và không ai nhìn.
-
-### 2. Chú thích theo luật mới
-
-"`shrink` chỉ khi màn hình đổi cỡ" thành "`shrink` chỉ khi màn hình hoặc cột trái đổi cỡ". Chi tiết ở bước 2 và 4 dưới đây.
-
-### 3. Câu cuối của E2
-
-`toContainText("Hạ được trùm")` trên `.hud-toasts` cũng khớp với phần tử `.out` đang mờ (còn trong DOM 200 ms). Câu kiểm phải nhắm thông báo đang hiện thật.
-
-### 4. Test sảnh không tải lại
-
-- **Chờ `#join-btn:enabled`, không chờ `#lobby` hiện.** `#lobby` có sẵn trong HTML trước khi `main.ts` chạy. Nút "Vào chơi" mở khoá thì `main.ts` đã chạy xong, nên listener `pageshow` ở cấp module chắc chắn đã gắn.
-- **Đếm `framenavigated` của khung chính, không đếm `load`.** Nó thấy việc tải lại sớm hơn khoảng 25 ms (reviewer T94b đo 23-44 ms, còn `load` là 43-60 ms).
-- **Chỗ cần lưu ý:** `framenavigated` cũng đếm `history.replaceState`. Sảnh ở `/` chưa bấm gì thì không gọi `setAddress` nào (`main.ts`: `setAddress` chỉ gọi từ `rememberWorld`, `dropWorldFromAddress`, nút quay lại). Vì vậy đếm này không báo nhầm.
-- Nếu tester thấy nó báo nhầm, không được nới test: ghi lại `frame.url()` của lần đếm để chẩn đoán.
+- Không đổi `toastRoom`, `ToastQueue`, CSS, server, schema hay message.
+- Không đổi cờ `columnResized` hay listener `resize` (cả hai vẫn cần).
 
 ## Kế hoạch triển khai
 
-**1. `packages/client/src/ui/hud.ts`**
-- Thêm trường kèm JSDoc tiếng Anh:
-  ```ts
-  /** The left column changed size since the last frame: `tickToasts` counts the places again (T100c). */
-  private columnResized = false;
-  ```
-- Dòng 140: `new ResizeObserver(() => { this.columnResized = true; }).observe(this.left);`.
-- Sửa chú thích dòng 139 thành ý: "The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b). Only a flag here: changing the toasts inside the observer's callback resizes the column again in the same pass, and the browser reports a 'ResizeObserver loop' error on `window` (T100c)."
-- `layoutChanged` nhận thời điểm: `private layoutChanged(now: number)`, bỏ dòng `const now = performance.now();`. Listener `resize` (dòng 138) gọi `this.layoutChanged(performance.now())`.
-- `tickToasts`:
-  ```ts
-  tickToasts(now: number) {
-    if (this.columnResized) {
-      this.columnResized = false;
-      this.layoutChanged(now);
-      return;
-    }
-    // (two existing lines unchanged)
-  }
-  ```
-  `layoutChanged` đã gồm `measureSlots`, `shrink` và `update`, nên `return` không bỏ sót việc gì của khung. `now` của `tickToasts` cùng đồng hồ với `performance.now()`, vì `update`/`push` của cùng hàng đợi đã dùng chung hai nguồn.
-- Sửa JSDoc của `measureSlots` (dòng 301-303): "…when the screen is resized (T31) and, on the next frame, when the left column changes size (T100b, T100c)."
-- Sửa JSDoc của `tickToasts`: "Call every frame: counts the places again after the left column changed size, expires toasts and shows waiting ones (does nothing when idle)."
-
-**2. `packages/client/src/ui/toastQueue.ts`** (chỉ chú thích)
-- JSDoc lớp, dòng 84: "`shrink` (the screen was resized)" thành "`shrink` (the screen or the HUD's left column changed size, so fewer fit)".
-- JSDoc `shrink`, dòng 147: "The screen got smaller:" thành "Fewer toasts fit (the screen got smaller, or the left column grew):".
-
-**3. `tests/e2e/multiplayer.spec.ts`**
-- Helper cấp module, đặt cạnh `BOSS_QUEST`, có JSDoc:
+**1. `packages/client/src/game/stage.ts`**
+- Lưu phần tử cha trong `init`: `this.parent = parent;`, với trường `private parent: HTMLElement | undefined;` kèm JSDoc.
+- Thêm hai phương thức, JSDoc tiếng Anh:
   ```ts
   /**
-   * Counts the "ResizeObserver loop" error events the page reports on `window` from now on (T100c). They reach neither the
-   * console nor `pageerror`, so only a listener sees them. Returns a reader.
+   * The screen height (CSS px) the stage has now or takes at its next resize: its parent's, read now. `height` lags a
+   * window resize by up to a frame (PixiJS resizes in a requestAnimationFrame), which is too late for a layout rule
+   * checked in the resize event itself (the toast places, T95). Reads layout: not for every frame.
    */
-  async function watchResizeLoops(page: Page): Promise<() => Promise<number>> {
-    await page.evaluate(() => {
-      (window as any).__resizeLoops = 0;
-      window.addEventListener("error", (e) => {
-        if (/ResizeObserver loop/.test(e.message)) (window as any).__resizeLoops++;
-      });
-    });
-    return () => page.evaluate(() => (window as any).__resizeLoops as number);
+  liveHeight(): number {
+    return this.parent ? this.parent.clientHeight : this.height;
+  }
+
+  /** The camera zoom for `liveHeight` and the parent's width now (see `liveHeight`). Reads layout: not for every frame. */
+  liveZoom(): number {
+    return this.parent ? Stage.zoomFor(this.parent.clientWidth, this.parent.clientHeight) : this.camera.zoom;
   }
   ```
-  `Page` đã được import trong file thì dùng, chưa có thì thêm `type Page` vào import `@playwright/test`.
-- **E1** ("toasts (upright phone, notch): beating the boss…", dòng 3281):
-  - ngay sau `page.waitForFunction(... frames > 0)`: `const resizeLoops = await watchResizeLoops(page);`;
-  - cuối test: `expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);`.
-- **E2** ("toasts (upright phone 390×844): when the column grows…", dòng 3337):
-  - gắn như E1;
-  - thay câu cuối (dòng 3374) bằng:
-    ```ts
-    await expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 });
-    ```
-  - rồi `expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);`.
-  - Câu kiểm lỗi đặt sau khi thông báo đã quay lại: lúc đó đã đi qua cả `shrink` lẫn `update` hiện thông báo chờ, hai lúc từng gây lỗi.
+- Không đổi `resize()`, `width`/`height` hay `camera.zoom`: vẽ vẫn theo PixiJS.
 
-**4. `tests/e2e/reconnect.spec.ts`**, test "a lobby that has not joined a world does not reload…" (dòng 436)
-- Dòng 438 thành `await page.locator("#join-btn:enabled").waitFor();`.
-- Dòng 439-440 thành:
-  ```ts
-  // A reload shows first as a navigation of the main frame (about 25 ms before "load"). The lobby at "/" changes no address
-  // by itself (no replaceState), so every navigation counted here is a reload.
-  let navigations = 0;
-  page.on("framenavigated", (frame) => frame === page.mainFrame() && navigations++);
-  ```
-- Dòng 444 thành `expect(navigations).toBe(0);`.
-- Dòng 445 thành `await expect(page.locator("#join-btn")).toBeEnabled();`.
-- Giữ nguyên lời chờ 500 ms và chú thích của nó: kiểm "không có gì xảy ra" thì không có trạng thái nào để chờ (reviewer T94b, điểm 3).
+**2. `packages/client/src/game/hudBridge.ts`**, dòng 56-58:
+```ts
+return me ? restingNameTop(this.game.stage.liveHeight(), this.game.stage.liveZoom(), me.height) : undefined;
+```
+- Chú thích dòng 55 thêm ý: "the screen's size as it is now, not as the stage last drew it: in a resize event the stage still has the old one (T95)".
+- `hud.ts`: chú thích dòng 139 (listener `resize`) thêm "(with the new size at once: the name's place reads the game's box, not the stage, T95)". Code không đổi.
+
+**3. `packages/client/src/ui/toastQueue.test.ts`**, trong `describe("shrink")` thêm:
+```ts
+it("with the waiting line full, the toast sent back is kept and the one waiting longest is dropped (T95)", ...)
+```
+- `places = { room: 2 }`; đẩy 6 cái mức cao `A`…`F` ở `0, 10, …, 50`.
+- Kiểm: hiện `["A", "B"]`, chờ `C D E F`.
+- `places.room = 1`, `shrink(100)`.
+- Kiểm: hiện `["B"]`, `waiting.map((w) => w.text)` là `["D", "E", "F", "A"]`, và `A` có `at` 100.
+
+**4. `packages/server/src/rooms/GameRoom.test.ts`** (`describe("boss")`, dòng 2082)
+- Đưa `bossItems`, `sums` và `defeat` lên cấp `describe("boss")`, đặt ngay trước hai `it` mới. Thêm JSDoc cho `defeat`: "Beats the boss with these boss wearables already owned; returns the reward notice's text, checked for kind and no-break spaces."
+- Tách thành:
+  - `it("the boss reward notice says the resources, each icon held to its number by a no-break space, when nothing is left to win", …)`: câu kiểm hiện ở dòng 2106.
+  - `it("the boss reward notice names the one item left to win after the resources", …)`: câu kiểm ở dòng 2109-2110.
+- Bỏ `await colyseus.cleanup();` giữa hai trường hợp: `afterEach` chung (dòng 135) đã dọn.
+- Không đổi câu kiểm nào.
 
 **5. `docs/architecture.md`**, dòng 118 (mục `toastQueue.ts`)
-- "`shrink` chỉ khi màn hình đổi cỡ đưa thông báo thừa về hàng chờ" thành "`shrink` chỉ khi màn hình hoặc cột trái đổi cỡ, đưa thông báo thừa về hàng chờ".
-- Ngay sau "(`layoutChanged`, `resize` và `ResizeObserver`, T100b)" thêm: "; `ResizeObserver` chỉ đặt cờ, `tickToasts` đếm lại ở khung sau, vì đổi DOM trong callback làm trình duyệt báo lỗi 'ResizeObserver loop' trên `window` (T100c)".
+- Đưa "và ghim `top`/`width` cho thông báo đang mờ" lên ngay sau "(`layoutChanged`, `resize` và `ResizeObserver`, T100b)", rồi mới tới mệnh đề T100c. Đoạn thành:
+  > `hud.ts` đếm lại chỗ thông báo khi cửa sổ hoặc cột trái đổi cỡ (`layoutChanged`, `resize` và `ResizeObserver`, T100b) và ghim `top`/`width` cho thông báo đang mờ; `ResizeObserver` chỉ đặt cờ, `tickToasts` đếm lại ở khung sau, vì đổi DOM trong callback làm trình duyệt báo lỗi "ResizeObserver loop" trên `window` (T100c); mép trên tên mình đọc cỡ khung game ngay lúc tính (`Stage.liveHeight`/`liveZoom`), vì PixiJS chỉ đổi cỡ lớp vẽ ở khung sau (T95); …
+- Nếu `architecture.md` có mục `stage.ts`, thêm `liveHeight`/`liveZoom` vào đó.
+
+**6. `tests/e2e/multiplayer.spec.ts`**, test mới **E3**, đặt ngay sau E2 ("…when the column grows under two toasts…", dòng 3337):
+
+```
+test("toasts (upright phone): when the screen gets shorter and the column does not change, the toast that no longer fits goes back to wait at once", …)
+```
+
+1. `test.slow()`. `join(browser, "Hiệp", "/", { viewport: { width: 390, height: 915 }, hasTouch: true, isMobile: true })`, `waitForWorld`, chờ `frames > 0`.
+2. Chuẩn bị như E2: `debug:givePal emberpup 8` (chờ `companions.size` 1), `debug:wardrobe`, `setLook curly`, `equip wizardhat`, rồi `expect.poll` ra `"curly wizardhat"`.
+3. `debug:quest { index: 3 }`, chờ `.hud-quest` có "Hái 3 bụi quả". Chờ `.hud-toasts > .toast` về 0 (hạn 20 s).
+4. Ghi cỡ cột: `const column = () => page.locator(".hud-left").evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });` và `const before = await column();`.
+5. Đẩy `LONGEST_TOASTS` mức cao như E2. `expect(.toast:not(.out)).toHaveCount(2)`, kèm thông điệp "two fit at 390×915". Nếu không vừa thì test này không còn đo đúng ca; tester chọn chiều cao khác, xem Rủi ro.
+6. `await page.setViewportSize({ width: 390, height: 844 });`
+7. Kiểm `expect(await column(), "the column changed size: the test no longer isolates the resize path").toEqual(before)`. Nếu cột đổi cỡ thì cờ T100c đã che lỗi và test không chứng minh gì.
+8. `await expect.poll(() => page.locator(".hud-toasts > .toast:not(.out)").count(), { timeout: 1500 }).toBe(1);`
+   - Mốc 1500 ms giống E2: thông báo dài sống khoảng 6 s. Đợi 5 s thì "hết giờ tự nhiên" sẽ làm đột biến lọt.
+9. Chờ camera yên (như E2), `nameAndToasts`, rồi `gap ≥ 2` với thông điệp "toast on my name after the screen got shorter".
+10. Cái về chờ quay lại: `expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 })`.
+
+**Trước khi sửa:** coder hoặc tester chạy E3 trên code cũ (chưa làm bước 1-2) và ghi vào PROGRESS.md rằng nó hỏng ở bước 8 (còn 2 thông báo).
 
 ## Giao thức
 
@@ -155,35 +166,36 @@ Không đổi `schema.ts`, `messages.ts` hay `Profile`.
 
 ## Test
 
-- **Unit:** không đổi. `ToastQueue` chỉ đổi chú thích.
-- **E2E:**
-  - E1, E2 có thêm câu kiểm lỗi; E2 có câu cuối chặt hơn; test sảnh dùng `framenavigated`.
-  - Chạy:
-    1. `npx playwright test tests/e2e/multiplayer.spec.ts -g "beating the boss while two toasts|when the column grows" --repeat-each 5 --workers=2`
-    2. `npx playwright test tests/e2e/reconnect.spec.ts -g "has not joined a world"`
-    3. `npx playwright test tests/e2e/toasts.spec.ts` (T31, các mốc 1000 ms của cửa sổ)
-    4. `npm run test:e2e`
+**Lệnh:**
+- `npx vitest run packages/client/src/ui/toastQueue.test.ts packages/server/src/rooms/GameRoom.test.ts -t "shrink|boss reward"`
+- `npx playwright test tests/e2e/multiplayer.spec.ts -g "screen gets shorter|column grows|beating the boss while two" --repeat-each 5 --workers=2`
+- `npx playwright test tests/e2e/toasts.spec.ts` (T31 xoay máy, mốc 1000 ms)
+- typecheck, `npm test`, build, `npm run test:e2e`
 
 **Đột biến (tester chạy từng cái, rồi hoàn lại):**
 
 | Mã | Đột biến | Phải hỏng |
 |---|---|---|
-| M1 | `hud.ts`: callback `ResizeObserver` gọi lại `this.layoutChanged(performance.now())` ngay (như HEAD) | E2 ở "a 'ResizeObserver loop' error on window". Tester ghi thêm E1 có hỏng không (reviewer T100b chỉ đo trên đường E2), không bắt buộc. |
-| M2 | `hud.ts`: `tickToasts` bỏ nhánh `columnResized` (cờ được đặt nhưng không ai đọc) | E2 ở `expect.poll` 1500 ms (thông báo thừa không về hàng chờ) |
-| M3 | Đặt lại câu cuối của E2 về `.hud-toasts` + `toContainText`, đồng thời `shrink` không đưa thông báo về hàng chờ (`toastQueue.ts`: bỏ dòng `this.enqueue(gone.text, gone.level, now);`) | Câu mới hỏng ("Hạ được trùm" không bao giờ hiện lại). Ghi xem câu cũ có lọt không, để thấy sự khác nhau; không bắt buộc. |
-| M4 | `main.ts`: bỏ điều kiện `if (joinedAWorld)` (sảnh cũng tải lại) | Test sảnh, ở `expect(navigations).toBe(0)` |
+| M1 | `hudBridge.ts`: quay về `stage.height`/`stage.camera.zoom` | E3 bước 8 (còn 2 thông báo) |
+| M2 | `hud.ts`: bỏ listener `resize` của cửa sổ | E3 bước 8 (không ai đếm lại). Test xoay máy T31 cũng có thể hỏng; ghi lại. |
+| M3 | `stage.ts`: `liveHeight` trả `this.height` (giữ `liveZoom`) | E3 bước 8 (zoom không đổi khi chỉ chiều cao đổi, nên chỉ chiều cao quyết định) |
+| M4 | `toastQueue.ts` `shrink`: `this.enqueue(gone.text, gone.level, gone.shownAt)` thay cho `now` | Unit T95 ("A" bị bỏ thay cho "C") |
+| M5 | `GameRoom.test.ts`: trong trường hợp "nothing left", đổi `sums` mong đợi (ví dụ bỏ `\xa0` đầu) | Chỉ `it` đó hỏng, `it` "one item left" vẫn chạy và qua: chứng minh đã tách |
 
 ## Tiêu chí hoàn thành
 
-- [ ] Callback `ResizeObserver` không đổi DOM, chỉ đặt cờ. `tickToasts` đếm lại ở khung sau, không tạo object mỗi khung. Listener `resize` của cửa sổ vẫn đếm ngay.
-- [ ] E1 và E2 kiểm không có lỗi "ResizeObserver loop" trên `window`. M1 làm E2 hỏng, M2 làm E2 hỏng.
-- [ ] Câu cuối của E2 nhắm `.hud-toasts > .toast:not(.out)` có chữ "Hạ được trùm".
-- [ ] Test sảnh chờ `#join-btn:enabled` và đếm `framenavigated` của khung chính. M4 làm nó hỏng.
-- [ ] JSDoc `toastQueue.ts` (lớp và `shrink`), JSDoc `hud.ts` (`measureSlots`, `tickToasts`) và `architecture.md` theo luật mới. `hud.md` đã sửa.
-- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch; `toasts.spec.ts` (T31) vẫn qua.
+- [ ] `nameTop` đọc cỡ `#game` ngay lúc tính (`Stage.liveHeight`/`liveZoom`). Vẽ không đổi.
+- [ ] E3 hỏng trên code cũ (ghi trong PROGRESS.md) và qua sau khi sửa. Cột không đổi cỡ trong E3. M1, M2, M3 làm E3 hỏng.
+- [ ] Unit T95 về hàng chờ đầy có mặt, M4 làm nó hỏng.
+- [ ] Test chữ phần thưởng trùm thành hai `it`, câu kiểm không đổi, không còn `cleanup` tay. M5 cho thấy hai `it` độc lập.
+- [ ] `architecture.md`: vế "ghim" đứng trước mệnh đề T100c, có câu T95. `hud.md` đã sửa: câu "mờ tại chỗ" ở cuối đoạn, có ca hàng chờ đầy, `nameTop` đọc cỡ hiện tại.
+- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch; `toasts.spec.ts` vẫn qua.
 
 ## Rủi ro, câu hỏi mở
 
-- **Lỗi có thể không xảy ra ở E1 trên HEAD.** Khi đó câu kiểm ở E1 chỉ là canh cửa cho sau này. Vẫn giữ: rẻ, và E1 đi qua lúc thanh trùm ẩn (cột đổi chữ nhiệm vụ).
-- **Một khung hình chậm.** Nếu E2 chập chờn ở `expect.poll` 1500 ms, tester ghi độ trễ đo được (từ lúc chữ nhiệm vụ đổi tới lúc còn 1 thông báo). Không nới mốc 1500 ms, vì nó là thứ bắt M2.
+- **Số đo của E3 là ước tính.** Dư khoảng 6 px ở 390×915 suy từ E2: 844 với ô 2 dòng thì 2 vừa; ô 3 dòng cao thêm 29 px; `nameTop` tăng `(915 − 844) / 2` = 35,5 px.
+  - Nếu ở 915 chỉ 1 vừa, tester đổi chiều cao bắt đầu (ví dụ 390×932, 390×960) rồi ghi số đo.
+  - Không đổi điểm cuối 844, vì E2 đã chứng minh ở đó chỉ 1 vừa.
+  - Không nới mốc 1500 ms.
+- **`#game` là phần tử cha của canvas** (`Game.ts:219`, `stage.init(container, …)`), cỡ `100vw × 100dvh`. Nếu sau này canvas không còn phủ cả `#game`, `liveHeight` vẫn đúng, vì nó đọc đúng thứ PixiJS đọc.
 - Không có mục "CHẶN:".
