@@ -1,37 +1,39 @@
 PASS
-# REVIEW: T94b Dọn nhỏ sau T94, vòng 1
+# REVIEW: T100c Dọn nhỏ sau T100b, vòng 1
 
 ## Kết luận
-Bản sửa đúng PLAN và gọn:
-- nút "Về sảnh" không làm gì khi màn che đã ẩn, cả `click` lẫn Space; Space khi đó không bị `preventDefault` nên về lại cho game;
-- `pageshow` chỉ được đăng ký một lần ở cấp module, kèm cờ `joinedAWorld`;
-- F3 bắt được M4 của T94, M5 và M6; B1 bắt M7 và M8; test mới của tester bắt được trường hợp tải lại vô điều kiện.
+Bản sửa đúng PLAN:
+- callback `ResizeObserver` chỉ đặt cờ `columnResized`, và `tickToasts` đếm lại ở khung sau, nên không còn đổi DOM trong lượt giao thông báo và không còn lỗi "ResizeObserver loop" trên `window`;
+- listener `resize` của cửa sổ vẫn đếm lại ngay;
+- chú thích, `architecture.md` và `hud.md` theo luật mới;
+- hai test e2e chặt hơn.
 
-Tôi đã chạy lại typecheck (sạch) và 3 test liên quan (3/3 qua), rồi đo riêng thời gian tải lại của sảnh. Không còn lỗi phải sửa.
+M1-M4 đều bị bắt. Tôi đã chạy lại typecheck (sạch) và E1, E2 cùng test sảnh: 3/3 qua. Không còn lỗi phải sửa.
 
 ## Lỗi phải sửa
 Không có.
 
 ## Góp ý không bắt buộc
-- Test "a lobby that has not joined a world…" mới chờ `#lobby` hiện. Phần tử này có sẵn trong HTML trước khi `main.ts` chạy. Test vẫn đúng vì `page.goto` đợi sự kiện `load`, mà module chạy xong trước đó, và đột biến của tester đã chứng minh test hỏng khi cần. Chờ `#join-btn:enabled` (sảnh sẵn sàng, như mọi chỗ khác) thì nói rõ điều kiện này hơn.
-- Cũng ở test đó: đếm `framenavigated` của khung chính thay cho `load` sẽ thấy việc tải lại sớm hơn khoảng 25 ms. Chỉ là cho chắc thêm, vì khoảng dư hiện đã lớn (xem điểm 3).
+- `architecture.md`: mệnh đề T100c được chèn vào giữa "`hud.ts` đếm lại chỗ … (T100b)" và "… và ghim `top`/`width` cho thông báo đang mờ". Vế "ghim" giờ đọc như thuộc về câu T100c. Đổi chỗ (để vế "ghim" lên trước mệnh đề T100c) thì dễ đọc hơn.
+- Cờ đặt ở lần `observe` đầu, và mỗi lần `renderToasts` làm cột đổi cỡ, đều cho thêm một lần đếm lại ở khung sau mà không đổi gì. Đúng như PLAN đã nói và rẻ: chỉ đọc bố cục trên màn dọc ≥ 790 px. Chỉ ghi lại để biết.
 
-## Đã kiểm (theo 4 điểm agent chính hỏi)
-1. **Logic `connection.ts`.**
-   - `root.hidden` chỉ do `show()` đặt: `hidden = status.state === "online"`, và CSS `.net-overlay[hidden] { display: none }`. Vì vậy "ẩn" đúng bằng "đang online".
-   - Mọi trạng thái màn che phải hiện (`reconnecting`, `lost` mọi lý do kể cả `refused`, `lost` hiện lại sau `reconnecting`) đều đặt `hidden = false` trước `lobby.focus()`. Không có đường nào màn che hiện mà nút bị coi là ẩn, hay ngược lại.
-   - Enter trên nút sinh `click` mặc định, nên đi qua cùng phép kiểm. Chạm hay chuột cũng ra `click`; lúc màn che ẩn thì nút `display: none`, không chạm tới được.
-   - Space khi ẩn: listener của nút thoát trước `preventDefault`. Sau đó `keyboard.ts` (`window` keydown, màn che không nằm trong `gate.panels`) coi là `attack` và `ownKey` huỷ phần kích hoạt mặc định của nút. Nút cũng không nhận `click` nào từ đó, và nếu có thì phép kiểm ở `click` vẫn chặn.
-   - `goToLobby` (`main.ts:337`) giữ nguyên `leaving` và xoá `AUTO_ENTER_KEY`.
-2. **`joinedAWorld` cấp module.**
-   - `main.ts` không có `await` ở cấp module, nên listener được đăng ký lúc module chạy, trước mọi lần `enter()` (`main.ts:299`) và trước bất kỳ `pageshow` nào của lần khôi phục sau.
-   - `watchJoined` chỉ còn đặt cờ, nên mỗi lần khôi phục chỉ có một lần `reload`.
-   - "Về sảnh" dùng `location.assign`, tức tải một trang mới. Module chạy lại từ đầu với `joinedAWorld = false`, nên trang sảnh mới không tự tải lại khi được khôi phục.
-   - Bấm Lùi về trang thế giới cũ (cờ `true`) thì trang đó tải lại, đúng `multiplayer.md:226`.
-   - Trang vào phòng được mà `failToStart` vẫn có cờ `true`. Đúng vậy: trang đó đã rời phòng, khôi phục thì nên tải lại.
-3. **Test.**
-   - **F3:** Tab tới `.net-lobby` bằng bàn phím thật, không gọi `focus()` lên nút đó. Câu kiểm focus đọc ngay sau khi `inert` đã gỡ, nên không phụ thuộc thời gian Chromium dời focus. Phần "nút ẩn không làm gì" phát `keydown` Space tổng hợp lên nút (chạy đúng listener của nút) rồi gọi `.click()` (phủ cả đường Enter và chạm). Như vậy là đủ, và tất định, không phải canh khoảng 300 ms. Tester cũng thử thêm bằng phím Space thật: tin `attack` được gửi và trang không tải lại.
-   - **Test sảnh của tester:** chờ 500 ms là chấp nhận được. Đây là kiểm "không có gì xảy ra", nên không có trạng thái nào để chờ, giống các chỗ có sẵn. Probe `/tmp/claude-0/s/327752083339/scratchpad/e2e/t94b.spec.ts` (5 lần) đo `location.reload()` của sảnh: `framenavigated` sau 23-44 ms, `load` sau 43-60 ms. Mốc 500 ms vì vậy dư khoảng 10 lần, không làm đột biến lọt.
-4. **Tài liệu và quy ước.**
-   - `architecture.md` (dòng `reconnect.ts` và dòng `connection.ts`) và `hud.md` (câu T94b) khớp code. `multiplayer.md:226` vẫn đúng.
-   - Chú thích code bằng tiếng Anh. Không đổi server, schema hay message. Chỉ 5 file như báo cáo đổi; `git stash list` trống.
+## Đã kiểm (theo các điểm agent chính hỏi)
+1. **Tab ẩn và ticker dừng.** `tickToasts` chỉ chạy trong `Game.frame` (ticker PixiJS, một `requestAnimationFrame`).
+   - Tab ẩn thì `requestAnimationFrame` dừng, và cờ được **giữ lại** chứ không bị bỏ. Khung đầu tiên khi tab hiện lại đếm lại theo bố cục lúc đó. Trong lúc ẩn, thông báo cũng không hết giờ hay hiện thêm (cùng do `tickToasts`, như trước), nên không có số chỗ sai nào được dùng.
+   - `showToast` trong lúc cờ đang chờ vẫn tự `measureSlots` theo bố cục hiện tại trước khi `push`, nên không đọc phải số chỗ cũ.
+   - Khi `lost`, `halting` dừng ticker sau một khung và cờ không bao giờ được đọc. Không sao: `lost` là trạng thái cuối (trang chỉ còn màn che và nút Về sảnh), và thông báo vốn đã đứng yên từ trước T100c.
+   - `reconnecting` vẫn vẽ, nên cờ vẫn được xử lý.
+2. **`return` sớm không bỏ sót việc gì.** `layoutChanged(now)` gồm `measureSlots` (thay cho lần đo mỗi 250 ms), `shrink`, rồi `update(now)`. `update` (`toastQueue.ts:169`) làm cả hai việc của khung: bỏ toast hết hạn, bỏ toast chờ quá lâu, và hiện toast chờ. Sau đó `renderToasts` làm cả phần mờ (`.out`). `now` là cùng `performance.now()` đầu khung (`Game.ts:290`).
+3. **Thứ tự trong khung đúng như PLAN.**
+   - `tickToasts` (`Game.ts:418`) chạy trong callback `requestAnimationFrame`, trước bước bố cục.
+   - Các thay đổi cột trong cùng khung (`hudBridge.updateHud`, đổi ô nhiệm vụ, ở `Game.ts:425`) và `renderToasts` được bố cục tính, rồi `ResizeObserver` giao ở lượt đầu và chỉ đặt cờ. Không có DOM nào đổi trong callback, nên không có "loop".
+   - Khung sau đọc cờ và đếm lại. Lần đổi cỡ do chính `renderToasts` gây ra chỉ đặt cờ lần nữa, và lần đếm đó không đổi gì: số chỗ không phụ thuộc số thông báo (T100b, điểm 2). Hai khung là xong.
+4. **Test.**
+   - `watchResizeLoops` nghe `error` trên `window`, regex khớp cả hai câu báo của Chromium. M1 làm E2 hỏng, khớp probe T100b của tôi (lỗi chỉ xuất hiện trên đường E2).
+   - Câu cuối E2 (`.toast:not(.out)` có chữ, `toHaveCount(1)`) bắt được M3, còn câu cũ để lọt. Đúng chỗ hở tôi đã nêu.
+   - Test sảnh: chờ `#join-btn:enabled`, đếm `framenavigated` của khung chính. Tester dời lần chờ 500 ms sang phía Node, là sửa đúng: M4 nay hỏng ở đúng câu kiểm có thông điệp, không còn "Execution context was destroyed". Không nới gì.
+   - Không tạo object mỗi khung: nhánh mới chỉ đọc và ghi một boolean, callback được tạo một lần.
+5. **Tài liệu và quy ước.**
+   - JSDoc của `columnResized`, `measureSlots`, `tickToasts`, lớp `ToastQueue` và `shrink` khớp code. `hud.md:236` khớp ("tính lại ở khung hình kế tiếp (T100c)").
+   - Chú thích bằng tiếng Anh. Dòng dài tương tự phần còn lại của `hud.ts`/`toastQueue.ts`.
+   - Không đổi CSS, logic `ToastQueue`, server, schema hay message. Chỉ 6 file như báo cáo đổi; `git stash list` trống.

@@ -435,12 +435,16 @@ test("connection: a page brought back from the back/forward cache loads afresh i
 // T94b: a lobby that has not joined a world has no stopped game to replace: a restored page there stays as it is.
 test("connection: a lobby that has not joined a world does not reload when the browser restores it from the cache", async ({ browser }) => {
   const page = await openPage(browser, "/", "Lobby");
-  await expect(page.locator("#lobby")).toBeVisible();
-  let loads = 0;
-  page.on("load", () => loads++);
+  await page.locator("#join-btn:enabled").waitFor();
+  // A reload shows first as a navigation of the main frame (about 25 ms before "load"). The lobby at "/" changes no address
+  // by itself (no replaceState), so every navigation counted here is a reload.
+  let navigations = 0;
+  page.on("framenavigated", (frame) => frame === page.mainFrame() && navigations++);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
   // Nothing is to happen: a reload would start within a frame or two of the event, so a short wait is the way to see "nothing".
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
-  expect(loads).toBe(0);
-  await expect(page.locator("#lobby")).toBeVisible();
+  // Waited in Node, not in the page: a reload would destroy the page's context under an `evaluate` and fail it with a
+  // message that hides what went wrong; here the count below says it.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(navigations, "a lobby that joined no world reloaded").toBe(0);
+  await expect(page.locator("#join-btn")).toBeEnabled();
 });

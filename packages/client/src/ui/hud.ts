@@ -51,6 +51,8 @@ export class Hud {
   private eatUntil = 0;
   /** The element of the HUD that had the focus when it went inert, to give it back when online again. */
   private focusBeforeInert: HTMLElement | null = null;
+  /** The left column changed size since the last frame: `tickToasts` counts the places again (T100c). */
+  private columnResized = false;
   private eatTotal = 1;
   private eatPercent = 0;
   private eatSecsShown = 0;
@@ -135,9 +137,13 @@ export class Hud {
     }
     parent.append(this.root);
     // One listener for the page's life, like the HUD itself: a resize counts the toast places again (T31).
-    window.addEventListener("resize", () => this.layoutChanged());
-    // The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b).
-    new ResizeObserver(() => this.layoutChanged()).observe(this.left);
+    window.addEventListener("resize", () => this.layoutChanged(performance.now()));
+    // The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b). Only a flag
+    // here: changing the toasts inside the observer's callback resizes the column again in the same pass, and the browser
+    // reports a "ResizeObserver loop" error on `window` (T100c).
+    new ResizeObserver(() => {
+      this.columnResized = true;
+    }).observe(this.left);
   }
 
   /**
@@ -299,8 +305,8 @@ export class Hud {
 
   /**
    * Measures how many toasts fit now (reads layout only on upright screens 790 px or taller, see `toastRoom`). Done when a
-   * toast is shown, every `roomCheckMs` while toasts wait, when the screen is resized (T31) and when the left column
-   * changes size (T100b).
+   * toast is shown, every `roomCheckMs` while toasts wait, when the screen is resized (T31) and, on the next frame, when
+   * the left column changes size (T100b, T100c).
    */
   private measureSlots(now: number) {
     this.slotsCheckedAt = now;
@@ -319,15 +325,19 @@ export class Hud {
   }
 
   /** The screen or the left column changed size: count the places again; extra toasts go back to wait. */
-  private layoutChanged() {
-    const now = performance.now();
+  private layoutChanged(now: number) {
     this.measureSlots(now);
     const changed = this.toastQueue.shrink(now);
     if (this.toastQueue.update(now) || changed) this.renderToasts();
   }
 
-  /** Call every frame: expires toasts and shows waiting ones (does nothing when idle). */
+  /** Call every frame: counts the places again after the left column changed size, expires toasts and shows waiting ones (does nothing when idle). */
   tickToasts(now: number) {
+    if (this.columnResized) {
+      this.columnResized = false;
+      this.layoutChanged(now);
+      return;
+    }
     if (this.toastQueue.waiting.length > 0 && now - this.slotsCheckedAt >= TOAST.roomCheckMs) this.measureSlots(now);
     if (this.toastQueue.update(now)) this.renderToasts();
   }

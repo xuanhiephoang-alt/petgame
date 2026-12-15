@@ -1,25 +1,24 @@
-# T94b: dọn nhỏ sau T94
+# T100c: dọn nhỏ sau T100b
 
 ## Vòng 1 (coder)
-- [x] Bước 1: `packages/client/src/ui/connection.ts`: listener `click` của "Về sảnh" chỉ gọi `goToLobby` khi `!this.root.hidden`; listener `keydown` thoát sớm khi `this.root.hidden`, trước `preventDefault()` (Space về lại cho game). Chú thích và JSDoc lớp đã thêm.
-- [x] Bước 2: `packages/client/src/main.ts`: `reloadWhenRestored` gọi một lần ở cấp module (cờ `joinedAWorld`), `watchJoined` chỉ đặt `joinedAWorld = true`.
-- [x] Bước 3: `tests/e2e/reconnect.spec.ts`: F3 thêm vào test "a focus in a panel comes back..." (Tab tới `.net-lobby` bằng bàn phím khi mất mạng, không gọi `focus()` trên nút đó; online lại, một `evaluate` phát Space và `click` lên nút ẩn, đọc khoá `petgame:autoEnter`).
-- [x] Bước 4: `docs/architecture.md`: dòng `reloadWhenRestored` và dòng `connection.ts` cập nhật như plan.
-- Ghi chú M4 của T94: nay bị F3 bắt (trước đây chỉ kiểm bằng đọc code).
-- Đột biến (chạy riêng từng cái, đã hoàn tác, `cmp` sạch):
-  - M4 (bỏ điều kiện `a === null || a === document.body` ở `setInert`): F3 hỏng, "the HUD took the focus back from Về sảnh" (nhận true, cần false).
-  - M5 (bỏ kiểm `hidden` ở `click`): F3 hỏng, "the hidden Về sảnh button took the player to the lobby".
-  - M6 (bỏ kiểm `hidden` ở `keydown`): F3 hỏng, cùng câu báo.
-  - M7 (bỏ lời gọi `reloadWhenRestored` cấp module): B1 hỏng (loads nhận 0, cần 1).
-  - M8 (không đặt `joinedAWorld = true`): B1 hỏng (cùng).
-- Không lệch kế hoạch. Không đổi server, schema, message.
-- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (895 test); `npm run build` ✓; `reconnect.spec.ts -g "focus in a panel|back/forward" --repeat-each 3` 6/6 ✓; e2e `connection:` (reconnect + multiplayer) 18/18 ✓. Chưa chạy đủ `npm run test:e2e` (tester chạy).
-- Bản vá: scratchpad `t94b-backup/t94b.patch`. Chưa commit.
+- [x] Bước 1: `packages/client/src/ui/hud.ts`: cờ `columnResized`; callback `ResizeObserver` chỉ đặt cờ; `tickToasts` đọc cờ, xoá, gọi `layoutChanged(now)` rồi `return`; `layoutChanged(now)` nhận thời điểm; listener `resize` của cửa sổ vẫn gọi ngay (`performance.now()`); JSDoc `measureSlots` và `tickToasts` đã sửa.
+- [x] Bước 2: `packages/client/src/ui/toastQueue.ts`: chỉ chú thích (lớp và `shrink`).
+- [x] Bước 3: `tests/e2e/multiplayer.spec.ts`: `watchResizeLoops(page)`; E1 và E2 kiểm 0 lỗi "ResizeObserver loop"; câu cuối E2 nhắm `.hud-toasts > .toast:not(.out)` có chữ "Hạ được trùm" (`toHaveCount(1)`).
+- [x] Bước 4: `tests/e2e/reconnect.spec.ts`: test sảnh chờ `#join-btn:enabled`, đếm `framenavigated` của khung chính, kiểm `#join-btn` còn bật.
+- [x] Bước 5: `docs/architecture.md` cập nhật hai chỗ như plan.
+- Đột biến (đã hoàn tác, `cmp` sạch):
+  - M1 (callback gọi `layoutChanged` ngay): E2 hỏng, "a 'ResizeObserver loop' error on window" (nhận 1). E1 vẫn qua (đường E1 không gây lỗi).
+  - M2 (`tickToasts` bỏ nhánh cờ): E2 hỏng ở `expect.poll` 1500 ms (nhận 2, cần 1).
+  - M3 (`shrink` không đưa về hàng chờ): câu cuối mới hỏng (nhận 0, cần 1); câu cũ (`toContainText` trên `.hud-toasts`) vẫn LỌT, vì phần tử `.out` đang mờ còn chữ đó.
+  - M4 (bỏ `if (joinedAWorld)`): test sảnh hỏng, nhưng bằng `page.evaluate: Execution context was destroyed` (trang tải lại ngay lúc `evaluate`), không phải ở `expect(navigations).toBe(0)`. Vẫn là hỏng đúng nguyên nhân (tải lại).
+- Không lệch kế hoạch. Không đổi server, schema, message, CSS hay logic `ToastQueue`.
+- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (895); `npm run build` ✓; E1+E2 `--repeat-each 5 --workers=2` 10/10 ✓; test sảnh + B1 2/2 ✓; `toasts.spec.ts` 2/2 ✓; `-g "boss bar|toasts"` 18/18 ✓. Chưa chạy đủ `npm run test:e2e` (tester chạy).
+- Bản vá: scratchpad `t100c-backup/t100c.patch`. Chưa commit.
 
-## Kiểm thử vòng 1 (T94b): PASS
-- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (90 qua, 12,1 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T94b.log`)   photo3d (không chạy)
-- Lặp: "a focus in a panel..." (F1-F3) + B1 `--repeat-each=10 --workers=1 --retries=0`: 20/20 (3,8 phút); `connection:|keys:` `--repeat-each=3`: 57/57 (10,3 phút). Không chập chờn.
-- Đột biến chạy riêng, hoàn tác từ bản sao (`cmp` sạch hud.ts, connection.ts, main.ts): M4 (bỏ điều kiện focus ở body) HỎNG F3 "the HUD took the focus back from Về sảnh"; M5 (bỏ kiểm `hidden` ở click) HỎNG F3 "the hidden Về sảnh button took the player to the lobby"; M6 (bỏ kiểm `hidden` ở keydown) HỎNG F3 cùng câu; M7 (bỏ `reloadWhenRestored` cấp module) HỎNG B1 (loads nhận 0); M8 (không đặt `joinedAWorld`) HỎNG B1 (cùng).
-- Space sau khi online: không bị nuốt. Đọc code: `keydown` của nút "Về sảnh" thoát sớm khi `root.hidden` TRƯỚC `preventDefault()`, nên Space đi tiếp tới `window` keydown của `keyboard.ts` và thành `attack` (ownKey chỉ chặn hành vi mặc định của nút). Thử bằng bàn phím thật (spec tạm ở scratchpad, đã xoá): Tab tới nút lúc mất mạng, nối lại, bấm Space: tin `attack` được gửi, không tải lại trang (loads 0), 3/3 lần. Hạn chế: ở máy này Chromium đã bỏ focus khỏi nút ẩn trước khi bấm (focus không còn ở nút), nên không dựng được cửa sổ "còn focus ~300 ms" bằng phím thật; việc nút ẩn không làm gì khi còn focus do F3 kiểm bằng sự kiện tổng hợp (M5/M6 bắt được).
-- Sảnh chưa vào thế giới không tải lại khi `pageshow.persisted`: đọc code (`joinedAWorld` chỉ đặt `true` trong `watchJoined`; listener cấp module chỉ tải lại khi cờ này bật). Thêm test e2e vào `reconnect.spec.ts`: "connection: a lobby that has not joined a world does not reload when the browser restores it from the cache" (mở sảnh không vào, phát `pageshow` persisted, chờ 500 ms, `loads` 0 và `#lobby` còn hiện; chờ ngắn là cách duy nhất thấy "không có gì xảy ra", như các chỗ có sẵn). 10/10 qua; đột biến tải lại vô điều kiện (`location.reload()` không kiểm cờ) HỎNG test này (và B1 vẫn qua), hoàn tác `cmp` sạch. Cũng sửa import `openPage` ở dòng 3.
-- Ràng buộc: sản phẩm chỉ đổi connection.ts, main.ts (của coder); không đổi giao thức/schema; .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; không tiến trình nền; cổng 2567 trống.
+## Kiểm thử vòng 1 (T100c): PASS
+- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (91 qua, 11,2 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T100c.log`)   photo3d (không chạy)
+- Lặp `--workers=1 --retries=0`: E1, E2 và `boss bar (` 5 biến thể x10: 70/70 (14,7 phút); `-g "toasts|labels|rotat|turned" --repeat-each=3`: 54/54 (18 test), gồm test xoay màn T31 "toasts: turning the phone so only one toast fits sends the other back to wait, and it comes back in full" (đếm lại chỗ khi `resize` cửa sổ vẫn tức thì vì listener `resize` gọi `layoutChanged(performance.now())` ngay). Không chập chờn.
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch hud.ts, toastQueue.ts, main.ts, reconnect.spec.ts): M1 (callback `ResizeObserver` gọi `layoutChanged` ngay) HỎNG E2 "a 'ResizeObserver loop' error on window" (nhận 1); M2 (bỏ nhánh cờ ở `tickToasts`) HỎNG E2 (nhận 2, cần 1); M3 (`shrink` không đưa về hàng chờ) HỎNG E2 ở câu cuối (`toHaveCount(1)` nhận 0); M4 (bỏ `if (joinedAWorld)`) HỎNG test sảnh.
+- M4: hỏng ổn định (3/3 trong test của coder) nhưng bằng "page.evaluate: Execution context was destroyed", vì lần chờ 500 ms nằm trong `evaluate` của trang bị tải lại. Đã sửa `tests/e2e/reconnect.spec.ts`: chờ ở phía Node (`await new Promise(setTimeout 500)`) và kèm thông điệp "a lobby that joined no world reloaded"; không nới gì (vẫn `navigations` = 0 và `#join-btn` bật). Sau sửa M4 hỏng 5/5 ở đúng câu kiểm ("a lobby that joined no world reloaded", nhận 1); bản không đột biến test sảnh + B1 x10: 20/20.
+- `tickToasts` mới: đã đọc code. Không tạo object mỗi khung: nhánh mới chỉ đọc và ghi một cờ boolean, rồi gọi `layoutChanged` khi cờ bật (hiếm, một lần mỗi lần cột đổi kích thước; cùng đường với listener `resize` vốn có). Callback `ResizeObserver` được tạo một lần ở khởi tạo, không tạo hàm mới mỗi khung. Khi cờ tắt, đường cũ không đổi (đọc hai số và so sánh).
+- Ràng buộc: sản phẩm chỉ đổi hud.ts (cờ + chú thích) và toastQueue.ts (chỉ chú thích); không đổi giao thức/schema/CSS; .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; không tiến trình nền; cổng 2567 trống.

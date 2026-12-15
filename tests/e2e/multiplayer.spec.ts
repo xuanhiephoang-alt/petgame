@@ -3278,11 +3278,26 @@ const BOSS_QUEST = 15;
 /** The quest after it, "Hạ hoặc bắt một thú đầu đàn". */
 const ALPHA_QUEST = 16;
 
+/**
+ * Counts the "ResizeObserver loop" error events the page reports on `window` from now on (T100c). They reach neither the
+ * console nor `pageerror`, so only a listener sees them. Returns a reader.
+ */
+async function watchResizeLoops(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    (window as any).__resizeLoops = 0;
+    window.addEventListener("error", (e) => {
+      if (/ResizeObserver loop/.test(e.message)) (window as any).__resizeLoops++;
+    });
+  });
+  return () => page.evaluate(() => (window as any).__resizeLoops as number);
+}
+
 test("toasts (upright phone, notch): beating the boss while two toasts show: they neither slide onto my name nor blink", async ({ browser }) => {
   test.slow();
   const page = await join(browser, "Hiệp", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, safeArea({ top: 47, bottom: 34 }));
   await waitForWorld(page);
   await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const resizeLoops = await watchResizeLoops(page);
   // A water pal keeps the heat off at the volcano (T100); the tallest hair is the worst case, as in T62.
   await sendFrom(page, "debug:givePal", { species: "frostfang", level: 8 });
   await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
@@ -3332,6 +3347,7 @@ test("toasts (upright phone, notch): beating the boss while two toasts show: the
   expect(gap, `toasts on my name after the boss bar went: gap ${gap.toFixed(1)}, ${layout.toasts.length} toasts`).toBeGreaterThanOrEqual(2);
   await expect(page.locator('.hud-toasts > .toast[data-mark="first"]:not(.out)'), "the boss toast blinked off").toHaveCount(1);
   expect(start.pushed, "places at the push: the quest's place is kept under the bar").toBe(1);
+  expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);
 });
 
 test("toasts (upright phone 390×844): when the column grows under two toasts, the one that no longer fits goes back to wait", async ({ browser }) => {
@@ -3339,6 +3355,7 @@ test("toasts (upright phone 390×844): when the column grows under two toasts, t
   const page = await join(browser, "Hiệp", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await waitForWorld(page);
   await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const resizeLoops = await watchResizeLoops(page);
   await sendFrom(page, "debug:givePal", { species: "emberpup", level: 8 });
   await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
   await sendFrom(page, "debug:wardrobe");
@@ -3371,7 +3388,8 @@ test("toasts (upright phone 390×844): when the column grows under two toasts, t
   const gap = layout.hurt - Math.max(...layout.toasts.map((t) => t.bottom));
   expect(gap, `toast on my name after the column grew: gap ${gap.toFixed(1)}`).toBeGreaterThanOrEqual(2);
   // The one that went back to wait comes again, it is not lost.
-  await expect(page.locator(".hud-toasts")).toContainText("Hạ được trùm", { timeout: 10_000 });
+  await expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 });
+  expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);
 });
 
 test("toasts: the catch and the quest it finishes show together; small notices do not push out a level-up", async ({ browser }) => {

@@ -81,7 +81,7 @@ export function toastRoom(width: number, height: number, fit?: () => ToastFit | 
 
 /**
  * Pure toast queue (no DOM, time passed in). High toasts are never replaced or cut short; low ones replace each other,
- * so the latest feedback to a button press wins. `update` only ever adds; `shrink` (the screen was resized) is the only
+ * so the latest feedback to a button press wins. `update` only ever adds; `shrink` (the screen or the HUD's left column changed size, so fewer fit) is the only
  * thing that takes a shown toast off, back to the waiting line.
  */
 export class ToastQueue {
@@ -144,7 +144,7 @@ export class ToastQueue {
   }
 
   /**
-   * The screen got smaller: while more toasts are shown than fit, the weakest shown one (lowest level, then oldest, as
+   * Fewer toasts fit (the screen got smaller, or the left column grew): while more toasts are shown than fit, the weakest shown one (lowest level, then oldest, as
    * in `push`) leaves the screen and goes back to the waiting line as of `now`, to be shown in full when there is room
    * (a normal or low one waits only as long as any waiting toast does). True when `visible` changed. Allocates nothing
    * when everything fits.
