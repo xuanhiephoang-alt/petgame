@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client } from "@colyseus/sdk";
-import { SERVER, cleanUpAfterEach, contexts, enterLobby, join, observer, observers, openWithSwitch, recordSends, sendFrom, waitForWorld } from "./helpers.ts";
+import { SERVER, cleanUpAfterEach, contexts, enterLobby, join, observer, observers, openPage, openWithSwitch, recordSends, sendFrom, waitForWorld } from "./helpers.ts";
 
 cleanUpAfterEach();
 
@@ -377,6 +377,36 @@ test("connection: a focus in a panel comes back to the same button when the line
   await back();
   await expect(tab).toBeFocused();
   expect(await paused()).toBe(false);
+
+  // (F3) The player moved the focus to "Về sảnh" while away: back online, the HUD does not take it back (T94's rule), and the
+  // hidden button, still focused for a moment, does nothing (T94b).
+  await page.keyboard.press("q");
+  await expect(page.locator(".pals-panel")).toBeVisible();
+  await page.locator(".party-btn").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".party-release-toggle")).toBeFocused();
+  await page.evaluate(() => document.activeElement!.setAttribute("data-test-mark", "1"));
+  await away();
+  for (let i = 0; i < 6 && !(await page.locator(".net-lobby").evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(page.locator(".net-lobby")).toBeFocused();
+  restore();
+  await expect(page.locator(".net-overlay")).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator(".hud")).not.toHaveAttribute("inert", /.*/); // setInert(false) has run, and with it any refocus
+  const after = await page.evaluate(() => {
+    // `goToLobby` clears this key before it leaves the page: a key that is gone means the button took the player out.
+    sessionStorage.setItem("petgame:autoEnter", "t94b");
+    const lobby = document.querySelector<HTMLButtonElement>(".net-lobby")!;
+    lobby.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    lobby.click();
+    const keyKept = sessionStorage.getItem("petgame:autoEnter") === "t94b";
+    sessionStorage.removeItem("petgame:autoEnter");
+    return { keyKept, markFocused: !!document.activeElement?.hasAttribute("data-test-mark") };
+  });
+  expect(after.keyKept, "the hidden Về sảnh button took the player to the lobby").toBe(true);
+  expect(after.markFocused, "the HUD took the focus back from Về sảnh").toBe(false);
+  await page.evaluate(() => document.querySelector("[data-test-mark]")?.removeAttribute("data-test-mark"));
+  await page.keyboard.press("q"); // closes the panel
+  await expect(page.locator(".pals-panel")).toBeHidden();
 });
 
 // T94: a page restored from the back/forward cache left its world in pagehide: it loads afresh into the lobby.
@@ -400,4 +430,17 @@ test("connection: a page brought back from the back/forward cache loads afresh i
   await expect.poll(() => loads).toBe(1);
   expect(page.url()).toContain(`room=${roomId}`);
   await expect(page.locator("#join-btn")).toBeVisible();
+});
+
+// T94b: a lobby that has not joined a world has no stopped game to replace: a restored page there stays as it is.
+test("connection: a lobby that has not joined a world does not reload when the browser restores it from the cache", async ({ browser }) => {
+  const page = await openPage(browser, "/", "Lobby");
+  await expect(page.locator("#lobby")).toBeVisible();
+  let loads = 0;
+  page.on("load", () => loads++);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  // Nothing is to happen: a reload would start within a frame or two of the event, so a short wait is the way to see "nothing".
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  expect(loads).toBe(0);
+  await expect(page.locator("#lobby")).toBeVisible();
 });

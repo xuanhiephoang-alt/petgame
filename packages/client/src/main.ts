@@ -177,6 +177,14 @@ function failToStart(room: GameRoom, watch: ConnectionWatch, err: unknown) {
   showJoinCard(startCard(startFailure(err)));
 }
 
+/** Whether this page has joined a world; a page restored from the back/forward cache after that reloads (T94). */
+let joinedAWorld = false;
+// Restored from the back/forward cache, a page that joined stands at "left" with a stopped game: it loads afresh (T94).
+// Registered once for the page's life, not per join.
+reloadWhenRestored(window, () => {
+  if (joinedAWorld) location.reload();
+});
+
 /** A room just joined with its connection watch, and what must run first as the page closes (startGame's last-seen note). */
 type Joined = { room: GameRoom; watch: ConnectionWatch; beforeLeave: () => void };
 
@@ -191,8 +199,7 @@ function watchJoined(room: GameRoom): Joined {
     joined.beforeLeave();
     joined.watch.leave();
   });
-  // Restored from the back/forward cache, the page stands at "left" with a stopped game: it loads afresh (T94).
-  reloadWhenRestored(window, () => location.reload());
+  joinedAWorld = true;
   return joined;
 }
 

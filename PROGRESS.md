@@ -1,35 +1,25 @@
-# T100b: toast không tụt xuống đè tên khi thanh trùm ẩn (điện thoại dọc có tai thỏ)
+# T94b: dọn nhỏ sau T94
 
 ## Vòng 1 (coder)
-- [x] Bước 0: viết E1 và E2 trước, chạy trên HEAD (chưa sửa sản phẩm), cả hai hỏng:
-  - E1 `toasts (upright phone, notch): beating the boss ...`: `toasts on my name after the boss bar went: gap -4.8, 2 toasts` (cần >= 2).
-  - E2 `toasts (upright phone 390×844): when the column grows ...`: `expect.poll(số toast).toBe(1)` nhận 2.
-- [x] Bước 1: `packages/client/index.html`: trong media query cột trái của thanh trùm, `.boss-bar` dùng `justify-self: stretch; align-self: start`; `.hud-left.boss-near > .hud-quest` đổi `display: none` thành `visibility: hidden`; hàng lưới (`.hud-health` 1, `.hud-status` 2, `.hud-quest` và `.boss-bar` cùng hàng 3, `.hud-toasts` 4).
-- [x] Bước 2: `packages/client/src/ui/hud.ts`: `resized()` đổi tên `layoutChanged()`; `ResizeObserver` trên `.hud-left`; sửa JSDoc `measureSlots`.
-- [x] Bước 3: `tests/e2e/multiplayer.spec.ts`: `room: 1` cho `phone upright, notch`; hằng `BOSS_TOASTS` ("Frostfang +250 XP"); `pushToastsNearBoss(page, goNear, texts, options)` và `nameAndToasts(page)` ra cấp module (T62 và boss bar gọi lại); E1, E2 mới (trước test "the catch and the quest it finishes").
-- [x] Bước 4: `docs/architecture.md`: dòng `ui/hud.ts`/`toastQueue.ts` thêm `layoutChanged`, `ResizeObserver` và ô nhiệm vụ giữ chỗ.
-- Lệch kế hoạch:
-  - Khối CSS lưới đặt SAU quy tắc nền `.hud-left` (một `@media` thứ hai cùng điều kiện), không đặt trong khối ở dòng ~82: quy tắc nền `.hud-left { display: flex }` nằm sau và cùng độ ưu tiên nên thắng. Các quy tắc `grid-row`, `.boss-bar`, `visibility` vẫn ở khối cũ. Lần đầu đặt sai chỗ, test boss bar bắt được ngay (`bar.right` lệch 209 px).
-  - Test bố cục `bossLayout`: `shown` và `questShown` tính `visibility: hidden` là ẩn (trước chỉ xét `display`), vì ô nhiệm vụ giờ ẩn bằng `visibility`. Ý nghĩa kiểm tra không đổi, không nới ngưỡng.
-  - E2: `expect.poll(...)` đếm toast = 1 có `timeout: 1500` (không để 5 s mặc định). Không có thì đột biến M4 sống sót vì toast cũ tự hết giờ (bắt được ở lần chạy thử M4 đầu).
-  - `ResizeObserver` không ngắt: `Hud` không có `destroy`, sống suốt đời trang như listener `resize` có sẵn.
-- Đột biến (đã hoàn tác, `cmp` sạch):
-  - M1 (quest về `display: none`): E1 hỏng `the boss toast blinked off`. Test `boss bar (phone upright, notch)` vẫn qua: `toHaveCount(1)` tự thử lại tới khi trùm lang thang xa nên chưa phân biệt được.
-  - M2 (bỏ `ResizeObserver`): E2 hỏng (nhận 2 toast, cần 1).
-  - M3 (M1 + M2): E1 hỏng ở `gap`: `toasts on my name after the boss bar went: gap -5.7, 2 toasts`.
-  - M4 (`layoutChanged` bỏ `shrink`): E2 hỏng 3/3 (sau khi thêm timeout 1500).
-  - M5 (`.boss-bar` thiếu `grid-row: 3`): `boss bar` desktop (1024), phone upright, phone upright notch hỏng (`bar.bottom` chạm toast / `bar over`). E1 vẫn qua (thanh ở hàng riêng không làm toast đè tên); lệch so với bảng plan, test boss bar bắt được.
-- Lệnh đã chạy: typecheck ✓, `npm test` ✓ (895 test), `npm run build` ✓; E1 và E2 `--repeat-each=10` 20/20 ✓; `boss bar (` x3 15/15 ✓; `-g "boss bar|toasts|labels"` 19/19 ✓; `npm run test:e2e` đầy đủ 90 passed (8.9 phút).
-- Bản vá: scratchpad `t100b-backup/t100b.patch`. Chưa commit.
+- [x] Bước 1: `packages/client/src/ui/connection.ts`: listener `click` của "Về sảnh" chỉ gọi `goToLobby` khi `!this.root.hidden`; listener `keydown` thoát sớm khi `this.root.hidden`, trước `preventDefault()` (Space về lại cho game). Chú thích và JSDoc lớp đã thêm.
+- [x] Bước 2: `packages/client/src/main.ts`: `reloadWhenRestored` gọi một lần ở cấp module (cờ `joinedAWorld`), `watchJoined` chỉ đặt `joinedAWorld = true`.
+- [x] Bước 3: `tests/e2e/reconnect.spec.ts`: F3 thêm vào test "a focus in a panel comes back..." (Tab tới `.net-lobby` bằng bàn phím khi mất mạng, không gọi `focus()` trên nút đó; online lại, một `evaluate` phát Space và `click` lên nút ẩn, đọc khoá `petgame:autoEnter`).
+- [x] Bước 4: `docs/architecture.md`: dòng `reloadWhenRestored` và dòng `connection.ts` cập nhật như plan.
+- Ghi chú M4 của T94: nay bị F3 bắt (trước đây chỉ kiểm bằng đọc code).
+- Đột biến (chạy riêng từng cái, đã hoàn tác, `cmp` sạch):
+  - M4 (bỏ điều kiện `a === null || a === document.body` ở `setInert`): F3 hỏng, "the HUD took the focus back from Về sảnh" (nhận true, cần false).
+  - M5 (bỏ kiểm `hidden` ở `click`): F3 hỏng, "the hidden Về sảnh button took the player to the lobby".
+  - M6 (bỏ kiểm `hidden` ở `keydown`): F3 hỏng, cùng câu báo.
+  - M7 (bỏ lời gọi `reloadWhenRestored` cấp module): B1 hỏng (loads nhận 0, cần 1).
+  - M8 (không đặt `joinedAWorld = true`): B1 hỏng (cùng).
+- Không lệch kế hoạch. Không đổi server, schema, message.
+- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (895 test); `npm run build` ✓; `reconnect.spec.ts -g "focus in a panel|back/forward" --repeat-each 3` 6/6 ✓; e2e `connection:` (reconnect + multiplayer) 18/18 ✓. Chưa chạy đủ `npm run test:e2e` (tester chạy).
+- Bản vá: scratchpad `t94b-backup/t94b.patch`. Chưa commit.
 
-## Kiểm thử vòng 1 (T100b): PASS
-- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (90 qua, 12,5 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T100b.log`)   photo3d (không chạy)
-- E1/E2 trên HEAD (worktree tạm ở scratchpad, đã dọn; sản phẩm ở HEAD, chép spec mới vào): cả hai HỎNG: E1 "toasts on my name after the boss bar went: gap -5.2, 2 toasts" (cần >= 2); E2 `expect.poll` Expected 1, Received 2. Sau sửa cả hai qua.
-- Lặp (sau sửa): E1+E2 `--repeat-each=10 --workers=1`: 20/20; `boss bar (` 5 biến thể x10: 50/50 (11,6 phút, chạy lại 50/50 sau khi tôi thêm kiểm tra chặt hơn bên dưới); `-g "toasts|labels" --repeat-each=3 --workers=1`: 51/51 (17 test, 10,7 phút) gồm T61/T62. Bố cục các cỡ màn khác không lệch (các test `labels`, `toasts`, `boss bar`, T61/T62 đều qua).
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch cho index.html, hud.ts, multiplayer.spec.ts):
-  - M1 (quest về `display: none`): `boss bar (phone upright, notch)` HỎNG ở `toHaveCount(screen.room)` (nhận 2) trong lần chạy của tôi, E1 HỎNG "the boss toast blinked off". Nhưng bản gốc của coder không bắt ổn định (đúng như coder báo): `toHaveCount` thử lại 5 s nên nếu trùm đi xa trước khi hết, cột co lại và số toast về 1. **Lỗ hổng một nửa**: câu kiểm room của boss bar chỉ yếu hơn mức cần. Đã siết (xem Test đã thêm): M1 nay HỎNG 3/3 lần.
-  - M2 (bỏ `ResizeObserver`): E2 HỎNG (nhận 2, cần 1). M3 (M1+M2): E1 HỎNG ở `gap -4,9`, E2 và boss bar notch HỎNG. M4 (`layoutChanged` bỏ `shrink`): E2 HỎNG ở `expect.poll` (nhận 2). M5 (`.boss-bar` thiếu `grid-row: 3`): boss bar desktop, phone upright và phone upright notch HỎNG ở `expectBarInColumn` (`bar.bottom` > `toasts[0].top - 2`); E1 vẫn QUA (E1 đo toast so với tên, không đo hàng của thanh), như coder đã nói, không phải lỗ hổng vì lỗi này thuộc phạm vi test `boss bar`.
-- Đánh giá M1 và M5: M1 không là bug thật của đường E1 (E1 bắt nó) nhưng test `boss bar` thì chỉ bắt khi trùm đi kịp ra xa, nên T100 đã để trống đúng chỗ này (câu kiểm room đứng ngay sau lần đẩy đầu nhưng dùng `toHaveCount` có thử lại). M5 bị boss bar bắt; E1 không cần.
-- Test đã sửa/thêm (chỉ `tests/e2e/multiplayer.spec.ts`, không nới lỏng gì): `pushToastsNearBoss` trả số toast trên màn hình ngay sau lần đẩy (đọc trong cùng `evaluate`, không thử lại); test `boss bar` thêm `expect(await pushBossToasts(), "toasts on screen right after the push").toBe(screen.room)` trước `toHaveCount` cũ (giữ nguyên). `settledBossLayout` dùng `async () => void (await pushBossToasts(...))` cho đúng kiểu. M1 trên `boss bar (phone upright, notch)`: trước chỉ bắt lúc có lúc không, sau 3/3 hỏng với "toasts on screen right after the push, Expected 1, Received 2".
-- `expect.poll(..., { timeout: 1500 })` trong E2: đo `--repeat-each=20 --workers=2 --retries=0` (hai trình duyệt chạy song song, máy chậm hơn): 20/20 qua trong 1,9 phút, thêm 10/10 ở `--workers=1` và trong bộ đầy đủ; không thấy chập chờn. Độ trễ thật là một lượt `ResizeObserver` (một khung), nên 1500 ms còn dư nhiều; rủi ro chỉ khi khung hình dừng hơn 1,5 s.
-- Ràng buộc: sản phẩm chỉ đổi index.html, hud.ts (và docs, test của coder); .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; worktree tạm đã dọn; không tiến trình nền; cổng 2567 trống.
+## Kiểm thử vòng 1 (T94b): PASS
+- typecheck ✓   test ✓ (895, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (90 qua, 12,1 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T94b.log`)   photo3d (không chạy)
+- Lặp: "a focus in a panel..." (F1-F3) + B1 `--repeat-each=10 --workers=1 --retries=0`: 20/20 (3,8 phút); `connection:|keys:` `--repeat-each=3`: 57/57 (10,3 phút). Không chập chờn.
+- Đột biến chạy riêng, hoàn tác từ bản sao (`cmp` sạch hud.ts, connection.ts, main.ts): M4 (bỏ điều kiện focus ở body) HỎNG F3 "the HUD took the focus back from Về sảnh"; M5 (bỏ kiểm `hidden` ở click) HỎNG F3 "the hidden Về sảnh button took the player to the lobby"; M6 (bỏ kiểm `hidden` ở keydown) HỎNG F3 cùng câu; M7 (bỏ `reloadWhenRestored` cấp module) HỎNG B1 (loads nhận 0); M8 (không đặt `joinedAWorld`) HỎNG B1 (cùng).
+- Space sau khi online: không bị nuốt. Đọc code: `keydown` của nút "Về sảnh" thoát sớm khi `root.hidden` TRƯỚC `preventDefault()`, nên Space đi tiếp tới `window` keydown của `keyboard.ts` và thành `attack` (ownKey chỉ chặn hành vi mặc định của nút). Thử bằng bàn phím thật (spec tạm ở scratchpad, đã xoá): Tab tới nút lúc mất mạng, nối lại, bấm Space: tin `attack` được gửi, không tải lại trang (loads 0), 3/3 lần. Hạn chế: ở máy này Chromium đã bỏ focus khỏi nút ẩn trước khi bấm (focus không còn ở nút), nên không dựng được cửa sổ "còn focus ~300 ms" bằng phím thật; việc nút ẩn không làm gì khi còn focus do F3 kiểm bằng sự kiện tổng hợp (M5/M6 bắt được).
+- Sảnh chưa vào thế giới không tải lại khi `pageshow.persisted`: đọc code (`joinedAWorld` chỉ đặt `true` trong `watchJoined`; listener cấp module chỉ tải lại khi cờ này bật). Thêm test e2e vào `reconnect.spec.ts`: "connection: a lobby that has not joined a world does not reload when the browser restores it from the cache" (mở sảnh không vào, phát `pageshow` persisted, chờ 500 ms, `loads` 0 và `#lobby` còn hiện; chờ ngắn là cách duy nhất thấy "không có gì xảy ra", như các chỗ có sẵn). 10/10 qua; đột biến tải lại vô điều kiện (`location.reload()` không kiểm cờ) HỎNG test này (và B1 vẫn qua), hoàn tác `cmp` sạch. Cũng sửa import `openPage` ở dòng 3.
+- Ràng buộc: sản phẩm chỉ đổi connection.ts, main.ts (của coder); không đổi giao thức/schema; .claude, CLAUDE.md, package-lock.json không đổi; không `git stash`; không tiến trình nền; cổng 2567 trống.

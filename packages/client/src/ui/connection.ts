@@ -5,7 +5,8 @@ import { CONNECTION_TEXT } from "./strings.ts";
  * The screen over the whole game while the connection is down: a dimmed layer that takes every touch (the joystick and
  * buttons under it cannot be reached), with what is happening and a "Về sảnh" button. While the game is trying to
  * reconnect (or take the lost place back, T24) the button is grey and keeps out of the way; once the world is lost it is
- * the main action and has the focus.
+ * the main action and has the focus. Online again, the hidden button may keep the focus for a moment (Chromium, about
+ * 300 ms): it does nothing then (T94b).
  */
 export class ConnectionOverlay {
   private root: HTMLDivElement;
@@ -36,10 +37,14 @@ export class ConnectionOverlay {
     this.lobby.type = "button";
     this.lobby.className = "net-lobby";
     this.lobby.textContent = CONNECTION_TEXT.lobby;
-    this.lobby.addEventListener("click", goToLobby);
+    // Online again, the hidden button may keep the focus for a moment (Chromium, about 300 ms): it does nothing then, so a
+    // Space meant as an attack never leaves the world.
+    this.lobby.addEventListener("click", () => {
+      if (!this.root.hidden) goToLobby();
+    });
     // Space is the game's attack key, so the game cancels a button's own Space press (keyboard.ts): this button takes it itself.
     this.lobby.addEventListener("keydown", (e) => {
-      if (e.key !== " ") return;
+      if (this.root.hidden || e.key !== " ") return;
       e.preventDefault();
       goToLobby();
     });
