@@ -1,28 +1,27 @@
-# T95: dọn nhỏ sau T31
+# T96: dọn nhỏ sau T35
 
 ## Vòng 1 (coder)
-- [x] Bước 0: viết E3 trước, chạy trên code chưa sửa: hỏng ở bước 8, `expect.poll` (1500 ms) đếm toast nhận 2, cần 1. 390×915 vừa 2 toast (không phải đổi chiều cao bắt đầu).
-- [x] Bước 1: `packages/client/src/game/stage.ts`: lưu `parent` trong `init`; `liveHeight()` và `liveZoom()`.
-- [x] Bước 2: `packages/client/src/game/hudBridge.ts` dùng `liveHeight()`/`liveZoom()` cho vị trí tên; `packages/client/src/ui/hud.ts` chỉ thêm chú thích.
-- [x] Bước 3: `packages/client/src/ui/toastQueue.test.ts`: unit "with the waiting line full..." (hiện B, chờ D E F A, A có `at` 100).
-- [x] Bước 4: `packages/server/src/rooms/GameRoom.test.ts`: test phần thưởng trùm tách thành hai `it` với `defeat` ở cấp `describe("boss")`; bỏ `cleanup` tay; câu kiểm không đổi.
-- [x] Bước 5: `docs/architecture.md`: vế "ghim" đứng trước mệnh đề T100c, thêm câu T95; mục `stage.ts` thêm `liveHeight`/`liveZoom`.
-- [x] Bước 6: E3 trong `tests/e2e/multiplayer.spec.ts` (sau E2).
-- Lệch kế hoạch: bước 4 của E3 (đo cột) đo chiều rộng cột và chiều cao tới hết ô nhiệm vụ, không đo cả `.hud-left`, vì cột gồm cả toast, nên chiều cao đổi khi toast về hàng chờ (lần đầu đo cả cột, test tự hỏng ở câu "column changed size"). Ý nghĩa như plan: phần cột không do toast quyết định không đổi cỡ.
+- [x] Bước 1: `packages/shared/src/wildSkill.ts` (mới): `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill` chuyển nguyên văn từ `combat.ts`, kèm JSDoc và JSDoc cấp file.
+- [x] Bước 2: `combat.ts` bỏ phần đó, bỏ import `ALPHA` và `WILD_SKILL_MAX_LEVEL`.
+- [x] Bước 3: `index.ts` xuất `wildSkill.ts` (sau `alphas.ts`). Server không đổi import.
+- [x] Bước 4: `wildSkill.test.ts` (mới) nhận hai khối `describe("wildCastLevel")` và `describe("wildTriesSkill")` nguyên văn; `skills.test.ts` bỏ import `ALPHA`, `mulberry32` và ba tên đã dời. Số test shared: trước 173, sau 174 (đúng +1 của `imports.test.ts`); cả repo 897 -> 898.
+- [x] Bước 5: `packages/shared/src/imports.test.ts` (mới): đồ thị import giá trị (bỏ import kiểu), DFS tìm vòng. Có `/// <reference types="node" />` ở dòng đầu vì tsconfig của shared không có kiểu node (không đổi tsconfig).
+- [x] Bước 6: chú thích ở `GameRoom.test.ts` (đếm số lần rút) theo plan.
+- [x] Bước 7: `docs/architecture.md`: hàng `skills.ts` bỏ đoạn thừa; hàng `boss.ts`, `alphas.ts` thêm `wildSkill.ts`. Không có mục liệt kê file test shared nên không thêm `imports.test.ts` riêng.
+- Lệch kế hoạch: chỉ `/// <reference types="node" />` nói trên.
 - Đột biến (đã hoàn tác, `cmp` sạch):
-  - M1 (hudBridge về `stage.height`/`zoom`): E3 hỏng ở bước 8 (nhận 2, cần 1).
-  - M2 (bỏ listener `resize` của cửa sổ): E3 hỏng ở bước 8; `toasts.spec.ts` (T31, xoay máy) vẫn qua 2/2 (cột đổi cỡ khi xoay nên cờ T100c che).
-  - M3 (`liveHeight` trả `this.height`): E3 hỏng ở bước 8.
-  - M4 (`shrink` enqueue với `gone.shownAt`): unit T95 hỏng (cùng 2 unit cũ của shrink hỏng).
-  - M5 (đổi `sums` trong "nothing left"): chỉ `it` đó hỏng (1 failed, 2 passed), `it` "one item left" vẫn qua.
-- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (897); `npm run build` ✓; E3 + E2 + E1 `--repeat-each 5` 15/15 ✓; `-g "toasts|labels|boss bar"` 20/20 ✓. Chưa chạy đủ `npm run test:e2e` (tester chạy).
-- Bản vá: scratchpad `t95-backup/t95.patch`. Chưa commit.
+  - M1 (combat.ts import `ALPHA` cấp module): `imports.test.ts` hỏng, "alphas.ts → combat.ts → alphas.ts".
+  - M2 (chỉ `import type` từ alphas): `imports.test.ts` qua (đúng ý).
+  - M3 (`<=` thành `<`): "includes the chance itself and nothing above it" hỏng.
+  - M4 (`WILD_SKILL_CHANCE = 0.07`): "pins the common chance at 6%" hỏng (cùng 2 test khác).
+  - M5 (bỏ export trong `index.ts`): typecheck báo server thiếu `wildCastLevel`/`wildTriesSkill`.
+- Lệnh đã chạy: typecheck ✓; `npm test` ✓ (898); `npm run build` ✓. Không chạy e2e: chỉ đổi shared thuần (chuyển hàm, không đổi hành vi), tester chạy cả bộ.
+- Bản vá: scratchpad `t96-backup/t96.patch` (chưa gồm 3 file mới chưa theo dõi). Chưa commit.
 
-## Kiểm thử vòng 1 (T95): PASS
-- typecheck ✓   test ✓ (897, 55 file)   build ✓ (qua webServer e2e)   e2e ✓ (92 qua, 11,8 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T95.log`)   photo3d (không chạy)
-- Lặp `--workers=1 --retries=0`: E1, E2 và `boss bar (` 5 biến thể x10: 70/70 (14,2 phút); E3 ("when the screen gets shorter and the column does not change...") x10: 10/10 (1,7 phút); `-g "toasts|labels" --repeat-each=3`: 54/54 (gồm E3 và T31 xoay máy). E3 ở 390x915 "vừa đúng 2 toast" (dư khoảng 6 px) không chập chờn trong các lần đo.
-- E3 trên sản phẩm chưa sửa: đảo phần `hudBridge.ts` về `stage.height`/`camera.zoom` (M1) hoặc `liveHeight` trả `this.height` (M3): E3 hỏng ở `expect.poll` 1500 ms đếm toast (mong 1 nhận 2). Bản sửa: qua.
-- Đột biến (hoàn tác từ bản sao, `cmp` sạch hudBridge.ts, stage.ts, hud.ts, toastQueue.ts, GameRoom.test.ts): M1 HỎNG E3; M2 (bỏ listener `resize`) HỎNG E3 trong khi test xoay máy T31 (`toasts.spec.ts`) vẫn QUA (cột đổi cỡ khi xoay nên cờ T100c che); M3 HỎNG E3; M4 (`shrink` enqueue với `gone.shownAt`) HỎNG 3 unit (unit T95 mới và hai unit cũ của shrink/hàng chờ đầy); M5 (đổi `sums` kỳ vọng ở test "nothing left") chỉ hỏng `it` đó (1 hỏng, 1 qua), hai `it` đã tách chạy 3 lần liền đều qua.
-- Đánh giá lệch của coder ở bước 4 E3 (đo cột tới hết ô nhiệm vụ, không đo cả `.hud-left`): hợp lý và vẫn chứng minh được. Cột chứa cả toast nên chiều cao đổi khi toast về hàng chờ; phần do cột quyết định (rộng, tới đáy ô nhiệm vụ) không đổi sau khi thu màn, nên `ResizeObserver` và cờ T100c không bật vì cột. Bằng chứng chính vẫn là M2: bỏ listener `resize` thì E3 hỏng (số toast kẹt ở 2), tức việc đếm lại tức thì đến từ listener chứ không phải cờ; M2 chỉ qua ở test xoay máy, đúng cái E3 được viết để phân biệt.
-- `liveHeight`/`liveZoom` đọc `clientHeight`/`clientWidth` mỗi lần gọi, nhưng chỉ gọi qua `nameTop` trong `toastFit`, do `measureSlots` gọi: khi hiện toast, mỗi `roomCheckMs` (250 ms) chỉ khi có toast đang chờ, khi `resize` cửa sổ, và một lần sau khi cột đổi cỡ (T100c). Không gọi mỗi khung. `toastFit` vốn đã gọi `getBoundingClientRect` cùng lượt đo, nên không thêm layout thrash đáng kể; chỉ cùng đợt buộc layout, không xen kẽ ghi/đọc.
-- Ràng buộc: cây làm việc khớp bản vá của coder sau khi hoàn tác mọi đột biến; không worktree, không `git stash`, không tiến trình nền, cổng 2567 trống; `.claude`, CLAUDE.md, package-lock.json không đổi; không thêm hay sửa test ở vòng này.
+## Kiểm thử vòng 1 (T96): PASS
+- typecheck ✓   test ✓ (898, 57 file)   build ✓ (qua webServer e2e)   e2e ✓ (92 qua, 11,1 phút, `--retries=0 --trace retain-on-failure`; log `/tmp/claude-0/s/327752083339/scratchpad/e2e-T96.log`)   photo3d (không chạy)
+- Phần dời là nguyên văn: so `git diff` của `combat.ts` với `wildSkill.ts`: `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill` và JSDoc giống từng chữ, chỉ bỏ hai import (`ALPHA`, `WILD_SKILL_MAX_LEVEL`) khỏi combat.ts. `wildSkill.test.ts` so với các dòng bị xoá ở `skills.test.ts` (sắp xếp rồi `comm`): mọi dòng bị xoá đều có trong file mới, chỉ khác dòng import (đúng ý); không đổi assertion. `skills.test.ts` chỉ thêm `import { attackLandsWithinMs } from "./combat.ts"`.
+- Đột biến (hoàn tác từ bản sao, `cmp` sạch combat.ts, index.ts, wildSkill.ts): M1 (combat.ts import giá trị từ alphas.ts) HỎNG `imports.test.ts` ("alphas.ts → combat.ts → alphas.ts"); M2 (chỉ `import type`) QUA đúng ý; M3 (`<=` thành `<`) HỎNG "includes the chance itself and nothing above it"; M4 (0,07) HỎNG 3 test; M5 (bỏ export trong index.ts) typecheck báo server thiếu `wildCastLevel`/`wildTriesSkill`.
+- Thử vòng import ngoài M1 (file tạm `zz_*.ts` trong shared/src, đã xoá): bắt được: vòng 3 file (`a → b → c → a`), vòng re-export (`export * from` và `export { } from`), vòng với `import { type X, giá_trị }`, import nhiều dòng, `import * as`; không báo giả khi chỉ có cạnh kiểu một chiều (`import { type X }`). Bỏ lọt (lý thuyết, repo hiện không có dạng nào): (a) import tác dụng phụ `import "./x.ts"`; (b) `import Def, { type X } from` (import mặc định lẫn kiểu bị tính là chỉ-kiểu); (c) `import()` động. Repo chỉ có import mặc định từ `./data/*.json with { type: "json" }`, không nằm trong đồ thị. Ghi lại để biết giới hạn.
+- Kiểm `/// <reference types="node" />`: PHÁT HIỆN VÀ ĐÃ SỬA. Thử đặt `import { readFileSync } from "node:fs"` vào `wildSkill.ts`: `tsc -p packages/client` KHÔNG báo lỗi (cả khi bỏ `imports.test.ts`: chương trình client đã có `@types/node` qua `vite/client`, nên typecheck client chưa bao giờ chặn `node:` trong shared). Nhưng `tsc -p packages/shared` TRƯỚC khi có `imports.test.ts` báo TS2591; với `reference types="node"` của bản coder nó hết báo (kiểu node lọt vào chương trình của shared) nên mất lưới bảo vệ duy nhất. Đã sửa `packages/shared/src/imports.test.ts` (chỉ file test): đọc nguồn bằng `import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true })` kèm `/// <reference types="vite/client" />` thay cho `node:fs`; thêm một câu kiểm đồ thị có hơn 20 module (tránh qua rỗng). Kết quả: `tsc -p packages/shared` lại báo TS2591 với `node:fs`; M1 vẫn bị bắt; typecheck sạch; 898 test qua; test lặp 3 lần qua.
+- Ràng buộc: sản phẩm chỉ đổi combat.ts, index.ts, wildSkill.ts (của coder); không đổi giao thức/schema/server; .claude, CLAUDE.md, package-lock.json không đổi; không worktree, không `git stash`, không tiến trình nền, cổng 2567 trống.

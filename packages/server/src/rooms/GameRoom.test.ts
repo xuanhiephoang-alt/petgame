@@ -1443,6 +1443,8 @@ describe("elements and skills", () => {
     expect((room as any).skills.wildSkill(id, pal, species, target, now)).toBeUndefined();
     vi.restoreAllMocks();
     // The draw still happens before the gap is looked at, so the server's sequence of draws is what it was before T35.
+    // This pins T35's refactor (no change of behaviour); the order of draws means nothing to players, so a change that
+    // means to look at the gap first (one draw fewer) may change or drop this test, and say so.
     expect(draws).toHaveBeenCalledTimes(1);
   });
 
