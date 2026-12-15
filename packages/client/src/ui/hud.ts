@@ -135,7 +135,9 @@ export class Hud {
     }
     parent.append(this.root);
     // One listener for the page's life, like the HUD itself: a resize counts the toast places again (T31).
-    window.addEventListener("resize", () => this.resized());
+    window.addEventListener("resize", () => this.layoutChanged());
+    // The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b).
+    new ResizeObserver(() => this.layoutChanged()).observe(this.left);
   }
 
   /**
@@ -297,7 +299,8 @@ export class Hud {
 
   /**
    * Measures how many toasts fit now (reads layout only on upright screens 790 px or taller, see `toastRoom`). Done when a
-   * toast is shown, every `roomCheckMs` while toasts wait, and when the screen is resized (T31).
+   * toast is shown, every `roomCheckMs` while toasts wait, when the screen is resized (T31) and when the left column
+   * changes size (T100b).
    */
   private measureSlots(now: number) {
     this.slotsCheckedAt = now;
@@ -315,8 +318,8 @@ export class Hud {
     return { toastsTop, nameTop };
   }
 
-  /** The screen changed size (a turned phone, the address bar, a window): count the places again; extra toasts go back to wait. */
-  private resized() {
+  /** The screen or the left column changed size: count the places again; extra toasts go back to wait. */
+  private layoutChanged() {
     const now = performance.now();
     this.measureSlots(now);
     const changed = this.toastQueue.shrink(now);

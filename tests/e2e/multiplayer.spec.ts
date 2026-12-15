@@ -2647,7 +2647,8 @@ const bossLayout = (page: Page) =>
     };
     const shown = (el: Element) => {
       const r = el.getBoundingClientRect();
-      return getComputedStyle(el).display !== "none" && !(el as HTMLElement).hidden && r.width > 0 && r.height > 0;
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden" && !(el as HTMLElement).hidden && r.width > 0 && r.height > 0;
     };
     const bar = document.querySelector<HTMLElement>(".boss-bar")!;
     const part = (sel: string) => box(document.querySelector(sel)!);
@@ -2696,7 +2697,8 @@ const bossLayout = (page: Page) =>
       position: getComputedStyle(bar).position,
       columnRight: Math.max(...[...document.querySelectorAll(".hud-health, .hud-status, .hud-quest")].filter(shown).map((el) => el.getBoundingClientRect().right)),
       statusBottom: part(".hud-status").bottom,
-      questShown: !!quest && getComputedStyle(quest).display !== "none",
+      // The quest keeps its place under the bar but is not seen (`visibility: hidden`, T100b).
+      questShown: !!quest && getComputedStyle(quest).display !== "none" && getComputedStyle(quest).visibility !== "hidden",
       minimapLeft: part(".minimap").left,
       rightButtonsLeft: Math.min(...rightButtons),
       overJoystick: !!centre?.closest(".joystick-zone"),
@@ -2772,11 +2774,64 @@ async function settledBossLayout(
   throw new Error(`The boss bar never settled: ${JSON.stringify(layout)}`);
 }
 
+/** The two longest high toasts of a boss kill with the boss test's pal (Frostfang), as the server words them. */
+const BOSS_TOASTS = [
+  "Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Frostfang +250 XP",
+  "Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết",
+];
+
+/**
+ * Shows `texts` as high toasts, only while the bar is in the column and no toast is left: `showToast` counts the room by
+ * the column as it is at that moment, and the boss wanders out of range. One evaluate: no frame comes between the look and
+ * the push. With `waitForNone` false (the settle loop's `prepare`) toasts still there are left alone, not waited for.
+ * Returns how many toasts were on screen right after the push (undefined when nothing was pushed): a count read in the same
+ * turn does not wait for a later change of the column, as `toHaveCount` does, so it says how many places the column had
+ * at the push.
+ */
+async function pushToastsNearBoss(page: Page, goNear: () => Promise<void>, texts: readonly string[], { waitForNone = true } = {}): Promise<number | undefined> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (waitForNone) await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
+    const result = await page.evaluate((texts) => {
+      if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return "busy";
+      if (!document.querySelector(".hud-left")!.classList.contains("boss-near")) return "far";
+      const { hud } = (window as any).__petgame.game;
+      for (const text of texts) hud.showToast(text, "high");
+      return `pushed ${document.querySelectorAll(".hud-toasts > .toast:not(.out)").length}`;
+    }, texts);
+    if (result.startsWith("pushed")) return Number(result.slice(7));
+    if (!waitForNone) return; // the settle loop tries again after its own move
+    if (result === "far") await goNear();
+  }
+  throw new Error("Could not push the toasts while the boss bar was in its place");
+}
+
+/**
+ * My name's top with and without the health bar, the bottoms of the shown toasts, and how far the camera still lags
+ * (a wild pal may push me). `hurt` is the top when the health bar shows, put back as it was in the same turn.
+ */
+const nameAndToasts = (page: Page) => page.evaluate(() => {
+  const label = document.querySelector<HTMLElement>(".labels > .label.me")!;
+  const span = label.querySelector("span")!;
+  const toasts = [...document.querySelectorAll(".hud-toasts > .toast:not(.out)")].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { bottom: r.bottom };
+  });
+  const plain = span.getBoundingClientRect().top;
+  // The class `setHp` sets when health is below the maximum; put back as it was, in the same turn.
+  const wasHurt = label.classList.contains("hurt");
+  label.classList.add("hurt");
+  const hurt = span.getBoundingClientRect().top;
+  if (!wasHurt) label.classList.remove("hurt");
+  const info = (window as any).__petgame.game.debugInfo();
+  const lag = Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16));
+  return { toasts, plain, hurt, wasHurt, lag, now: performance.now() };
+});
+
 const BOSS_SCREENS = [
   { name: "desktop", options: { viewport: { width: 1280, height: 720 } }, room: 2, spot: "top", insets: undefined },
   { name: "phone upright", options: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, room: 2, spot: "column", insets: undefined },
   { name: "phone sideways", options: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, room: 1, spot: "top", insets: undefined },
-  { name: "phone upright, notch", options: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, room: 2, spot: "column", insets: { top: 47, bottom: 34 } },
+  { name: "phone upright, notch", options: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, room: 1, spot: "column", insets: { top: 47, bottom: 34 } }, // the quest's place is kept under the bar (T100b)
   { name: "phone sideways, notch", options: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, room: 1, spot: "top", insets: { left: 47, right: 47, bottom: 21 } },
 ] as const;
 
@@ -2867,34 +2922,16 @@ for (const screen of BOSS_SCREENS) {
     };
     await goNearBoss();
 
-    // The two longest high toasts, pushed only while the bar is in the column and no toast is left: `showToast` counts
-    // the room by the column as it is at that moment, and the boss wanders out of range (the quest tracker then comes
-    // back and takes the room of one toast). One evaluate: no frame comes between the look and the push.
-    // With `waitForNone` false (the settle loop's `prepare`) toasts still there are left alone, not waited for.
-    const pushToastsNearBoss = async ({ waitForNone = true } = {}) => {
-      for (let attempt = 0; attempt < 5; attempt++) {
-        if (waitForNone) await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
-        const result = await page.evaluate(() => {
-          if (document.querySelectorAll(".hud-toasts > .toast").length > 0) return "busy";
-          if (!document.querySelector(".hud-left")!.classList.contains("boss-near")) return "far";
-          const { hud } = (window as any).__petgame.game;
-          hud.showToast("Hạ được trùm! 🏆 🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02  🛡️\xa0Giáp hiệp sĩ · Emberpup +250 XP", "high");
-          hud.showToast("Frostfang lên cấp 15! ⭐ Học được chiêu mới: ❄️ Hơi thở băng giá, 🌨️ Bão tuyết", "high");
-          return "pushed";
-        });
-        if (result === "pushed") return;
-        if (!waitForNone) return; // the settle loop tries again after its own move
-        if (result === "far") await goNearBoss();
-      }
-      throw new Error("Could not push the toasts while the boss bar was in its place");
-    };
-    await pushToastsNearBoss();
+    const pushBossToasts = (options?: { waitForNone?: boolean }) => pushToastsNearBoss(page, goNearBoss, BOSS_TOASTS, options);
+    // The places the column had at the push, read in the same turn: `toHaveCount` below tries again for 5 s, so it alone
+    // would pass a column that was too short at the push and grew back when the boss wandered out of range (T100b).
+    expect(await pushBossToasts(), "toasts on screen right after the push").toBe(screen.room);
     await expect(page.locator(".hud-toasts > .toast:not(.out)")).toHaveCount(screen.room);
 
     // Let the toasts' slide-in (4 px up) finish before measuring the gaps.
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.closest(".hud-toasts")).map((a) => a.finished)));
     // The boss may wander off while the toasts run: this goes back to it, and measures only at rest.
-    const layout = await settledBossLayout(page, goNearBoss, (l) => l.toasts.length === screen.room, () => pushToastsNearBoss({ waitForNone: false }));
+    const layout = await settledBossLayout(page, goNearBoss, (l) => l.toasts.length === screen.room, async () => void (await pushBossToasts({ waitForNone: false })));
     expect(layout.toasts).toHaveLength(screen.room);
     expect(layout.climate, "heat or cold hurt me: the follower must keep the climate off").toBe(0);
     expectBarClear(layout, screen.name);
@@ -3191,24 +3228,6 @@ for (const screen of UPRIGHT_TOAST_SCREENS) {
     });
     await expect.poll(async () => (await mine()).hair).toBe("curly");
 
-    // My name's top with and without the health bar, the toasts, and how far the camera still lags (a wild pal may push me).
-    const nameAndToasts = () => page.evaluate(() => {
-      const label = document.querySelector<HTMLElement>(".labels > .label.me")!;
-      const span = label.querySelector("span")!;
-      const toasts = [...document.querySelectorAll(".hud-toasts > .toast:not(.out)")].map((el) => {
-        const r = el.getBoundingClientRect();
-        return { bottom: r.bottom };
-      });
-      const plain = span.getBoundingClientRect().top;
-      // The class `setHp` sets when health is below the maximum; put back as it was, in the same turn.
-      const wasHurt = label.classList.contains("hurt");
-      label.classList.add("hurt");
-      const hurt = span.getBoundingClientRect().top;
-      if (!wasHurt) label.classList.remove("hurt");
-      const info = (window as any).__petgame.game.debugInfo();
-      const lag = Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16));
-      return { toasts, plain, hurt, wasHurt, lag };
-    });
     const slideIn = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.closest(".hud-toasts")).map((a) => a.finished)));
 
     for (const { quest, hat, room } of screen.cases) {
@@ -3226,10 +3245,10 @@ for (const screen of UPRIGHT_TOAST_SCREENS) {
       await expect(page.locator(".hud-toasts > .toast:not(.out)")).toHaveCount(room);
       await slideIn().catch(() => {});
 
-      let layout = await nameAndToasts();
+      let layout = await nameAndToasts(page);
       for (let i = 0; i < 5 && layout.lag >= 1; i++) {
         await page.waitForTimeout(250);
-        layout = await nameAndToasts();
+        layout = await nameAndToasts(page);
       }
       const view = await toastLayout(page);
       expect(layout.toasts, label).toHaveLength(room);
@@ -3253,6 +3272,107 @@ for (const screen of UPRIGHT_TOAST_SCREENS) {
     }
   });
 }
+
+/** The index of "Hạ Vua Đá Boulderhorn" in the quest list (shared/quests.ts); the text is checked, so a shift shows. */
+const BOSS_QUEST = 15;
+/** The quest after it, "Hạ hoặc bắt một thú đầu đàn". */
+const ALPHA_QUEST = 16;
+
+test("toasts (upright phone, notch): beating the boss while two toasts show: they neither slide onto my name nor blink", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Hiệp", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, safeArea({ top: 47, bottom: 34 }));
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  // A water pal keeps the heat off at the volcano (T100); the tallest hair is the worst case, as in T62.
+  await sendFrom(page, "debug:givePal", { species: "frostfang", level: 8 });
+  await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
+  await sendFrom(page, "debug:wardrobe");
+  await sendFrom(page, "setLook", { hair: "curly" });
+  await expect.poll(() => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    return room.state.players.get(room.sessionId).hair as string;
+  })).toBe("curly");
+  await sendFrom(page, "debug:quest", { index: BOSS_QUEST });
+  await expect(page.locator(".hud-quest")).toContainText("Hạ Vua Đá Boulderhorn");
+  await nearBoss(page);
+  await sendFrom(page, "debug:clearPals");
+  await pushToastsNearBoss(page, () => nearBoss(page), BOSS_TOASTS);
+  // Mark the first toast to see later that it never went away, and note how many places there were.
+  const start = await page.evaluate(() => {
+    const first = document.querySelector<HTMLElement>(".hud-toasts > .toast:not(.out)")!;
+    first.dataset.mark = "first";
+    return { pushed: document.querySelectorAll(".hud-toasts > .toast:not(.out)").length, at: performance.now() };
+  });
+
+  // The boss is beaten as the client sees it: the bar goes and the quest moves on in the same moment (the toasts still run).
+  const spot = await page.evaluate((dist) => {
+    const { room } = (window as any).__petgame;
+    const me = room.state.players.get(room.sessionId);
+    let boss = { x: 0, y: 0 };
+    room.state.pals.forEach((pal: any) => {
+      if (pal.boss) boss = { x: pal.x, y: pal.y };
+    });
+    const d = Math.hypot(me.x - boss.x, me.y - boss.y) || 1;
+    return { x: boss.x + ((me.x - boss.x) / d) * dist, y: boss.y + ((me.y - boss.y) / d) * dist };
+  }, 520);
+  await sendFrom(page, "debug:quest", { index: ALPHA_QUEST });
+  await sendFrom(page, "debug:teleport", spot);
+  await expect(page.locator(".boss-bar")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator(".hud-quest")).toContainText("thú đầu đàn");
+  await page.waitForFunction(() => {
+    const info = (window as any).__petgame.game.debugInfo();
+    const lag = Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16));
+    const sliding = document.getAnimations().some((a) => (a.effect as KeyframeEffect | null)?.target?.closest?.(".hud-toasts") && a.playState === "running");
+    return lag < 1 && !sliding;
+  }, undefined, { timeout: 15_000 });
+
+  const layout = await nameAndToasts(page);
+  expect(layout.now - start.at, "inconclusive: measured too late, the boss toast ran out by itself").toBeLessThan(4800);
+  const gap = layout.hurt - Math.max(...layout.toasts.map((t) => t.bottom));
+  expect(gap, `toasts on my name after the boss bar went: gap ${gap.toFixed(1)}, ${layout.toasts.length} toasts`).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('.hud-toasts > .toast[data-mark="first"]:not(.out)'), "the boss toast blinked off").toHaveCount(1);
+  expect(start.pushed, "places at the push: the quest's place is kept under the bar").toBe(1);
+});
+
+test("toasts (upright phone 390×844): when the column grows under two toasts, the one that no longer fits goes back to wait", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Hiệp", "/", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "emberpup", level: 8 });
+  await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
+  await sendFrom(page, "debug:wardrobe");
+  await sendFrom(page, "setLook", { hair: "curly" });
+  await sendFrom(page, "equip", { slot: "hat", id: "wizardhat" });
+  await expect.poll(() => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    const p = room.state.players.get(room.sessionId);
+    return `${p.hair} ${p.hat}`;
+  })).toBe("curly wizardhat");
+  await sendFrom(page, "debug:quest", { index: 0 });
+  await expect(page.locator(".hud-quest")).toContainText("Bắt con thú đầu tiên");
+  await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
+  await page.evaluate((texts) => {
+    const { hud } = (window as any).__petgame.game;
+    for (const text of texts) hud.showToast(text, "high");
+  }, LONGEST_TOASTS);
+  await expect(page.locator(".hud-toasts > .toast:not(.out)")).toHaveCount(2);
+
+  // A longer quest (86 px against 57): the column grows under the two toasts and only one fits above my name.
+  await sendFrom(page, "debug:quest", { index: 3 });
+  await expect(page.locator(".hud-quest")).toContainText("Hái 3 bụi quả");
+  // Soon after the quest changes (a toast runs for seconds): the column counts the places again, it does not wait for a toast to run out.
+  await expect.poll(() => page.locator(".hud-toasts > .toast:not(.out)").count(), { timeout: 1500 }).toBe(1);
+  await page.waitForFunction(() => {
+    const info = (window as any).__petgame.game.debugInfo();
+    return Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16)) < 1;
+  }, undefined, { timeout: 15_000 });
+  const layout = await nameAndToasts(page);
+  const gap = layout.hurt - Math.max(...layout.toasts.map((t) => t.bottom));
+  expect(gap, `toast on my name after the column grew: gap ${gap.toFixed(1)}`).toBeGreaterThanOrEqual(2);
+  // The one that went back to wait comes again, it is not lost.
+  await expect(page.locator(".hud-toasts")).toContainText("Hạ được trùm", { timeout: 10_000 });
+});
 
 test("toasts: the catch and the quest it finishes show together; small notices do not push out a level-up", async ({ browser }) => {
   test.slow();

@@ -80,10 +80,16 @@
       /* Narrow screens (100vw - 968 < 280) and phones held upright: the bar takes the quest tracker's place in the column,
          so the column does not grow and the toasts stay clear of the player's name tag. */
       @media (max-width: 600px), (max-width: 1247px) and (min-height: 521px) {
-        .boss-bar { position: static; transform: none; width: auto; align-self: stretch; text-align: left; background: rgba(0,0,0,0.45);
+        /* The column is a grid: the bar and the quest tracker share row 3. The quest keeps its place under the bar
+           (T100b): the column does not change height as the bar comes and goes, so shown toasts never slide onto my name. */
+        .hud-health { grid-row: 1; }
+        .hud-status { grid-row: 2; }
+        .hud-quest, .boss-bar { grid-row: 3; grid-column: 1; }
+        .hud-toasts { grid-row: 4; }
+        .boss-bar { position: static; transform: none; width: auto; justify-self: stretch; align-self: start; text-align: left; background: rgba(0,0,0,0.45);
           border-left: 3px solid #ff6d00; padding: 4px 10px; border-radius: 8px; }
         .boss-bar strong { justify-content: space-between; }
-        .hud-left.boss-near > .hud-quest { display: none; }
+        .hud-left.boss-near > .hud-quest { visibility: hidden; }
       }
       .party-skills { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
       .skill-chip { font-size: 11px; line-height: 1.35; padding: 1px 6px; border-radius: 8px; white-space: nowrap; font-weight: 600; }
@@ -120,6 +126,10 @@
       .eat-btn.nope { animation: skill-nope 0.3s; }
       .hud-left { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
         display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(460px, calc(100vw - 190px)); }
+      /* Same screens as the boss bar's column rules above (declared here, after the base rule it overrides): a grid, see there. */
+      @media (max-width: 600px), (max-width: 1247px) and (min-height: 521px) {
+        .hud-left { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; align-items: start; }
+      }
       .hud-status {
         background: rgba(0,0,0,0.45); padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 1.5;
         pointer-events: auto; overflow-wrap: anywhere; }
