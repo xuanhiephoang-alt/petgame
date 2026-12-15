@@ -354,7 +354,7 @@ Chuỗi 17 nhiệm vụ dẫn người chơi đi qua mọi vùng (cuối cùng l
 
 ## Sức mạnh thú hoang theo cấp
 
-Đặt ra ở nhiệm vụ T7. Số liệu: `combat.ts` (`wildDamage`, `WILD_DAMAGE_PER_LEVEL`), `skills.ts` (`WILD_SKILL_MAX_LEVEL`, `wildSkillLevel`), `combat.ts` (`wildCastLevel`, `wildTriesSkill`, `WILD_SKILL_CHANCE`), `progression.ts` (`scaledMaxHp`). "Thú hoang thường" là thú hoang không phải thú đầu đàn hay trùm.
+Đặt ra ở nhiệm vụ T7. Số liệu: `combat.ts` (`wildDamage`, `WILD_DAMAGE_PER_LEVEL`), `skills.ts` (`WILD_SKILL_MAX_LEVEL`, `wildSkillLevel`), `wildSkill.ts` (`wildCastLevel`, `wildTriesSkill`, `WILD_SKILL_CHANCE`; T96), `progression.ts` (`scaledMaxHp`). "Thú hoang thường" là thú hoang không phải thú đầu đàn hay trùm.
 
 Mỗi cấp trên 1, thú hoang thường được thêm:
 - 20% máu;

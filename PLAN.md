@@ -1,201 +1,181 @@
-# PLAN: T95 Dọn nhỏ sau T31
+# PLAN: T96 Dọn nhỏ sau T35
 
-Code đọc ở `b7e5a1a`. Nguồn:
-- dòng T95 trong `TASKS.md`;
-- `git show e101d4d:REVIEW.md` (T31), góp ý 1-4;
-- `git show 067edfd:REVIEW.md` (T100c), góp ý về `architecture.md`.
+Code đọc ở `25de3e1`. Nguồn:
+- dòng T96 trong `TASKS.md`;
+- `git show df8344c:REVIEW.md` (T35), góp ý 1-4.
 
-Một vòng coder, một commit. `docs/design/hud.md` đã được game-designer sửa cho cả 3 mục thiết kế (xem "Đối chiếu").
+Một vòng coder, một commit. Không đổi hành vi, số liệu, server, client, schema hay message. `docs/design/pals.md` đã được game-designer sửa (mục 4).
 
 ## Mục tiêu
 
-- **Đếm đúng ngay lúc đổi cỡ.** Màn dọc thấp đi mà cột trái không đổi cỡ (thanh địa chỉ hiện ra, cửa sổ thấp đi) thì số chỗ thông báo được tính bằng cỡ mới ngay lúc đổi cỡ. Không còn thông báo thứ hai đè tên mình tới khi hết giờ.
-- **Dọn còn lại:** tài liệu đọc dễ hơn, ca tràn hàng chờ được ghi rõ, test server tách đôi.
+- **Gỡ vòng import** `combat.ts` ↔ `alphas.ts` trong `packages/shared`. Hôm nay nó vô hại, nhưng ai dùng `ALPHA` ở cấp module trong `combat.ts` sẽ gặp lỗi TDZ lúc nạp.
+- **Chỗ ở riêng cho luật chiêu của thú hoang:** cấp chiêu và xác suất tung chiêu có một module nhỏ của riêng chúng.
+- **Tài liệu và chú thích khớp code.**
 
 ## Đối chiếu từng mục với code hiện tại
 
-### (1) Đo lại sau `resize`: còn đúng, và cờ T100c không giải quyết được
+### 1. Chuyển `wildCastLevel`, `wildTriesSkill`, `WILD_SKILL_CHANCE` sang `wildSkill.ts`: còn nguyên
 
-**Nguồn trễ thật.** `toastRoom` trên màn dọc ≥ 790 px đọc hai thứ:
-- **Chỗ bắt đầu thông báo:** đo DOM, nên luôn mới. Thanh trùm từ T100b chỉ còn do CSS đặt chỗ, không có `fit` tính bằng JS.
-- **Mép trên tên mình:** `restingNameTop(stage.height, stage.camera.zoom, …)` (`hudBridge.ts:56-58`). Hai số này chỉ đổi trong `Stage.resize()`, chạy từ sự kiện `resize` của renderer PixiJS. `ResizePlugin` của PixiJS 8.22 nghe `resize` của cửa sổ rồi mới đổi cỡ trong một `requestAnimationFrame` (`node_modules/pixi.js/lib/app/ResizePlugin.mjs:29-34`). Vì vậy, trong listener `resize` của `Hud`, `stage.height` và `zoom` vẫn là cỡ cũ.
+Ba thứ này, cùng `WildCaster`, vẫn ở `packages/shared/src/combat.ts:59-82`. `combat.ts` import `ALPHA` (dòng 7) chỉ để dùng cho chúng.
 
-**Vì sao cờ `columnResized` của T100c không đủ:**
-- Cờ chỉ được đặt khi `.hud-left` đổi cỡ. Cột neo trên, rộng theo `100vw`, không có gì theo chiều cao. Đổi cỡ chỉ theo chiều cao (thanh địa chỉ, bàn phím ảo, kéo cửa sổ) không làm cột đổi cỡ, nên cờ không bao giờ được đặt.
-- Khi xoay máy, cột thường đổi rộng nên cờ có được đặt. Đó là lý do lỗi này chỉ còn ở ca đổi chiều cao.
+**Đo vòng import bằng script chỉ đọc.** Không cần `madge`, cũng không cài gì. Script nằm ở `/tmp/claude-0/s/327752083339/scratchpad/t96/cycles.mjs`:
+- Nó dựng đồ thị import tương đối của `packages/shared/src/*.ts` (trừ test).
+- Bỏ import chỉ có kiểu (`import type`, hoặc mọi tên đều `type`), vì chúng bị xoá lúc chạy.
+- Rồi tìm thành phần liên thông mạnh (Tarjan).
 
-**Vì sao "đặt cờ trong listener `resize`" cũng không đủ.** Thứ tự trong khung N, khi sự kiện `resize` tới:
-1. Listener `resize` chạy (đặt cờ).
-2. Các callback `requestAnimationFrame` chạy theo thứ tự đăng ký. Ticker PixiJS đã đăng ký từ khung trước (`Ticker.mjs:128`), nên chạy trước: `tickToasts` đọc cờ ngay lúc này, vẫn với `stage.height` cũ.
-3. Sau đó mới tới `ResizePlugin.resize()` vừa xếp hàng.
+| | Vòng (giá trị) |
+|---|---|
+| Hiện tại | `[["alphas.ts","combat.ts"]]`, vòng duy nhất trong shared |
+| Giả lập sau khi sửa (`combat.ts` bỏ `alphas.ts`; `wildSkill.ts` → `alphas.ts`, `boss.ts`, `skills.ts`; `index.ts` → `wildSkill.ts`) | `[]` |
 
-Cờ bị tiêu ở khung N với cỡ cũ. Muốn dùng cờ thì phải đặt nó trong sự kiện `resize` của renderer, tức thêm một đường nữa. Bố cục và chỗ thông báo không phụ thuộc lớp vẽ, nên đường đó là thừa.
+Sau khi sửa:
+- `combat.ts` vẫn import `boss.ts` (cho `attackLandsWithinMs`) và `skills.ts` (`getSkill`, `skillLandsWithinMs`, `skillReach`, `SkillDef`).
+- `alphas.ts` vẫn import `combat.ts` (`WILD_CHASE_SPEED_FACTOR`). Chiều này giữ được, vì `combat.ts` không còn đi ngược về `alphas.ts`.
+- Không module nào import ngược về `wildSkill.ts`.
 
-**Lỗi thấy được** (ví dụ 390 px rộng, ô nhiệm vụ 3 dòng, tóc xoăn và mũ phù thủy):
-- Ở 390×915, 2 thông báo vừa (dư khoảng 6 px trở lên).
-- Thanh địa chỉ hiện ra, màn còn 390×844: chỉ 1 vừa (E2 của T100b chứng minh 844 với ô 3 dòng là 1).
-- Lần đo lúc `resize` dùng `nameTop` của 915, cao hơn khoảng 35 px, nên vẫn cho 2. Không có gì đo lại: hàng chờ rỗng nên không có lần đo mỗi 250 ms, cột không đổi cỡ, và thông báo mới thì chưa có. Thông báo thứ hai đè tên mình khoảng 6 s, tới khi hết giờ.
+**Mọi chỗ import cần đổi:**
 
-**Chiều ngược lại** (cao lên, dùng cỡ cũ nên đo thiếu) không cắt oan:
-- Cỡ cũ đã vừa với số thông báo đang hiện, nên `shrink` không bớt gì.
-- Chỉ chậm hiện cái đang chờ, và lần đo mỗi 250 ms (có hàng chờ) đã sửa việc đó.
+| Nơi | Hiện tại | Sau |
+|---|---|---|
+| `packages/shared/src/index.ts` | (chưa có) | thêm `export * from "./wildSkill.ts";`, đặt sau dòng `export * from "./alphas.ts";` |
+| `packages/server/src/systems/skills.ts:24` (`wildTriesSkill`) | `@petgame/shared` | **không đổi**: đi qua barrel |
+| `packages/server/src/systems/movement.ts:11` (`wildCastLevel`) | `@petgame/shared` | **không đổi**: đi qua barrel |
+| `packages/shared/src/skills.test.ts:4` | `import { WILD_SKILL_CHANCE, attackLandsWithinMs, wildCastLevel, wildTriesSkill } from "./combat.ts";` | còn `import { attackLandsWithinMs } from "./combat.ts";`. Ba tên kia dời theo test sang `wildSkill.test.ts` (bước 3) |
+| client | không dùng | không đổi |
+| `GameRoom.test.ts` | không import tên nào trong ba tên | không đổi |
 
-**Quyết định: đọc cỡ khung game ngay lúc tính, không đo lại ở khung sau.**
-- `nameTop` dùng `clientHeight`/`clientWidth` của phần tử cha của canvas (`#game`). Đó chính là thứ `ResizePlugin` sẽ đọc (`resizeTo: parent`), cùng `Stage.zoomFor`.
-- Lần đo trong listener `resize` có sẵn (T31) thành đúng ngay. Không cần cờ hay khung sau, và mọi lần đo khác (`showToast`, mỗi 250 ms) cũng hết lệch.
-- Chi phí: `toastFit` đã ép bố cục bằng `getBoundingClientRect`, nên đọc thêm `clientHeight` không tốn thêm lần bố cục nào. Không gọi mỗi khung.
-- Khoảng một khung, lúc tên mình còn vẽ theo cỡ cũ, thì số chỗ đã tính theo cỡ mới. Đúng ý: luật là "lúc đứng yên ở cỡ màn hiện tại".
-- **Đã cân nhắc:**
-  - (a) Đặt cờ trong `resize` của cửa sổ: không đủ (xem trên).
-  - (b) Đặt cờ trong `resize` của renderer, đếm ở khung sau: được, nhưng lần đo ngay lúc `resize` vẫn sai trong một khung, và thêm một đường gọi từ `Game` sang `Hud`.
+Barrel `export *` không trùng tên: `wildSkill.ts` chỉ xuất `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill`, và các tên này rời `combat.ts`.
 
-### (2) `hud.md`: ca hàng chờ đầy — đã ghi, và sửa lại cách hiểu
+### 2. Câu ở hàng `skills.ts` của `docs/architecture.md`: còn nguyên
 
-Tôi chạy thử `ToastQueue` bằng `tsx`:
-- 6 thông báo mức cao: hiện `[A, B]`, chờ `[C, D, E, F]`.
-- `shrink` xuống 1 chỗ: hiện `[B]`, chờ `[D, E, F, A]`.
+Dòng 28 vẫn ghi liền "…`inSkillArea`, hằng số lệnh chiêu Cấp chiêu và xác suất…", thiếu dấu câu, và nói về hàm trong `combat.ts` ngay ở hàng `skills.ts`. Bước 4.
 
-Cái **vừa về chờ (A) được giữ**, vì giờ chờ của nó tính từ lúc này. Cái bị bỏ là **C, cái chờ lâu nhất**. Cái vừa về chỉ bị bỏ khi nó yếu hơn mọi cái đang chờ, mà điều đó không xảy ra: thông báo mạnh hơn không phải chờ khi còn một cái yếu hơn đang hiện. `hud.md` (đoạn "Màn hình đổi cỡ…") đã ghi đúng như vậy.
+### 3. Chú thích của test đếm số lần rút: còn nguyên
 
-Bước 3 thêm một unit test giữ hành vi này.
+Có hai test:
+- **Integration:** `packages/server/src/rooms/GameRoom.test.ts:1433` ("a fighting wild pal draws its skill chance every time it is asked, even inside its skill gap…"). Chú thích dòng 1445 chỉ nói "giữ dãy rút như trước T35", chưa nói là được phép đổi. Bước 5.
+- **Unit** "draws exactly once" (`skills.test.ts`): kiểm hợp đồng của chính hàm (JSDoc ghi "Draws exactly once"), không gắn vào thứ tự của server. Giữ, dời theo sang `wildSkill.test.ts`.
 
-### (3) Câu "mờ tại chỗ": đã chuyển
+### 4. Gộp hai lần `combat.ts` trong "Số liệu" của `pals.md`: đã làm
 
-Câu này đã được chuyển xuống cuối đoạn **Chỗ hiện** trong `hud.md`.
-
-### (4) Tách test server chữ phần thưởng trùm: còn nguyên
-
-Test ở `packages/server/src/rooms/GameRoom.test.ts:2082`. Bước 4.
-
-### (5) `architecture.md`, vế "ghim `top`/`width`" sau mệnh đề T100c: còn nguyên
-
-Bước 5.
-
-### Góp ý 5 của T31
-
-"`toasts.spec.ts` có bản chép helper" là việc của T16, không thuộc T95.
+Ba tên đã chuyển sang `wildSkill.ts`, nên dòng 357 của `pals.md` chỉ còn một lần `combat.ts` (`wildDamage`, `WILD_DAMAGE_PER_LEVEL`) và thêm `wildSkill.ts` (`wildCastLevel`, `wildTriesSkill`, `WILD_SKILL_CHANCE`; T96).
 
 ## Phạm vi
 
 **Làm:**
-- `packages/client/src/game/stage.ts`, `packages/client/src/game/hudBridge.ts`
-- `packages/client/src/ui/hud.ts` (chỉ chú thích)
-- `packages/client/src/ui/toastQueue.test.ts`
-- `packages/server/src/rooms/GameRoom.test.ts`
-- `tests/e2e/multiplayer.spec.ts`
+- `packages/shared/src/wildSkill.ts` (mới), `wildSkill.test.ts` (mới)
+- `packages/shared/src/combat.ts`, `index.ts`, `skills.test.ts`
+- `packages/shared/src/imports.test.ts` (mới, test canh vòng import)
+- `packages/server/src/rooms/GameRoom.test.ts` (chỉ chú thích)
 - `docs/architecture.md`
 
 **Không làm:**
-- Không đổi `toastRoom`, `ToastQueue`, CSS, server, schema hay message.
-- Không đổi cờ `columnResized` hay listener `resize` (cả hai vẫn cần).
+- Không đổi thân hàm, JSDoc ý nghĩa, tham số `caps` hay số liệu.
+- Không đổi server ngoài chú thích test. Không đổi client.
 
 ## Kế hoạch triển khai
 
-**1. `packages/client/src/game/stage.ts`**
-- Lưu phần tử cha trong `init`: `this.parent = parent;`, với trường `private parent: HTMLElement | undefined;` kèm JSDoc.
-- Thêm hai phương thức, JSDoc tiếng Anh:
+**1. `packages/shared/src/wildSkill.ts` (mới).** Chép nguyên văn từ `combat.ts:59-82`, cả JSDoc:
+- `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill`.
+
+Đầu file:
+```ts
+import { ALPHA } from "./alphas.ts";
+import { BOSS } from "./boss.ts";
+import { WILD_SKILL_MAX_LEVEL } from "./skills.ts";
+```
+
+Thêm JSDoc cấp file (tiếng Anh): "How strong and how often a wild pal's skills are (T35, T96). Its own module so that `combat.ts` needs no import of `alphas.ts`, which imports `combat.ts`."
+
+**2. `packages/shared/src/combat.ts`**
+- Xoá dòng 59-82: chú thích, `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill`.
+- Xoá `import { ALPHA } from "./alphas.ts";`.
+- Dòng 8: bỏ `WILD_SKILL_MAX_LEVEL` khỏi import `skills.ts` (`noUnusedLocals` sẽ báo nếu sót).
+- Giữ `import { BOSS }`, vì `attackLandsWithinMs` dùng.
+- Chú thích dòng 20 nhắc `ALPHA.damageMultiplier` chỉ là chữ: giữ nguyên.
+
+**3. `packages/shared/src/index.ts`**: thêm `export * from "./wildSkill.ts";` sau dòng `alphas.ts`.
+
+**4. Test: dời, không sửa câu kiểm**
+- Tạo `packages/shared/src/wildSkill.test.ts`. Chuyển nguyên văn hai khối `describe("wildCastLevel")` và `describe("wildTriesSkill")` từ `skills.test.ts` (dòng 146-216), kèm `legacyCastLevel`.
+- Import của file mới:
   ```ts
-  /**
-   * The screen height (CSS px) the stage has now or takes at its next resize: its parent's, read now. `height` lags a
-   * window resize by up to a frame (PixiJS resizes in a requestAnimationFrame), which is too late for a layout rule
-   * checked in the resize event itself (the toast places, T95). Reads layout: not for every frame.
-   */
-  liveHeight(): number {
-    return this.parent ? this.parent.clientHeight : this.height;
-  }
-
-  /** The camera zoom for `liveHeight` and the parent's width now (see `liveHeight`). Reads layout: not for every frame. */
-  liveZoom(): number {
-    return this.parent ? Stage.zoomFor(this.parent.clientWidth, this.parent.clientHeight) : this.camera.zoom;
-  }
+  import { describe, expect, it } from "vitest";
+  import { ALPHA } from "./alphas.ts";
+  import { BOSS } from "./boss.ts";
+  import { mulberry32 } from "./noise.ts";
+  import { WILD_SKILL_MAX_LEVEL, wildSkillLevel } from "./skills.ts";
+  import { WILD_SKILL_CHANCE, wildCastLevel, wildTriesSkill } from "./wildSkill.ts";
   ```
-- Không đổi `resize()`, `width`/`height` hay `camera.zoom`: vẽ vẫn theo PixiJS.
+- `skills.test.ts`:
+  - dòng 4 còn `import { attackLandsWithinMs } from "./combat.ts";`;
+  - bỏ các import chỉ hai khối kia dùng (`ALPHA`, `BOSS`, `mulberry32`, và `wildSkillLevel` nếu không còn ai dùng). Kiểm bằng `npm run typecheck` (`noUnusedLocals`), đừng đoán.
+- **Số test không đổi:** tổng số `it` của shared trước và sau phải bằng nhau. Coder ghi hai số này vào PROGRESS.md.
 
-**2. `packages/client/src/game/hudBridge.ts`**, dòng 56-58:
+**5. Test canh vòng import: `packages/shared/src/imports.test.ts` (mới)**
+
+Một `it`:
+```
+it("has no import cycle between its modules (type-only imports aside)", …)
+```
+- Đọc mọi file `.ts` không phải test trong thư mục của chính file test, bằng `node:fs` và `new URL(".", import.meta.url)`.
+- Lấy các khai báo `import … from "./x.ts"` và `export … from "./x.ts"` bằng regex nhiều dòng, như script ở trên: `/^(import|export)\s+(type\s+)?[^;]*?from\s+"\.\/([^"]+)"/gms`.
+- Bỏ khai báo chỉ có kiểu: `import type`, hoặc mọi tên trong `{ }` đều bắt đầu bằng `type `.
+- Tìm vòng bằng DFS (trắng/xám/đen). Gặp cạnh tới nút xám thì có vòng.
+- Kiểm `expect(cycles).toEqual([])`, với `cycles` là danh sách đường đi dạng `"a.ts → b.ts → a.ts"`. Thông điệp lỗi chỉ thẳng vòng nào.
+- JSDoc nói lý do: "A cycle loads fine until one side uses the other's value at module level (a TDZ error at load). T35 made one between combat.ts and alphas.ts; T96 removed it. Type-only imports are erased, so they are left out."
+- Hàm dựng đồ thị và tìm vòng là hàm cục bộ trong file test. Không xuất ra shared: không phải logic game.
+
+**6. `packages/server/src/rooms/GameRoom.test.ts:1445`**, thay chú thích bằng:
 ```ts
-return me ? restingNameTop(this.game.stage.liveHeight(), this.game.stage.liveZoom(), me.height) : undefined;
-```
-- Chú thích dòng 55 thêm ý: "the screen's size as it is now, not as the stage last drew it: in a resize event the stage still has the old one (T95)".
-- `hud.ts`: chú thích dòng 139 (listener `resize`) thêm "(with the new size at once: the name's place reads the game's box, not the stage, T95)". Code không đổi.
-
-**3. `packages/client/src/ui/toastQueue.test.ts`**, trong `describe("shrink")` thêm:
-```ts
-it("with the waiting line full, the toast sent back is kept and the one waiting longest is dropped (T95)", ...)
-```
-- `places = { room: 2 }`; đẩy 6 cái mức cao `A`…`F` ở `0, 10, …, 50`.
-- Kiểm: hiện `["A", "B"]`, chờ `C D E F`.
-- `places.room = 1`, `shrink(100)`.
-- Kiểm: hiện `["B"]`, `waiting.map((w) => w.text)` là `["D", "E", "F", "A"]`, và `A` có `at` 100.
-
-**4. `packages/server/src/rooms/GameRoom.test.ts`** (`describe("boss")`, dòng 2082)
-- Đưa `bossItems`, `sums` và `defeat` lên cấp `describe("boss")`, đặt ngay trước hai `it` mới. Thêm JSDoc cho `defeat`: "Beats the boss with these boss wearables already owned; returns the reward notice's text, checked for kind and no-break spaces."
-- Tách thành:
-  - `it("the boss reward notice says the resources, each icon held to its number by a no-break space, when nothing is left to win", …)`: câu kiểm hiện ở dòng 2106.
-  - `it("the boss reward notice names the one item left to win after the resources", …)`: câu kiểm ở dòng 2109-2110.
-- Bỏ `await colyseus.cleanup();` giữa hai trường hợp: `afterEach` chung (dòng 135) đã dọn.
-- Không đổi câu kiểm nào.
-
-**5. `docs/architecture.md`**, dòng 118 (mục `toastQueue.ts`)
-- Đưa "và ghim `top`/`width` cho thông báo đang mờ" lên ngay sau "(`layoutChanged`, `resize` và `ResizeObserver`, T100b)", rồi mới tới mệnh đề T100c. Đoạn thành:
-  > `hud.ts` đếm lại chỗ thông báo khi cửa sổ hoặc cột trái đổi cỡ (`layoutChanged`, `resize` và `ResizeObserver`, T100b) và ghim `top`/`width` cho thông báo đang mờ; `ResizeObserver` chỉ đặt cờ, `tickToasts` đếm lại ở khung sau, vì đổi DOM trong callback làm trình duyệt báo lỗi "ResizeObserver loop" trên `window` (T100c); mép trên tên mình đọc cỡ khung game ngay lúc tính (`Stage.liveHeight`/`liveZoom`), vì PixiJS chỉ đổi cỡ lớp vẽ ở khung sau (T95); …
-- Nếu `architecture.md` có mục `stage.ts`, thêm `liveHeight`/`liveZoom` vào đó.
-
-**6. `tests/e2e/multiplayer.spec.ts`**, test mới **E3**, đặt ngay sau E2 ("…when the column grows under two toasts…", dòng 3337):
-
-```
-test("toasts (upright phone): when the screen gets shorter and the column does not change, the toast that no longer fits goes back to wait at once", …)
+// The draw still happens before the gap is looked at, so the server's sequence of draws is what it was before T35.
+// This pins T35's refactor (no change of behaviour); the order of draws means nothing to players, so a change that
+// means to look at the gap first (one draw fewer) may change or drop this test, and say so.
 ```
 
-1. `test.slow()`. `join(browser, "Hiệp", "/", { viewport: { width: 390, height: 915 }, hasTouch: true, isMobile: true })`, `waitForWorld`, chờ `frames > 0`.
-2. Chuẩn bị như E2: `debug:givePal emberpup 8` (chờ `companions.size` 1), `debug:wardrobe`, `setLook curly`, `equip wizardhat`, rồi `expect.poll` ra `"curly wizardhat"`.
-3. `debug:quest { index: 3 }`, chờ `.hud-quest` có "Hái 3 bụi quả". Chờ `.hud-toasts > .toast` về 0 (hạn 20 s).
-4. Ghi cỡ cột: `const column = () => page.locator(".hud-left").evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });` và `const before = await column();`.
-5. Đẩy `LONGEST_TOASTS` mức cao như E2. `expect(.toast:not(.out)).toHaveCount(2)`, kèm thông điệp "two fit at 390×915". Nếu không vừa thì test này không còn đo đúng ca; tester chọn chiều cao khác, xem Rủi ro.
-6. `await page.setViewportSize({ width: 390, height: 844 });`
-7. Kiểm `expect(await column(), "the column changed size: the test no longer isolates the resize path").toEqual(before)`. Nếu cột đổi cỡ thì cờ T100c đã che lỗi và test không chứng minh gì.
-8. `await expect.poll(() => page.locator(".hud-toasts > .toast:not(.out)").count(), { timeout: 1500 }).toBe(1);`
-   - Mốc 1500 ms giống E2: thông báo dài sống khoảng 6 s. Đợi 5 s thì "hết giờ tự nhiên" sẽ làm đột biến lọt.
-9. Chờ camera yên (như E2), `nameAndToasts`, rồi `gap ≥ 2` với thông điệp "toast on my name after the screen got shorter".
-10. Cái về chờ quay lại: `expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 })`.
-
-**Trước khi sửa:** coder hoặc tester chạy E3 trên code cũ (chưa làm bước 1-2) và ghi vào PROGRESS.md rằng nó hỏng ở bước 8 (còn 2 thông báo).
+**7. `docs/architecture.md`**
+- Dòng 28 (hàng `skills.ts`): bỏ đoạn "Cấp chiêu và xác suất tung chiêu … `Skills.wildSkill`." Câu kết thúc thành "…`inSkillArea`, hằng số lệnh chiêu."
+- Dòng 37 (hàng `boss.ts`, `alphas.ts`): đổi thành hàng `boss.ts`, `alphas.ts`, `wildSkill.ts`, và thêm vào nội dung: "; `wildSkill.ts`: cấp và xác suất chiêu của thú hoang, hàm thuần (`wildCastLevel` cho thú thường, đầu đàn, trùm; `wildTriesSkill` + `WILD_SKILL_CHANCE`), dùng ở `systems/movement.ts` và `Skills.wildSkill`; module riêng để `combat.ts` không import `alphas.ts` (vốn import `combat.ts`; `imports.test.ts` canh vòng import trong shared, T96)". Nếu coder thấy một hàng riêng cho `wildSkill.ts` dễ đọc hơn thì được.
+- Nếu `architecture.md` liệt kê file test của shared ở đâu đó (mục `npm test`), thêm `imports.test.ts`.
 
 ## Giao thức
 
-Không đổi `schema.ts`, `messages.ts` hay `Profile`.
+Không đổi `schema.ts`, `messages.ts` hay `Profile`. `@petgame/shared` vẫn xuất đúng các tên cũ, qua barrel.
 
 ## Test
 
 **Lệnh:**
-- `npx vitest run packages/client/src/ui/toastQueue.test.ts packages/server/src/rooms/GameRoom.test.ts -t "shrink|boss reward"`
-- `npx playwright test tests/e2e/multiplayer.spec.ts -g "screen gets shorter|column grows|beating the boss while two" --repeat-each 5 --workers=2`
-- `npx playwright test tests/e2e/toasts.spec.ts` (T31 xoay máy, mốc 1000 ms)
-- typecheck, `npm test`, build, `npm run test:e2e`
+- `npx vitest run packages/shared` (so số test trước và sau)
+- `npx vitest run packages/server/src/rooms/GameRoom.test.ts -t "skill"`
+- `npm run typecheck`
+- `npm test`
+
+Không cần e2e (không đổi hành vi). CI vẫn chạy đủ.
 
 **Đột biến (tester chạy từng cái, rồi hoàn lại):**
 
 | Mã | Đột biến | Phải hỏng |
 |---|---|---|
-| M1 | `hudBridge.ts`: quay về `stage.height`/`stage.camera.zoom` | E3 bước 8 (còn 2 thông báo) |
-| M2 | `hud.ts`: bỏ listener `resize` của cửa sổ | E3 bước 8 (không ai đếm lại). Test xoay máy T31 cũng có thể hỏng; ghi lại. |
-| M3 | `stage.ts`: `liveHeight` trả `this.height` (giữ `liveZoom`) | E3 bước 8 (zoom không đổi khi chỉ chiều cao đổi, nên chỉ chiều cao quyết định) |
-| M4 | `toastQueue.ts` `shrink`: `this.enqueue(gone.text, gone.level, gone.shownAt)` thay cho `now` | Unit T95 ("A" bị bỏ thay cho "C") |
-| M5 | `GameRoom.test.ts`: trong trường hợp "nothing left", đổi `sums` mong đợi (ví dụ bỏ `\xa0` đầu) | Chỉ `it` đó hỏng, `it` "one item left" vẫn chạy và qua: chứng minh đã tách |
+| M1 | `combat.ts`: thêm lại `import { ALPHA } from "./alphas.ts";` và một dòng cấp module dùng nó, ví dụ `export const _probe = ALPHA.skillChance;` | `imports.test.ts`, báo vòng `combat.ts → alphas.ts → combat.ts` |
+| M2 | Như M1 nhưng `import type { … }` một kiểu từ `alphas.ts` | `imports.test.ts` **qua**: import kiểu bị bỏ, đúng ý |
+| M3 | `wildSkill.ts`: `wildTriesSkill` đổi `<=` thành `<` | `wildSkill.test.ts` "includes the chance itself" |
+| M4 | `wildSkill.ts`: `WILD_SKILL_CHANCE = 0.07` | `wildSkill.test.ts` "pins the common chance at 6%" |
+| M5 | `index.ts`: bỏ dòng `export * from "./wildSkill.ts"` | `npm run typecheck` (server không tìm thấy `wildCastLevel`/`wildTriesSkill`) |
+
+M3 và M4 chứng minh test đã dời theo và vẫn chạy.
 
 ## Tiêu chí hoàn thành
 
-- [ ] `nameTop` đọc cỡ `#game` ngay lúc tính (`Stage.liveHeight`/`liveZoom`). Vẽ không đổi.
-- [ ] E3 hỏng trên code cũ (ghi trong PROGRESS.md) và qua sau khi sửa. Cột không đổi cỡ trong E3. M1, M2, M3 làm E3 hỏng.
-- [ ] Unit T95 về hàng chờ đầy có mặt, M4 làm nó hỏng.
-- [ ] Test chữ phần thưởng trùm thành hai `it`, câu kiểm không đổi, không còn `cleanup` tay. M5 cho thấy hai `it` độc lập.
-- [ ] `architecture.md`: vế "ghim" đứng trước mệnh đề T100c, có câu T95. `hud.md` đã sửa: câu "mờ tại chỗ" ở cuối đoạn, có ca hàng chờ đầy, `nameTop` đọc cỡ hiện tại.
-- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch; `toasts.spec.ts` vẫn qua.
+- [ ] `wildSkill.ts` chứa `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill`, nguyên văn. `combat.ts` không còn import `alphas.ts` hay `WILD_SKILL_MAX_LEVEL`. `index.ts` xuất `wildSkill.ts`.
+- [ ] Server không đổi import. Không có chỗ nào còn import ba tên từ `./combat.ts`.
+- [ ] `wildSkill.test.ts` có đủ hai khối test, câu kiểm không đổi. Tổng số test shared không đổi, trừ `imports.test.ts` mới (+1).
+- [ ] `imports.test.ts` qua. M1 làm nó hỏng, M2 không.
+- [ ] Chú thích `GameRoom.test.ts:1445` nói rõ được phép đổi khi cố ý đổi thứ tự rút.
+- [ ] `architecture.md`: hàng `skills.ts` có dấu câu và không nói về hàm ở file khác; `wildSkill.ts` có chỗ của nó. `pals.md` đã sửa.
+- [ ] typecheck, `npm test`, build sạch.
 
 ## Rủi ro, câu hỏi mở
 
-- **Số đo của E3 là ước tính.** Dư khoảng 6 px ở 390×915 suy từ E2: 844 với ô 2 dòng thì 2 vừa; ô 3 dòng cao thêm 29 px; `nameTop` tăng `(915 − 844) / 2` = 35,5 px.
-  - Nếu ở 915 chỉ 1 vừa, tester đổi chiều cao bắt đầu (ví dụ 390×932, 390×960) rồi ghi số đo.
-  - Không đổi điểm cuối 844, vì E2 đã chứng minh ở đó chỉ 1 vừa.
-  - Không nới mốc 1500 ms.
-- **`#game` là phần tử cha của canvas** (`Game.ts:219`, `stage.init(container, …)`), cỡ `100vw × 100dvh`. Nếu sau này canvas không còn phủ cả `#game`, `liveHeight` vẫn đúng, vì nó đọc đúng thứ PixiJS đọc.
+- **Regex của `imports.test.ts` không phải trình phân tích TypeScript.** Nó bỏ qua `import("./x.ts")` động (shared không dùng) và import bên-hiệu-ứng `import "./x.ts"` (shared không dùng; nếu có thì là cạnh giá trị). Đủ cho shared hôm nay, và lỗi của nó chỉ có thể là báo thừa, không lọt. Nếu sau này báo nhầm, sửa regex, đừng xoá test.
+- `import data from "./data/skills.json"` không khớp, vì nó không phải `.ts` trong cùng thư mục, nên không phải nút. Đúng ý.
 - Không có mục "CHẶN:".
