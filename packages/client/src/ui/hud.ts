@@ -136,7 +136,8 @@ export class Hud {
       this.root.append(button("btn-attack", HUD_TEXT.attack, actions.attack), button("btn-capture", HUD_TEXT.capture, actions.capture), button("btn-dash", "💨", actions.dash));
     }
     parent.append(this.root);
-    // One listener for the page's life, like the HUD itself: a resize counts the toast places again (T31).
+    // One listener for the page's life, like the HUD itself: a resize counts the toast places again (T31), with the new
+    // size at once: the name's place reads the game's box, not the stage (T95).
     window.addEventListener("resize", () => this.layoutChanged(performance.now()));
     // The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b). Only a flag
     // here: changing the toasts inside the observer's callback resizes the column again in the same pass, and the browser

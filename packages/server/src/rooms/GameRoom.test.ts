@@ -2079,33 +2079,34 @@ describe("boss", () => {
     expect([owned.level, owned.xp]).toEqual([MAX_LEVEL, 0]);
   });
 
-  it("the boss reward notice says the reward item by item, each icon held to its number by a no-break space", async () => {
-    const bossItems = WEARABLES.filter((w) => w.from === "boss");
-    const sums = "🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02";
-    const defeat = async (owned: string[]) => {
-      const { room, client, player } = await setup();
-      player.hat = "nonla"; // the volcano is hot
-      for (const id of owned) player.wardrobe.push(id);
-      const [bossId, boss] = bossOf(room)!;
-      for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
-      player.x = boss.x - 50;
-      player.y = boss.y;
-      boss.hp = 5;
-      const notices = collect<NoticeMessage>(client, ServerMessage.Notice);
-      client.send(ClientMessage.Attack);
-      await client.waitForMessage(ServerMessage.BossDefeated);
-      await ticks(room, 2);
-      const won = notices.find((n) => n.text.startsWith("Hạ được trùm"))!;
-      expect(won).toBeDefined();
-      expect(won.kind).toBe("reward");
-      expect(won.text).not.toMatch(/(🪵|🪨|🫐|🔵) \d/u); // no plain space between an icon and its number
-      return won.text;
-    };
+  const bossItems = WEARABLES.filter((w) => w.from === "boss");
+  const sums = "🪵\xa015  🪨\xa025  🫐\xa010  🔵\xa02";
+  /** Beats the boss with these boss wearables already owned; returns the reward notice's text, checked for kind and no-break spaces. */
+  const defeat = async (owned: string[]) => {
+    const { room, client, player } = await setup();
+    player.hat = "nonla"; // the volcano is hot
+    for (const id of owned) player.wardrobe.push(id);
+    const [bossId, boss] = bossOf(room)!;
+    for (const id of [...room.state.pals.keys()]) if (id !== bossId) room.state.pals.delete(id);
+    player.x = boss.x - 50;
+    player.y = boss.y;
+    boss.hp = 5;
+    const notices = collect<NoticeMessage>(client, ServerMessage.Notice);
+    client.send(ClientMessage.Attack);
+    await client.waitForMessage(ServerMessage.BossDefeated);
+    await ticks(room, 2);
+    const won = notices.find((n) => n.text.startsWith("Hạ được trùm"))!;
+    expect(won).toBeDefined();
+    expect(won.kind).toBe("reward");
+    expect(won.text).not.toMatch(/(🪵|🪨|🫐|🔵) \d/u); // no plain space between an icon and its number
+    return won.text;
+  };
 
-    // Nothing left to win: only the resources.
+  it("the boss reward notice says the resources, each icon held to its number by a no-break space, when nothing is left to win", async () => {
     expect(await defeat(bossItems.map((w) => w.id))).toBe(`Hạ được trùm! 🏆 ${sums}`);
-    await colyseus.cleanup();
-    // One item left: it is named after the resources.
+  });
+
+  it("the boss reward notice names the one item left to win after the resources", async () => {
     const wear = getWearable(bossItems[0].id)!;
     expect(await defeat(bossItems.slice(1).map((w) => w.id))).toBe(`Hạ được trùm! 🏆 ${sums}  ${wear.icon}\xa0${wear.name}`);
   });

@@ -26,8 +26,11 @@ export class Stage {
   private shakeY = 0;
   width = 1;
   height = 1;
+  /** What the canvas fills (PixiJS resizes to it); kept to read its size now (`liveHeight`). */
+  private parent: HTMLElement | undefined;
 
   async init(parent: HTMLElement, resolution: number) {
+    this.parent = parent;
     await this.app.init({
       resizeTo: parent,
       background: "#2a74a8",
@@ -50,6 +53,20 @@ export class Stage {
   /** Scale for a screen size: about VIEW world pixels across the short side. */
   static zoomFor(width: number, height: number): number {
     return Math.min(2.2, Math.max(0.7, Math.min(width, height) / Stage.VIEW));
+  }
+
+  /**
+   * The screen height (CSS px) the stage has now or takes at its next resize: its parent's, read now. `height` lags a
+   * window resize by up to a frame (PixiJS resizes in a requestAnimationFrame), which is too late for a layout rule
+   * checked in the resize event itself (the toast places, T95). Reads layout: not for every frame.
+   */
+  liveHeight(): number {
+    return this.parent ? this.parent.clientHeight : this.height;
+  }
+
+  /** The camera zoom for `liveHeight` and the parent's width now (see `liveHeight`). Reads layout: not for every frame. */
+  liveZoom(): number {
+    return this.parent ? Stage.zoomFor(this.parent.clientWidth, this.parent.clientHeight) : this.camera.zoom;
   }
 
   resize() {

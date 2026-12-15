@@ -255,6 +255,19 @@ describe("shrink", () => {
     expect(q.waiting.map((w) => w.text)).toEqual(["old"]);
   });
 
+  it("with the waiting line full, the toast sent back is kept and the one waiting longest is dropped (T95)", () => {
+    const places = { room: 2 };
+    const q = queueWith(places);
+    ["A", "B", "C", "D", "E", "F"].forEach((text, i) => q.push(text, "high", i * 10));
+    expect(texts(q)).toEqual(["A", "B"]);
+    expect(q.waiting.map((w) => w.text)).toEqual(["C", "D", "E", "F"]);
+    places.room = 1;
+    q.shrink(100);
+    expect(texts(q)).toEqual(["B"]);
+    expect(q.waiting.map((w) => w.text)).toEqual(["D", "E", "F", "A"]);
+    expect(q.waiting[3].at).toBe(100);
+  });
+
   it("does nothing, and returns false, when the places do not drop", () => {
     const places = { room: 2 };
     const q = queueWith(places);

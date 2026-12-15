@@ -3392,6 +3392,51 @@ test("toasts (upright phone 390×844): when the column grows under two toasts, t
   expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);
 });
 
+test("toasts (upright phone): when the screen gets shorter and the column does not change, the toast that no longer fits goes back to wait at once", async ({ browser }) => {
+  test.slow();
+  const page = await join(browser, "Hiệp", "/", { viewport: { width: 390, height: 915 }, hasTouch: true, isMobile: true });
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await sendFrom(page, "debug:givePal", { species: "emberpup", level: 8 });
+  await expect.poll(() => page.evaluate(() => (window as any).__petgame.room.state.companions.size as number)).toBe(1);
+  await sendFrom(page, "debug:wardrobe");
+  await sendFrom(page, "setLook", { hair: "curly" });
+  await sendFrom(page, "equip", { slot: "hat", id: "wizardhat" });
+  await expect.poll(() => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    const p = room.state.players.get(room.sessionId);
+    return `${p.hair} ${p.hat}`;
+  })).toBe("curly wizardhat");
+  await sendFrom(page, "debug:quest", { index: 3 });
+  await expect(page.locator(".hud-quest")).toContainText("Hái 3 bụi quả");
+  await expect(page.locator(".hud-toasts > .toast")).toHaveCount(0, { timeout: 20_000 });
+  // The column's width and the height down to the quest tracker (the toasts under it come and go by themselves).
+  const column = () => page.evaluate(() => {
+    const r = document.querySelector(".hud-left")!.getBoundingClientRect();
+    return [Math.round(r.width), Math.round(document.querySelector(".hud-quest")!.getBoundingClientRect().bottom - r.top)];
+  });
+  const before = await column();
+  await page.evaluate((texts) => {
+    const { hud } = (window as any).__petgame.game;
+    for (const text of texts) hud.showToast(text, "high");
+  }, LONGEST_TOASTS);
+  await expect(page.locator(".hud-toasts > .toast:not(.out)"), "two fit at 390×915").toHaveCount(2);
+
+  // The address bar comes back: the screen is shorter, the column keeps its size (only its height moves things: the name).
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await column(), "the column changed size: the test no longer isolates the resize path").toEqual(before);
+  // At once (a toast runs for seconds): the places are counted with the new size in the resize event itself.
+  await expect.poll(() => page.locator(".hud-toasts > .toast:not(.out)").count(), { timeout: 1500 }).toBe(1);
+  await page.waitForFunction(() => {
+    const info = (window as any).__petgame.game.debugInfo();
+    return Math.hypot(info.camera.x - info.me.x, info.camera.y - (info.me.y - 16)) < 1;
+  }, undefined, { timeout: 15_000 });
+  const layout = await nameAndToasts(page);
+  const gap = layout.hurt - Math.max(...layout.toasts.map((t) => t.bottom));
+  expect(gap, `toast on my name after the screen got shorter: gap ${gap.toFixed(1)}`).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 });
+});
+
 test("toasts: the catch and the quest it finishes show together; small notices do not push out a level-up", async ({ browser }) => {
   test.slow();
   const page = await join(browser, "Hiệp");

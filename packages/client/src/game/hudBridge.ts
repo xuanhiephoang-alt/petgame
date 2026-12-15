@@ -52,10 +52,11 @@ export class HudBridge {
       toggleSound: () => this.game.sound.toggleMute(),
     });
     this.game.hud.setMuted(this.game.sound.muted);
-    // Upright phones: two toasts only when they end above my name (T62, docs/design/hud.md).
+    // Upright phones: two toasts only when they end above my name (T62, docs/design/hud.md). The screen's size as it is
+    // now, not as the stage last drew it: in a resize event the stage still has the old one (T95).
     this.game.hud.setNameTop(() => {
       const me = this.game.me();
-      return me ? restingNameTop(this.game.stage.height, this.game.stage.camera.zoom, me.height) : undefined;
+      return me ? restingNameTop(this.game.stage.liveHeight(), this.game.stage.liveZoom(), me.height) : undefined;
     });
     // Audio can only start after a user gesture: joining counts, but retry on the next one too.
     this.game.sound.unlock();
