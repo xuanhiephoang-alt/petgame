@@ -1,129 +1,189 @@
-# PLAN: T94b Dọn nhỏ sau T94
+# PLAN: T100c Dọn nhỏ sau T100b
 
-Code đọc ở `9737a58`. Nguồn:
-- dòng T94b trong `TASKS.md`;
-- `git show e33e6ce:REVIEW.md`, phần "Góp ý không bắt buộc".
+Code đọc ở `f84fc7e`. Nguồn:
+- dòng T100c trong `TASKS.md`;
+- `git show 67ef400:REVIEW.md` (T100b), góp ý 1, 2, 3;
+- `git show 604dbba:REVIEW.md` (T94b), hai góp ý về test sảnh.
 
-Một vòng coder, một commit. `docs/design/hud.md` đã được game-designer sửa (gạch đầu dòng "Online lại thì focus quay về…").
+Một vòng coder, một commit. Chỉ client và test, không đổi server, schema, message hay `ToastQueue`. `docs/design/hud.md` (đoạn "Từ T100b, cột trái đổi cỡ…") đã được game-designer sửa.
 
 ## Mục tiêu
 
-- Có e2e bắt được đột biến M4 của T94 (bỏ điều kiện "focus đang ở `body` hoặc `null`" trong `Hud.setInert`).
-- Nút "Về sảnh" đã ẩn không còn đưa người chơi ra sảnh khi họ bấm Space hay Enter ngay sau lúc online lại.
-- `pageshow` chỉ được đăng ký một lần.
+- **Bỏ sự kiện lỗi trên `window`.** Khi cột trái đổi cỡ trong lúc có thông báo, trình duyệt không còn phát `error` "ResizeObserver loop completed with undelivered notifications". Hiện nó vô hại, nhưng sẽ thành nhiễu khi thêm báo lỗi (`window.onerror`, Sentry).
+- **Chú thích khớp luật mới** (`shrink` cả khi cột trái đổi cỡ).
+- **Hai test e2e chặt hơn:** câu cuối của E2, và test sảnh không tải lại.
 
-## Quyết định cho mục 3: chặn chỗ hở dưới 300 ms
+Người chơi không thấy khác: thông báo thừa vẫn về hàng chờ, chỉ chậm hơn một khung hình.
 
-**Có chặn.** Cách làm là một dòng kiểm trong listener của nút, không dùng `blur`.
+## Phạm vi
 
-**Chỗ hở:**
-1. Trong lúc đang kết nối lại, người chơi Tab tới "Về sảnh" (nút mờ nhưng vẫn nhận focus).
-2. Online lại thì màn che ẩn, nhưng Chromium để focus trên nút đã ẩn thêm khoảng 300 ms (reviewer đo).
-3. Space là phím đánh, người chơi hay bấm liền tay. Nút có listener Space riêng (`connection.ts:41`), nên `goToLobby` chạy và người chơi bị đưa ra sảnh, rời thế giới vừa nối lại được. Enter thì bấm `click`, cũng ra sảnh.
+**Làm:**
+- `packages/client/src/ui/hud.ts`
+- `packages/client/src/ui/toastQueue.ts` (chỉ chú thích)
+- `tests/e2e/multiplayer.spec.ts` (E1, E2)
+- `tests/e2e/reconnect.spec.ts` (test sảnh)
+- `docs/architecture.md`
 
-**Vì sao không `blur` khi ẩn màn che:** `react` ẩn màn che *trước* khi `Game` gọi `setInert(false)`.
-- `blur` đưa focus về `body`, nên `setInert` sẽ trả focus về nút HUD cũ.
-- Như vậy là bỏ luật "đã tự đặt focus nơi khác thì thôi", và M4 lại không bắt được (mục 1).
+**Không làm:**
+- Không đổi luật đếm chỗ (`toastRoom`), CSS hay logic `ToastQueue`.
+- Không đổi listener `resize` của cửa sổ.
+- Không sửa góp ý 4 của T100b (khe gấp đôi khi ô nhiệm vụ rỗng): reviewer đã ghi là không đáng sửa.
 
-**Cách chặn:** listener `click` và `keydown` của nút bỏ qua khi `this.root.hidden`.
-- Màn che ẩn nghĩa là đang online. Lúc online, "Về sảnh" không có nghĩa gì: nút chỉ hiện khi đã mất kết nối (`multiplayer.md`).
-- Focus vẫn tự về `body` sau khoảng 300 ms như trước. Trong khoảng đó Space được trả về cho game (đánh).
+## Thiết kế
+
+### 1. Dời việc vẽ lại khỏi callback `ResizeObserver`
+
+**Nguyên nhân:** callback gọi `layoutChanged`, tức `measureSlots` → `shrink`/`update` → `renderToasts`. `renderToasts` sửa DOM trong `.hud-left` ngay trong lượt giao thông báo của `ResizeObserver`. Phần tử bị đổi cỡ lần nữa ở cùng lượt, nên trình duyệt hoãn thông báo đó và phát `error` trên `window`.
+
+**Cách sửa: cờ cho `tickToasts`, không dùng `requestAnimationFrame`.**
+- `ResizeObserver` chỉ đặt `this.columnResized = true`.
+- `tickToasts` (gọi mỗi khung từ `Game`, `Game.ts:418`) thấy cờ thì xoá cờ, rồi làm việc `layoutChanged` vẫn làm.
+- Vì sao chọn cờ:
+  - Không cấp phát gì: callback là một arrow tạo một lần trong constructor, chỉ gán boolean.
+  - Không thêm vòng `requestAnimationFrame` riêng: mọi thay đổi thông báo theo khung đã nằm ở `tickToasts`.
+  - `tickToasts` chạy trong ticker của PixiJS (một callback `requestAnimationFrame`), tức trước bước bố cục của khung đó. Thay đổi DOM ở đó được `ResizeObserver` thấy ở lượt đầu, không thành "loop".
+- Callback mới không đổi DOM, nên không còn lỗi. Lần đổi cỡ do `renderToasts` gây ra chỉ đặt cờ lần nữa. Khung sau đếm lại và không đổi gì: số chỗ không phụ thuộc số thông báo (reviewer T100b, điểm 2).
+
+**Listener `resize` của cửa sổ vẫn gọi ngay**, vì:
+- sự kiện `resize` không nằm trong lượt `ResizeObserver`, nên không gây lỗi;
+- giữ nguyên các mốc 1000 ms của test xoay máy T31 (`toasts.spec.ts:95,112,114`).
+
+Khi cửa sổ đổi cỡ mà cột cũng đổi cỡ, khung sau đếm lại một lần nữa. Vô hại: lần đó chỉ đọc bố cục trên màn dọc ≥ 790 px, và thường không đổi gì.
+
+**Độ trễ:** thêm đúng một khung so với trước.
+- Probe T100b đo khoảng 30 ms từ lúc chữ nhiệm vụ đổi tới lúc thông báo về hàng chờ.
+- Dù Chromium vẽ WebGL bằng phần mềm (một khung có thể tới khoảng 100-200 ms khi 2 worker), vẫn còn dư xa so với `expect.poll` 1500 ms của E2.
+- Không đổi mốc 1500 ms: mốc đó là thứ bắt M4 của T100b (đợi 5 s thì thông báo tự hết giờ).
+
+**Tab ẩn:** khi tab ẩn, `requestAnimationFrame` dừng, nên cờ chờ tới khi tab hiện lại. Không sao: lúc đó thông báo cũng không hết giờ hay hiện thêm (cũng do `tickToasts`), và không ai nhìn.
+
+### 2. Chú thích theo luật mới
+
+"`shrink` chỉ khi màn hình đổi cỡ" thành "`shrink` chỉ khi màn hình hoặc cột trái đổi cỡ". Chi tiết ở bước 2 và 4 dưới đây.
+
+### 3. Câu cuối của E2
+
+`toContainText("Hạ được trùm")` trên `.hud-toasts` cũng khớp với phần tử `.out` đang mờ (còn trong DOM 200 ms). Câu kiểm phải nhắm thông báo đang hiện thật.
+
+### 4. Test sảnh không tải lại
+
+- **Chờ `#join-btn:enabled`, không chờ `#lobby` hiện.** `#lobby` có sẵn trong HTML trước khi `main.ts` chạy. Nút "Vào chơi" mở khoá thì `main.ts` đã chạy xong, nên listener `pageshow` ở cấp module chắc chắn đã gắn.
+- **Đếm `framenavigated` của khung chính, không đếm `load`.** Nó thấy việc tải lại sớm hơn khoảng 25 ms (reviewer T94b đo 23-44 ms, còn `load` là 43-60 ms).
+- **Chỗ cần lưu ý:** `framenavigated` cũng đếm `history.replaceState`. Sảnh ở `/` chưa bấm gì thì không gọi `setAddress` nào (`main.ts`: `setAddress` chỉ gọi từ `rememberWorld`, `dropWorldFromAddress`, nút quay lại). Vì vậy đếm này không báo nhầm.
+- Nếu tester thấy nó báo nhầm, không được nới test: ghi lại `frame.url()` của lần đếm để chẩn đoán.
 
 ## Kế hoạch triển khai
 
-**1. `packages/client/src/ui/connection.ts`**, trong constructor:
-- Listener `click`: `this.lobby.addEventListener("click", () => { if (!this.root.hidden) goToLobby(); });`.
-- Listener `keydown`: thêm `if (this.root.hidden) return;` ở đầu, **trước** `preventDefault()`, để Space vẫn về game.
-- Chú thích (tiếng Anh): "Online again, the hidden button may keep the focus for a moment (Chromium, about 300 ms): it does nothing then, so a Space meant as an attack never leaves the world."
-- JSDoc lớp thêm một câu về điều này.
-
-**2. `packages/client/src/main.ts`**
-- Ở cấp module, gần `watchJoined`:
+**1. `packages/client/src/ui/hud.ts`**
+- Thêm trường kèm JSDoc tiếng Anh:
   ```ts
-  /** Whether this page has joined a world; a page restored from the back/forward cache after that reloads (T94). */
-  let joinedAWorld = false;
-  reloadWhenRestored(window, () => {
-    if (joinedAWorld) location.reload();
-  });
+  /** The left column changed size since the last frame: `tickToasts` counts the places again (T100c). */
+  private columnResized = false;
   ```
-- Trong `watchJoined`: bỏ lời gọi `reloadWhenRestored`, thay bằng `joinedAWorld = true;`.
-- Hành vi giữ nguyên:
-  - chỉ tải lại khi trang đã vào thế giới (sảnh chưa vào thì không tải lại, như reviewer đã kiểm);
-  - chỉ một listener, nên một lần khôi phục chỉ có một lần `reload`.
-- Lệnh gọi ở cấp module phải đặt sau `import` và trước mọi `await` của module.
+- Dòng 140: `new ResizeObserver(() => { this.columnResized = true; }).observe(this.left);`.
+- Sửa chú thích dòng 139 thành ý: "The column grows (a longer quest, a wrapped status): two toasts may no longer fit above my name (T100b). Only a flag here: changing the toasts inside the observer's callback resizes the column again in the same pass, and the browser reports a 'ResizeObserver loop' error on `window` (T100c)."
+- `layoutChanged` nhận thời điểm: `private layoutChanged(now: number)`, bỏ dòng `const now = performance.now();`. Listener `resize` (dòng 138) gọi `this.layoutChanged(performance.now())`.
+- `tickToasts`:
+  ```ts
+  tickToasts(now: number) {
+    if (this.columnResized) {
+      this.columnResized = false;
+      this.layoutChanged(now);
+      return;
+    }
+    // (two existing lines unchanged)
+  }
+  ```
+  `layoutChanged` đã gồm `measureSlots`, `shrink` và `update`, nên `return` không bỏ sót việc gì của khung. `now` của `tickToasts` cùng đồng hồ với `performance.now()`, vì `update`/`push` của cùng hàng đợi đã dùng chung hai nguồn.
+- Sửa JSDoc của `measureSlots` (dòng 301-303): "…when the screen is resized (T31) and, on the next frame, when the left column changes size (T100b, T100c)."
+- Sửa JSDoc của `tickToasts`: "Call every frame: counts the places again after the left column changed size, expires toasts and shows waiting ones (does nothing when idle)."
 
-**3. `tests/e2e/reconnect.spec.ts`**, test "a focus in a panel comes back…" (dòng 331)
+**2. `packages/client/src/ui/toastQueue.ts`** (chỉ chú thích)
+- JSDoc lớp, dòng 84: "`shrink` (the screen was resized)" thành "`shrink` (the screen or the HUD's left column changed size, so fewer fit)".
+- JSDoc `shrink`, dòng 147: "The screen got smaller:" thành "Fewer toasts fit (the screen got smaller, or the left column grew):".
 
-Thêm phần **(F3)** sau F2, có chú thích `// (F3) T94b: …`:
-```ts
-// (F3) The player moved the focus to "Về sảnh" while away: back online, the HUD does not take it back (T94's rule), and the
-// hidden button, still focused for a moment, does nothing (T94b).
-await page.keyboard.press("q");
-await expect(page.locator(".pals-panel")).toBeVisible();
-await page.locator(".party-btn").focus();
-await page.keyboard.press("Tab");
-await expect(page.locator(".party-release-toggle")).toBeFocused();
-await page.evaluate(() => document.activeElement!.setAttribute("data-test-mark", "1"));
-await away();
-for (let i = 0; i < 6 && !(await page.locator(".net-lobby").evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
-await expect(page.locator(".net-lobby")).toBeFocused();
-restore();
-await expect(page.locator(".net-overlay")).toBeHidden({ timeout: 60_000 });
-await expect(page.locator(".hud")).not.toHaveAttribute("inert", /.*/); // setInert(false) has run, and with it any refocus
-```
-Sau đó, trong **một** `evaluate`:
-- đặt `sessionStorage["petgame:autoEnter"] = "t94b"`;
-- phát `keydown` Space (`new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })`) lên `.net-lobby`, rồi gọi `.click()` trên nút đó;
-- đọc lại khoá (`goToLobby` xoá nó đồng bộ, trước `location.assign`), xoá khoá đi;
-- trả về `{ keyKept, markFocused: !!document.activeElement?.hasAttribute("data-test-mark") }`.
+**3. `tests/e2e/multiplayer.spec.ts`**
+- Helper cấp module, đặt cạnh `BOSS_QUEST`, có JSDoc:
+  ```ts
+  /**
+   * Counts the "ResizeObserver loop" error events the page reports on `window` from now on (T100c). They reach neither the
+   * console nor `pageerror`, so only a listener sees them. Returns a reader.
+   */
+  async function watchResizeLoops(page: Page): Promise<() => Promise<number>> {
+    await page.evaluate(() => {
+      (window as any).__resizeLoops = 0;
+      window.addEventListener("error", (e) => {
+        if (/ResizeObserver loop/.test(e.message)) (window as any).__resizeLoops++;
+      });
+    });
+    return () => page.evaluate(() => (window as any).__resizeLoops as number);
+  }
+  ```
+  `Page` đã được import trong file thì dùng, chưa có thì thêm `type Page` vào import `@playwright/test`.
+- **E1** ("toasts (upright phone, notch): beating the boss…", dòng 3281):
+  - ngay sau `page.waitForFunction(... frames > 0)`: `const resizeLoops = await watchResizeLoops(page);`;
+  - cuối test: `expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);`.
+- **E2** ("toasts (upright phone 390×844): when the column grows…", dòng 3337):
+  - gắn như E1;
+  - thay câu cuối (dòng 3374) bằng:
+    ```ts
+    await expect(page.locator(".hud-toasts > .toast:not(.out)", { hasText: "Hạ được trùm" })).toHaveCount(1, { timeout: 10_000 });
+    ```
+  - rồi `expect(await resizeLoops(), "a 'ResizeObserver loop' error on window").toBe(0);`.
+  - Câu kiểm lỗi đặt sau khi thông báo đã quay lại: lúc đó đã đi qua cả `shrink` lẫn `update` hiện thông báo chờ, hai lúc từng gây lỗi.
 
-Kiểm:
-- `expect(keyKept, "the hidden Về sảnh button took the player to the lobby").toBe(true)`;
-- `expect(markFocused, "the HUD took the focus back from Về sảnh").toBe(false)`.
+**4. `tests/e2e/reconnect.spec.ts`**, test "a lobby that has not joined a world does not reload…" (dòng 436)
+- Dòng 438 thành `await page.locator("#join-btn:enabled").waitFor();`.
+- Dòng 439-440 thành:
+  ```ts
+  // A reload shows first as a navigation of the main frame (about 25 ms before "load"). The lobby at "/" changes no address
+  // by itself (no replaceState), so every navigation counted here is a reload.
+  let navigations = 0;
+  page.on("framenavigated", (frame) => frame === page.mainFrame() && navigations++);
+  ```
+- Dòng 444 thành `expect(navigations).toBe(0);`.
+- Dòng 445 thành `await expect(page.locator("#join-btn")).toBeEnabled();`.
+- Giữ nguyên lời chờ 500 ms và chú thích của nó: kiểm "không có gì xảy ra" thì không có trạng thái nào để chờ (reviewer T94b, điểm 3).
 
-Cuối cùng gỡ dấu `data-test-mark` và đóng bảng (Q), như ở F1.
+**5. `docs/architecture.md`**, dòng 118 (mục `toastQueue.ts`)
+- "`shrink` chỉ khi màn hình đổi cỡ đưa thông báo thừa về hàng chờ" thành "`shrink` chỉ khi màn hình hoặc cột trái đổi cỡ, đưa thông báo thừa về hàng chờ".
+- Ngay sau "(`layoutChanged`, `resize` và `ResizeObserver`, T100b)" thêm: "; `ResizeObserver` chỉ đặt cờ, `tickToasts` đếm lại ở khung sau, vì đổi DOM trong callback làm trình duyệt báo lỗi 'ResizeObserver loop' trên `window` (T100c)".
 
-Không đợi theo giờ:
-- câu kiểm focus đọc ngay sau khi `inert` đã gỡ, vì phần trả focus chạy cùng lời gọi `setInert(false)`;
-- câu kiểm nút đọc khoá `sessionStorage` ngay trong cùng `evaluate`.
+## Giao thức
 
-**4. PROGRESS.md (coder):** ghi rằng M4 của T94 nay bị F3 bắt, thay cho ghi chú cũ "chỉ kiểm bằng đọc code".
-
-**5. `docs/architecture.md`:**
-- dòng 118 (`connection.ts` trong `ui/`): sau "nút Về sảnh qua `lobbyUrl`" thêm "; nút không làm gì khi màn che đã ẩn (T94b)";
-- dòng 96: đổi "gọi trong `watchJoined`" thành "đăng ký một lần ở cấp module trong `main.ts`, chỉ tải lại khi trang đã vào thế giới (`watchJoined` đặt cờ; T94b)".
+Không đổi `schema.ts`, `messages.ts` hay `Profile`.
 
 ## Test
 
-- **Unit:** U1 không đổi, vẫn qua.
+- **Unit:** không đổi. `ToastQueue` chỉ đổi chú thích.
 - **E2E:**
-  - F3 mới.
-  - F1, F2, B1 vẫn qua.
-  - Chạy `npx playwright test tests/e2e/reconnect.spec.ts -g "focus in a panel|back/forward" --repeat-each 3 --workers=1`, rồi `npm run test:e2e`.
+  - E1, E2 có thêm câu kiểm lỗi; E2 có câu cuối chặt hơn; test sảnh dùng `framenavigated`.
+  - Chạy:
+    1. `npx playwright test tests/e2e/multiplayer.spec.ts -g "beating the boss while two toasts|when the column grows" --repeat-each 5 --workers=2`
+    2. `npx playwright test tests/e2e/reconnect.spec.ts -g "has not joined a world"`
+    3. `npx playwright test tests/e2e/toasts.spec.ts` (T31, các mốc 1000 ms của cửa sổ)
+    4. `npm run test:e2e`
 
 **Đột biến (tester chạy từng cái, rồi hoàn lại):**
 
-| Mã | Đột biến | Test phải hỏng |
+| Mã | Đột biến | Phải hỏng |
 |---|---|---|
-| M4 (của T94) | `hud.ts` `setInert`: bỏ điều kiện `(a === null \|\| a === document.body)` | F3, ở "the HUD took the focus back from Về sảnh" |
-| M5 | `connection.ts`: bỏ kiểm `this.root.hidden` ở listener `click` | F3, ở "hidden Về sảnh button…" (khoá bị xoá, trang đi ra sảnh) |
-| M6 | `connection.ts`: bỏ kiểm ở listener `keydown` (giữ ở `click`) | F3, ở câu đó: Space gọi `goToLobby` |
-| M7 | `main.ts`: bỏ lời gọi `reloadWhenRestored` ở cấp module | B1 |
-| M8 | `main.ts`: không đặt `joinedAWorld = true` | B1 |
-
-- M5 và M6 phải chạy riêng từng cái, vì F3 phát cả `keydown` lẫn `click`.
-- Bỏ điều kiện `joinedAWorld` (sảnh chưa vào thế giới cũng tải lại) không có test tự động nào bắt: muốn thấy "không tải lại" phải đợi theo giờ. Reviewer kiểm bằng đọc code, như ở T94.
+| M1 | `hud.ts`: callback `ResizeObserver` gọi lại `this.layoutChanged(performance.now())` ngay (như HEAD) | E2 ở "a 'ResizeObserver loop' error on window". Tester ghi thêm E1 có hỏng không (reviewer T100b chỉ đo trên đường E2), không bắt buộc. |
+| M2 | `hud.ts`: `tickToasts` bỏ nhánh `columnResized` (cờ được đặt nhưng không ai đọc) | E2 ở `expect.poll` 1500 ms (thông báo thừa không về hàng chờ) |
+| M3 | Đặt lại câu cuối của E2 về `.hud-toasts` + `toContainText`, đồng thời `shrink` không đưa thông báo về hàng chờ (`toastQueue.ts`: bỏ dòng `this.enqueue(gone.text, gone.level, now);`) | Câu mới hỏng ("Hạ được trùm" không bao giờ hiện lại). Ghi xem câu cũ có lọt không, để thấy sự khác nhau; không bắt buộc. |
+| M4 | `main.ts`: bỏ điều kiện `if (joinedAWorld)` (sảnh cũng tải lại) | Test sảnh, ở `expect(navigations).toBe(0)` |
 
 ## Tiêu chí hoàn thành
 
-- [ ] Nút "Về sảnh" không làm gì khi màn che đã ẩn, cả `click` lẫn Space. Space khi đó không bị `preventDefault`.
-- [ ] `pageshow` được đăng ký đúng một lần ở cấp module, chỉ tải lại khi đã vào thế giới.
-- [ ] F3 có trong test focus. M4, M5, M6 làm F3 hỏng; M7, M8 làm B1 hỏng.
-- [ ] Ghi chú M4 trong PROGRESS.md đã sửa. `architecture.md` đã cập nhật. `hud.md` đã có câu T94b, do game-designer sửa.
-- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch. Không đổi server, schema, message.
+- [ ] Callback `ResizeObserver` không đổi DOM, chỉ đặt cờ. `tickToasts` đếm lại ở khung sau, không tạo object mỗi khung. Listener `resize` của cửa sổ vẫn đếm ngay.
+- [ ] E1 và E2 kiểm không có lỗi "ResizeObserver loop" trên `window`. M1 làm E2 hỏng, M2 làm E2 hỏng.
+- [ ] Câu cuối của E2 nhắm `.hud-toasts > .toast:not(.out)` có chữ "Hạ được trùm".
+- [ ] Test sảnh chờ `#join-btn:enabled` và đếm `framenavigated` của khung chính. M4 làm nó hỏng.
+- [ ] JSDoc `toastQueue.ts` (lớp và `shrink`), JSDoc `hud.ts` (`measureSlots`, `tickToasts`) và `architecture.md` theo luật mới. `hud.md` đã sửa.
+- [ ] typecheck, `npm test`, build, `npm run test:e2e` sạch; `toasts.spec.ts` (T31) vẫn qua.
 
 ## Rủi ro, câu hỏi mở
 
-- **Vòng Tab tới `.net-lobby` có thể không tới** nếu Chromium cho Tab đi vào phần tử khác ngoài màn che. Khi đó `toBeFocused` báo rõ. Coder có thể tăng số lần Tab, nhưng không được `focus()` thẳng: test phải đi bằng bàn phím như người chơi.
-- **Thứ tự chạy khi online lại:** `react` ẩn màn che trước, rồi `Game` gỡ `inert`. Câu kiểm M4 đọc sau khi `inert` đã gỡ, nên không phụ thuộc thứ tự đó.
+- **Lỗi có thể không xảy ra ở E1 trên HEAD.** Khi đó câu kiểm ở E1 chỉ là canh cửa cho sau này. Vẫn giữ: rẻ, và E1 đi qua lúc thanh trùm ẩn (cột đổi chữ nhiệm vụ).
+- **Một khung hình chậm.** Nếu E2 chập chờn ở `expect.poll` 1500 ms, tester ghi độ trễ đo được (từ lúc chữ nhiệm vụ đổi tới lúc còn 1 thông báo). Không nới mốc 1500 ms, vì nó là thứ bắt M2.
 - Không có mục "CHẶN:".

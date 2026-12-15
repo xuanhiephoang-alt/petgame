@@ -233,7 +233,7 @@ Focus đặt lại giữ tính "do phím hay do chuột" của focus cũ, nhưng
 
 Màn hình đổi cỡ (xoay máy, thanh địa chỉ hiện hay ẩn, đổi cỡ cửa sổ) thì số chỗ được tính lại ngay. Số chỗ giảm thì cái yếu nhất đang hiện (mức thấp nhất, cùng mức thì cũ nhất) tạm rời màn hình, về hàng chờ, rồi hiện lại đủ thời gian khi có chỗ (mức thường, thấp chờ như thường, quá thì bỏ).
 
-Từ T100b, cột trái đổi cỡ mà màn hình không đổi cỡ cũng làm vậy: số chỗ được tính lại ngay, và thông báo thừa về hàng chờ. Ví dụ: ô nhiệm vụ sang một nhiệm vụ dài hơn, hay ô trạng thái xuống dòng. Trước T100b, thông báo đang hiện không bị cắt, nên có thể tụt xuống đè tên mình.
+Từ T100b, cột trái đổi cỡ mà màn hình không đổi cỡ cũng làm vậy: số chỗ được tính lại ở khung hình kế tiếp (T100c; người chơi không thấy khác), và thông báo thừa về hàng chờ. Ví dụ: ô nhiệm vụ sang một nhiệm vụ dài hơn, hay ô trạng thái xuống dòng. Trước T100b, thông báo đang hiện không bị cắt, nên có thể tụt xuống đè tên mình.
 - Thanh trùm hiện hay ẩn không làm cột đổi cỡ, vì chỗ của ô nhiệm vụ được giữ (mục "Thanh máu trùm"). Nên đến gần, đi xa hay hạ trùm không làm thông báo nào chớp tắt.
 - Chỉ còn trường hợp hiếm là chớp tắt: nhiệm vụ mới cao hơn hẳn đúng lúc đang có 2 thông báo, ví dụ hạ trùm xong chuyển sang nhiệm vụ kế mà ô dài thêm một dòng. Chấp nhận, vì đè tên mình tệ hơn một thông báo hiện lại sau vài giây.
 - **Đã cân nhắc:**
