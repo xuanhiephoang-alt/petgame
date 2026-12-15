@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POINTER_CLICK_MS, isKeyClick, isPress, onPress } from "./press.ts";
+import { POINTER_CLICK_MS, POINTER_HOLD_MAX_MS, isKeyClick, isPress, onPress } from "./press.ts";
 
 const pointer = (button: number, pointerType = "mouse", ctrlKey = false) => ({ button, ctrlKey, pointerType });
 
@@ -48,8 +48,8 @@ describe("onPress", () => {
     vi.useRealTimers();
   });
 
-  const event = (type: string, extra: { button?: number; ctrlKey?: boolean; pointerType?: string; detail?: number }) =>
-    Object.assign(new Event(type, { cancelable: true }), { button: 0, ctrlKey: false, pointerType: "mouse", detail: 0, ...extra });
+  const event = (type: string, extra: { button?: number; ctrlKey?: boolean; pointerType?: string; detail?: number; key?: string; repeat?: boolean }) =>
+    Object.assign(new Event(type, { cancelable: true }), { button: 0, ctrlKey: false, pointerType: "mouse", detail: 0, key: "", repeat: false, ...extra });
 
   function pressable() {
     const target = new EventTarget();
@@ -141,6 +141,61 @@ describe("onPress", () => {
     target.dispatchEvent(event("pointerdown", { button: 2 }));
     target.dispatchEvent(event("click", { detail: 0 }));
     expect(runs()).toBe(1);
+  });
+
+  it("does not let a right-button press that is let go hold back an Enter click right after (only a press that ran opens the window)", () => {
+    for (const button of [2, 1]) {
+      const { target, runs } = pressable();
+      target.dispatchEvent(event("pointerdown", { button }));
+      target.dispatchEvent(event("pointerup", { button }));
+      target.dispatchEvent(event("click", { detail: 0 }));
+      expect(runs(), `button ${button}`).toBe(1);
+    }
+  });
+
+  it("covers its own click when a press held past POINTER_HOLD_MAX_MS ends", () => {
+    const { target, runs } = pressable();
+    target.dispatchEvent(event("pointerdown", { button: 0 }));
+    vi.advanceTimersByTime(POINTER_HOLD_MAX_MS + 1000);
+    target.dispatchEvent(event("pointerup", {}));
+    target.dispatchEvent(event("click", { detail: 0 }));
+    expect(runs()).toBe(1);
+  });
+
+  it("ends a press when the pointer leaves the button: an Enter click after the window runs", () => {
+    const first = pressable();
+    first.target.dispatchEvent(event("pointerdown", { button: 0 }));
+    first.target.dispatchEvent(event("pointerleave", {}));
+    vi.advanceTimersByTime(POINTER_CLICK_MS + 1);
+    first.target.dispatchEvent(event("click", { detail: 0 }));
+    expect(first.runs()).toBe(2);
+    // Still within the window of the press that ended: the click is its echo.
+    const second = pressable();
+    second.target.dispatchEvent(event("pointerdown", { button: 0 }));
+    second.target.dispatchEvent(event("pointerleave", {}));
+    vi.advanceTimersByTime(100);
+    second.target.dispatchEvent(event("click", { detail: 0 }));
+    expect(second.runs()).toBe(1);
+  });
+
+  it("does not open the window for a pointer let go on the button after a press elsewhere", () => {
+    const { target, runs } = pressable();
+    target.dispatchEvent(event("pointerup", {}));
+    target.dispatchEvent(event("click", { detail: 0 }));
+    expect(runs()).toBe(1);
+  });
+
+  it("stops the click of a held Enter's repeats, not of the first Enter nor of Space", () => {
+    const { target } = pressable();
+    const repeat = event("keydown", { key: "Enter", repeat: true });
+    target.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    const first = event("keydown", { key: "Enter", repeat: false });
+    target.dispatchEvent(first);
+    expect(first.defaultPrevented).toBe(false);
+    const space = event("keydown", { key: " ", repeat: true });
+    target.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
   });
 
   it("still runs for a second finger (isPrimary false)", () => {

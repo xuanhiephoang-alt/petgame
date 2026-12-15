@@ -27,7 +27,7 @@ export function isKeyClick(e: { detail: number }): boolean {
  */
 export const POINTER_CLICK_MS = 800;
 
-/** A pointer held down this long (ms) without a pointerup or pointercancel (it was lost) no longer hides a key click. */
+/** A pointer held down this long (ms) without a pointerup, pointercancel or pointerleave (a lost pointer) no longer hides a key click. */
 export const POINTER_HOLD_MAX_MS = 5000;
 
 /**
@@ -37,22 +37,37 @@ export const POINTER_HOLD_MAX_MS = 5000;
  * ignored, whatever its `detail`: a click before the press ends or within POINTER_CLICK_MS after it belongs to the press
  * that already ran, so one press is one action. A press that is ignored is not prevented, so the browser's context menu
  * and middle-click scrolling work as on any page. Not for what needs a user gesture (share sheet, clipboard): a touch
- * only gives one as the finger lifts. The state is one number in the closure: nothing is allocated per event.
+ * only gives one as the finger lifts. Only a press that ran opens the window, and it ends on pointerup, pointercancel or the pointer leaving the button.
+ * Enter held down presses once. The state is a number and a flag in the closure: nothing is allocated per event.
  */
 export function onPress(target: EventTarget, action: () => void): void {
   /** Until when (performance.now) a click with no pointer is taken as the echo of a pointer press. */
   let echoUntil = 0;
+  /** A press that ran has not ended yet: no pointerup, pointercancel or pointerleave since its pointerdown. */
+  let held = false;
+  // Only a press that ran opens the window (a right click's pointerup does not, T97); held, not "echoUntil not passed
+  // yet", so a press held past POINTER_HOLD_MAX_MS still covers its own click when it ends.
   const ends = () => {
+    if (!held) return;
+    held = false;
     echoUntil = performance.now() + POINTER_CLICK_MS;
   };
   target.addEventListener("pointerdown", (e) => {
     if (!isPress(e as PointerEvent)) return;
+    held = true;
     echoUntil = performance.now() + POINTER_HOLD_MAX_MS;
     e.preventDefault();
     action();
   });
   target.addEventListener("pointerup", ends);
   target.addEventListener("pointercancel", ends);
+  // A mouse is not captured by the button: dragged off and let go elsewhere, the button never sees the pointerup (T97).
+  target.addEventListener("pointerleave", ends);
+  // Enter held down: the browser clicks again on each repeat; one press is one action, as for a finger (T97).
+  target.addEventListener("keydown", (e) => {
+    const k = e as KeyboardEvent;
+    if (k.key === "Enter" && k.repeat) k.preventDefault();
+  });
   target.addEventListener("click", (e) => {
     if (isKeyClick(e as MouseEvent) && performance.now() >= echoUntil) action();
   });

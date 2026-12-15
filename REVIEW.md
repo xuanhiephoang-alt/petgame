@@ -1,46 +1,45 @@
 PASS
-# REVIEW: T96 Dọn nhỏ sau T35, vòng 1
+# REVIEW: T97 Dọn nhỏ sau T40, vòng 1
 
 ## Kết luận
-Bản sửa đúng PLAN:
-- `wildSkill.ts` nhận nguyên văn `WILD_SKILL_CHANCE`, `WildCaster`, `wildCastLevel`, `wildTriesSkill`;
-- `combat.ts` không còn import `alphas.ts`, nên vòng import duy nhất trong shared đã gỡ, và `imports.test.ts` canh nó (M1 hỏng, M2 qua);
-- test dời nguyên văn, số test shared 173 → 174 (+1 test canh vòng);
-- tài liệu khớp.
+Bản sửa đúng PLAN và gọn:
+- `ends` chỉ mở khoảng 0,8 s cho lần bấm đã chạy (cờ `held`);
+- lần bấm kết thúc cả ở `pointerleave`;
+- Enter lặp khi giữ bị `preventDefault`, và chỉ trên các nút dùng `onPress`;
+- `keyboard.ts` không đổi.
 
-Kiểu `vite/client` trong `imports.test.ts` có lọt vào chương trình `tsc -p packages/shared` (tôi đã đo), nhưng `npm run typecheck` vẫn chặn được nhờ chương trình của server. Vì vậy đây là góp ý, không phải lỗi phải sửa. Tôi đã chạy lại typecheck (sạch) và `vitest run packages/shared` (174/174).
+U1-U5 và e2e (a), (b), (c) đều hỏng trên code cũ, và M1-M6 bị bắt. Tôi đã chạy lại typecheck (sạch), `press.test.ts` (23/23) và test e2e T97 (qua). Tôi cũng chạy thêm một probe kéo chuột ra rồi quay lại nút. Không còn lỗi phải sửa.
 
 ## Lỗi phải sửa
 Không có.
 
 ## Góp ý không bắt buộc
-1. **Kiểu `vite/client` lọt vào chương trình của shared (đã đo).**
-   - Probe ở `/tmp/claude-0/s/327752083339/scratchpad/t96probe/` là một file dùng `import.meta.env`, `import.meta.glob`, `import.meta.hot`, biên dịch cùng `packages/shared/src`:
-     - có `imports.test.ts` trong chương trình: **không báo lỗi**;
-     - loại `imports.test.ts` ra: báo TS2339 cả ba.
-   - Như vậy riêng bước `tsc -p packages/shared` không còn chặn mã sản phẩm shared dùng API của Vite (cả khai báo module như `*.svg`), thứ sẽ hỏng khi server chạy bằng `tsx`.
-   - **Vẫn được chặn ở mức `npm run typecheck`:** chương trình `tsc -p packages/server` (`types: ["node"]`) chứa đủ 29/29 module sản phẩm của shared (qua barrel `index.ts`), và không có `vite/types/importMeta.d.ts` (chỉ kéo kiểu `vitest`). Probe với cấu hình kiểu server báo TS2339 cả ba. Một module shared mà server không bao giờ nạp thì cũng không hại server.
-   - Lưới chặn `node:` trong shared mà tester muốn giữ thì vẫn còn: probe `node:fs` báo TS2591 ở chương trình shared.
-   - **Cách rẻ nhất để không lọt gì:** bỏ `/// <reference types="vite/client" />` và ép kiểu tại chỗ, ví dụ `(import.meta as unknown as { glob: (p: string, o: object) => Record<string, string> }).glob("./*.ts", { query: "?raw", import: "default", eager: true })`. Kiểu chỉ sống trong file test, không thành kiểu toàn cục. Chú ý: Vite chỉ biến đổi `import.meta.glob` khi lời gọi có đúng dạng tĩnh này; cần chạy lại M1 để chắc.
-   - Hai cách khác tốn hơn:
-     - `packages/shared/tsconfig.json` loại `src/imports.test.ts`, kèm một `tsconfig.test.json` riêng cho file đó trong `npm run typecheck`;
-     - chuyển test sang `packages/server` (đọc shared bằng `node:fs`).
-2. **Ba dạng import mà regex bỏ lọt.** Cả ba là bỏ sót (âm tính giả), không phải báo thừa như PLAN viết ở mục Rủi ro. Hôm nay shared không có dạng nào (đã grep: không có `import "./…"`, `import(`, `export default`), nên không cần làm ngay. Nếu muốn chặn rẻ:
-   - **Import để chạy, `import "./x.ts"`:** cho phần `… from` thành tuỳ chọn, ví dụ `/^(import|export)\s+(type\s+)?(?:[^;]*?from\s+)?"\.\/([^"]+)"/gms`. Đây là cạnh giá trị (đổi thứ tự nạp).
-   - **`import Def, { type X } from …`:** chỉ coi là chỉ-kiểu khi không có gì đứng trước `{` (không có tên mặc định, không có `* as`). Shared không có `export default` nên dạng này hiện không thể xảy ra.
-   - **`import()` động:** không tạo lỗi TDZ lúc nạp module, bỏ qua là hợp lý.
+- **Kéo ra rồi quay lại nút với chuột:** `pointerleave` kết thúc lần bấm, nên `pointerup` sau đó trên nút không gia hạn khoảng 0,8 s (`held` đã `false`). Cú click cuối do chuột sinh ra có `detail` 1, nên vẫn bị bỏ (đã đo, xem dưới). Chỉ một trình duyệt sinh click `detail` 0 cho cú nhả chuột mới làm hành động chạy lần hai, sau khi giữ quá 0,8 s ngoài nút. Tôi không biết trình duyệt nào làm vậy với chuột; danh sách lo ngại trong JSDoc là cho chạm và công cụ hỗ trợ. Nếu muốn kín hẳn: ở `pointerup`/`pointercancel`, gia hạn khoảng đó cả khi `held` sai nhưng `performance.now() < echoUntil` (lần bấm vừa kết thúc vì rời nút). Không bắt buộc.
+- JSDoc của `onPress` có một dòng dài hơn các dòng khác (khoảng 150 ký tự); có thể ngắt cho đều. Chỉ là hình thức.
 
 ## Đã kiểm (theo các điểm agent chính hỏi)
-1. **Dời nguyên văn.**
-   - `diff` giữa các dòng bị xoá ở `combat.ts` (trừ import) và thân `wildSkill.ts`: chỉ khác một dòng trống.
-   - `diff` giữa các dòng bị xoá ở `skills.test.ts` và `wildSkill.test.ts` (trừ import): giống hệt.
-   - JSDoc giữ nguyên. Barrel `export *` không trùng tên.
-   - Server vẫn import qua `@petgame/shared` (M5 cho thấy barrel là đường duy nhất).
-2. **Vòng `combat` ↔ `alphas` đã gỡ.** `combat.ts` chỉ còn import `boss.ts` và `skills.ts`; `alphas.ts` → `combat.ts` là một chiều. `wildSkill.ts` → `alphas.ts`, `boss.ts`, `skills.ts`, và không ai import ngược về nó. `imports.test.ts` qua; câu kiểm "hơn 20 module" tester thêm vào chặn trường hợp đồ thị rỗng mà vẫn qua suông.
-3. **`vite/client`:** xem góp ý 1. Lưới chặn chung vẫn còn, chỉ bước typecheck riêng của shared yếu đi.
-4. **Tài liệu và quy ước.**
-   - `architecture.md`: hàng `skills.ts` có dấu câu và không còn nói về hàm ở file khác. Hàng `boss.ts`, `alphas.ts`, `wildSkill.ts` mô tả đúng module mới và `imports.test.ts`.
-   - `pals.md:357` chỉ còn một lần `combat.ts`, có `wildSkill.ts`.
-   - Chú thích `GameRoom.test.ts` nói rõ được phép đổi khi cố ý đổi thứ tự rút.
-   - JSDoc và chú thích bằng tiếng Anh; tên file `camelCase.ts`; test đặt cạnh file. Không đổi hành vi, server, client, schema hay message.
-   - Chỉ các file như báo cáo đổi; `git stash list` trống.
+1. **Chuột giữ, rời nút, quay lại và thả trên nút.**
+   - Probe `/tmp/claude-0/s/327752083339/scratchpad/e2e/t97.spec.ts` ở desktop 1280×720: nhấn trên Bóng, kéo ra `.hud-status`, giữ 1,2 s (quá khoảng 0,8 s), kéo về, thả trên nút.
+   - Kết quả: hành động chạy **đúng 1 lần** (lúc nhấn). Trình duyệt vẫn gửi `click` với `detail` `[1]`, và `isKeyClick` bỏ nó. Enter 1 s sau đó vẫn bấm (đếm 2). Không chạy hai lần.
+2. **Bút và cảm ứng nhiều ngón.**
+   - Ngón tay và bút bị trình duyệt tự giữ vào nút (implicit capture), nên không có `pointerleave` trong lúc giữ. `pointerleave` chỉ tới sau `pointerup`, lúc `held` đã `false`, nên không làm gì. Tester đã thử bằng CDP: kéo ngón ra ngoài vẫn chỉ chạy 1 lần, và Enter sau 1 s vẫn bấm.
+   - Bút lướt ngang (hover) hay chuột đi ngang qua nút mà không nhấn: `held` sai nên không mở khoảng 0,8 s.
+   - Nút bên hông của bút hay nút tẩy không phải `isPress`, nên không đặt `held`.
+   - Nhiều ngón trên **các nút khác nhau**: mỗi nút có trạng thái riêng trong closure. Hai ngón trên **cùng một nút** dùng chung `held`, nên ngón nhả sau không gia hạn khoảng 0,8 s. Ca này hiếm, và điện thoại không sinh click cho ngón thứ hai; chấp nhận được.
+3. **Chặn Enter lặp: phạm vi.**
+   - Listener `keydown` gắn trên chính phần tử được truyền vào `onPress`. Các chỗ gọi là `skillbar.ts:52,58` và `hud.ts:80,131,392`, tất cả là `<button>`.
+   - Ô nhập văn bản (tên ở sảnh, v.v.) và các nút không dùng `onPress` (bảng Thú, chế tạo, tủ đồ, Về sảnh) không bị ảnh hưởng.
+   - Enter đầu tiên không bị chặn (U5, và M5 làm test "Enter on a focused button presses it once" hỏng).
+4. **Space lặp không cần xử lý.**
+   - Nút chỉ được kích hoạt bằng Space ở `keyup`, nên giữ Space không sinh thêm click.
+   - Hơn nữa, `keyboard.ts` (`ownKey`) đã huỷ phần kích hoạt mặc định của Space trên `BUTTON`, vì Space là phím đánh của game. U5 cũng kiểm là Space không bị `onPress` chặn.
+5. **Ranh giới với T47:** `git diff` chỉ đổi `press.ts`; `keyboard.ts` và `keyFocused` nguyên vẹn.
+6. **Chờ 1 s ở phần (b): chấp nhận được.**
+   - Luật đo bằng thời gian (0,8 s sau khi lần bấm kết thúc, 5 s khi còn giữ), nên không có trạng thái nào để chờ.
+   - Hướng "qua" không thể chập chờn: lần chờ bắt đầu sau `mouse.up`, tức hơn 1 s sau `pointerleave`.
+   - Hướng "bắt lỗi" có dư khoảng 4 s trước mốc 5 s. Tester chạy 40/40 với 1 worker và 40/40 với 2 worker.
+   - `page.clock` sẽ làm lệch cả vòng lặp game, nên không đáng đổi.
+7. **Tài liệu và quy ước.**
+   - `hud.md` (ba gạch đầu dòng T97) và `architecture.md` (dòng `press.ts`) khớp code.
+   - JSDoc của `POINTER_HOLD_MAX_MS` và `onPress` đã cập nhật. Chú thích bằng tiếng Anh. Không cấp phát gì mỗi sự kiện (một số và một cờ trong closure).
+   - Không đổi server, schema hay message. Chỉ các file như báo cáo đổi; `git stash list` trống.

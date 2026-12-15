@@ -112,3 +112,39 @@ test("buttons (keyboard): Enter on a focused button presses it once; Space on it
   await touch.page.keyboard.press(" ");
   expect(await touch.count("attack")).toBe(2);
 });
+
+/** `POINTER_CLICK_MS` of ui/press.ts: how long after a press ends a click with no pointer is taken as its echo. */
+const POINTER_CLICK_MS = 800;
+
+test("buttons (desktop mouse and keyboard): a press that ran is the only one that holds back Enter, a press dragged off ends there, and Enter held presses once (T97)", async ({ browser }) => {
+  test.slow();
+  const { page, count } = await openWorld(browser, "Keys mouse", { viewport: { width: 1280, height: 720 } });
+  const ball = page.locator(".ball-btn");
+
+  // (a) A middle click is no press: Enter right after it still presses Bóng.
+  await ball.click({ button: "middle" });
+  await ball.focus();
+  await page.keyboard.press("Enter");
+  expect(await count("toggleBall"), "a middle click held back Enter").toBe(1);
+
+  // (b) Pressed, dragged off the button and let go elsewhere (a mouse is not held by the button): the press ends there.
+  const box = (await ball.boundingBox())!;
+  const away = (await page.locator(".hud-status").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(away.x + away.width / 2, away.y + away.height / 2);
+  await page.mouse.up();
+  expect(await count("toggleBall"), "the press runs on pointerdown, the drop does nothing").toBe(2);
+  // The rule is a span of time, so there is no state to wait for: 1 s sits between the 0.8 s window of a press that
+  // ended and the 5 s of one still held.
+  await page.waitForTimeout(POINTER_CLICK_MS + 200);
+  await ball.focus();
+  await page.keyboard.press("Enter");
+  expect(await count("toggleBall"), "Enter after a drag-off was held back").toBe(3);
+
+  // (c) Enter held down: Playwright sends the repeats with `repeat: true`; one press is one action.
+  await ball.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  expect(await count("toggleBall"), "Enter held pressed Bóng more than once").toBe(4);
+});
