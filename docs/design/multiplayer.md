@@ -1,6 +1,6 @@
 # Chơi nhiều người: vào, rời và mất mạng
 
-Luật của một phiên chơi (từ T3; ẩn trang từ T24b; phần mở game từ T1, T15, T44; dọn nhỏ sau T3 từ T26; tải lại trang và lỗi khi vào thế giới từ T23; game không mở được sau khi vào từ T42; thế giới trống được giữ thêm một phút từ T49; giới hạn số thế giới từ T64, trần theo khối IPv6 /48 từ T67; nhận ra thế giới của chính mình ở tab mới từ T65; mở game khi mất mạng và app ở Màn hình chính từ T13; nút quay lại thế giới cùng bạn bè khi mở ở `/` từ T79; vào lại chỗ vừa mất vì mạng giật và bỏ lần thử kết nối lại bị treo từ T24; chỉ được bảo vệ khi rớt quá 1,5 giây từ T25; mất chỗ cũng đứng phơi 1,5 giây từ T25b). Phần kỹ thuật (hook nào, file nào) ở `docs/architecture.md`; kế hoạch và bằng chứng API ở `PLAN.md` của T3 và T15.
+Luật của một phiên chơi (từ T3; ẩn trang từ T24b; phần mở game từ T1, T15, T44; dọn nhỏ sau T3 từ T26; tải lại trang và lỗi khi vào thế giới từ T23; game không mở được sau khi vào từ T42; thế giới trống được giữ thêm một phút từ T49; giới hạn số thế giới từ T64, trần theo khối IPv6 /48 từ T67; nhận ra thế giới của chính mình ở tab mới từ T65; mở game khi mất mạng và app ở Màn hình chính từ T13; nút quay lại thế giới cùng bạn bè khi mở ở `/` từ T79; vào lại chỗ vừa mất vì mạng giật và bỏ lần thử kết nối lại bị treo từ T24; chỉ được bảo vệ khi rớt quá 1,5 giây từ T25; mất chỗ cũng đứng phơi 1,5 giây từ T25b; rời chủ động và tab thứ hai cũng đứng 1,5 giây, vào lại trong 20 giây thì giữ chỗ và máu từ T93). Phần kỹ thuật (hook nào, file nào) ở `docs/architecture.md`; kế hoạch và bằng chứng API ở `PLAN.md` của T3 và T15.
 
 ## Mở game: sảnh tải chậm hoặc hỏng
 
@@ -100,7 +100,7 @@ Trong lúc chơi, thanh địa chỉ luôn ghi nơi mà lần mở trang sau s�
   - một mình: không ghi gì, sảnh như lần mở thường.
 - Một mình mà thế giới đã đóng (quay lại sau hơn 60 giây, ví dụ mở lại tab hôm sau): **không có thẻ lỗi**. Bấm "Vào chơi" là vào ngay một thế giới mới cùng bản đồ, như trước T23. Với người chơi một mình, thế giới cũ hay mới trông như nhau (bắt đầu ở giữa bản đồ, đầy máu; thú, đồ, trại theo thiết bị).
 - Có bạn bè mà thế giới đã đóng (mọi người đã rời đi hơn 60 giây): thẻ "Thế giới này đã đóng" ở mục dưới, vì người chơi đang mong gặp bạn bè.
-- Vào lại từ sảnh là phiên mới: bắt đầu ở giữa bản đồ, đầy máu (như mục "Quay lại").
+- Vào lại từ sảnh là phiên mới. Từ T93, nếu vào lại đúng thế giới đó trong 20 giây kể từ lúc nhân vật rời đi, người chơi đứng đúng chỗ cũ với máu cũ (mục "Rời rồi vào lại"). Muộn hơn thì bắt đầu ở giữa bản đồ, đầy máu.
 - Trang nhớ (trong `sessionStorage` của tab) thế giới vừa chơi và lần cuối có bạn bè trong đó không, chỉ để chọn chữ trên sảnh và cách báo khi thế giới đã đóng. Địa chỉ mới là thứ quyết định vào đâu. Tab cũ (trước T49) không có dấu bạn bè thì coi như có bạn bè.
 - App mở từ Màn hình chính (PWA) luôn mở lại từ `/` (`start_url` của `manifest.webmanifest`), không có `?room=`. Chỉ ảnh hưởng khi app bị đóng hẳn rồi mở lại (iOS dỡ app ở nền); chuyển app qua lại thì trang vẫn còn và kết nối lại như mục "Quay lại". Từ T79 sảnh ở `/` có nút phụ để về thế giới vừa chơi cùng bạn bè: mục "Mở lại ở `/` ngay sau khi chơi cùng bạn bè" bên dưới.
 - iPhone: app ở Màn hình chính dùng bộ nhớ riêng, không chung `localStorage` với Safari (hành vi của iOS; cần kiểm trên máy thật). Tên, token thiết bị và danh sách thế giới nằm ở đó, nên lần đầu mở app là **một người chơi mới**: thú, đồ, trại đã có trong Safari không theo sang. Đề xuất việc riêng (trong `PLAN.md` của T13) để mang hồ sơ sang app.
@@ -136,7 +136,7 @@ App ở Màn hình chính luôn mở `/`, và người chơi cũng có thể gõ
 
 - "Thế giới ở trong gần nhất" là thế giới có giờ ở trong lần cuối muộn nhất, chỉ tính lúc đang kết nối. Mở một link hay dấu trang mà chưa vào thì không tính. Ví dụ: chơi cùng bạn bè, rồi tự vào một thế giới một mình, thì không có nút (người chơi đã chủ động rời bạn bè).
 - **Bấm nút:** địa chỉ thêm `?room=` của thế giới đó rồi vào ngay, dùng tên và ngoại hình đang chọn ở sảnh (như "Vào chơi").
-  - Thế giới còn mở: về đúng thế giới đó, gặp lại bạn bè. Là phiên mới: bắt đầu ở giữa bản đồ, đầy máu (mục "Quay lại").
+  - Thế giới còn mở: về đúng thế giới đó, gặp lại bạn bè. Là phiên mới: bắt đầu ở giữa bản đồ, đầy máu, trừ khi vừa rời chưa tới 20 giây (mục "Rời rồi vào lại", T93).
   - Đã đóng: thẻ "Thế giới này đã đóng" / "Mọi người đã rời đi. Thú, đồ và trại của bạn vẫn còn." / **Tạo thế giới mới** (mục "Vào thế giới: lỗi và cách đi tiếp").
   - Lỗi khác (đủ 5 người, mất mạng...): thẻ tương ứng; **Thử lại** là thử vào lại đúng thế giới đó.
 - "Vào chơi" vẫn là nút chính và không đổi: tạo thế giới mới; Enter trong ô tên là "Vào chơi". Không nút nào tự lấy focus. Bàn phím: Tab từ "Vào chơi" sang nút phụ, Enter hay Space để bấm.
@@ -187,7 +187,7 @@ Vào phòng được, nhưng phần vẽ thế giới không dựng nổi: thi�
 | Thiếu file của game | Không tải được game | Kiểm tra mạng rồi bấm Tải lại. | **Tải lại** |
 | Lỗi khác | Không mở được game | Trình duyệt gặp lỗi khi mở thế giới. Bấm Tải lại; nếu vẫn lỗi, hãy cập nhật trình duyệt. | **Tải lại** |
 
-- Người chơi **rời thế giới ngay** (rời chủ động): bạn bè không thấy một nhân vật đứng im, chỗ trống lại ngay.
+- Người chơi **rời thế giới** (rời chủ động): như mọi lần rời chủ động từ T93, nhân vật đứng yên 1,5 giây rồi biến mất. Chỗ trong phòng trống lại ngay.
 - Địa chỉ được ghi theo luật "Tải lại trang" ở trên trước khi rời: luôn giữ `?room=` (từ T49, cả khi một mình). **Tải lại** mở lại đúng địa chỉ đó: về thế giới vừa vào nếu nó còn mở (còn bạn bè, hoặc chưa hết 60 giây giữ thế giới trống); một mình mà thế giới đã đóng thì vào thế giới mới cùng bản đồ, không có thẻ lỗi.
 - Chỉ có Tải lại, không có Thử lại: phần game hỏng chỉ lấy lại được khi tải lại trang (cũng là cách lấy bản mới sau khi server đổi bản). Ô tên và ngoại hình ẩn đi, như thẻ hỏng lúc mở game.
 - Ảnh vẽ bằng AI hỏng hay thiếu (kể cả file danh mục ảnh sai) **không** làm hỏng việc vào: thú, cây, đá và nhân vật được vẽ bằng code như khi chưa có ảnh.
@@ -195,7 +195,8 @@ Vào phòng được, nhưng phần vẽ thế giới không dựng nổi: thi�
 ## Mỗi thiết bị một nhân vật
 
 - Hồ sơ (thú, đồ, trại, nhiệm vụ, ngoại hình) gắn với token ngẫu nhiên mà trình duyệt giữ trên thiết bị.
-- Trên server, một token chỉ có **một phiên đang sống**, ở bất kỳ thế giới nào. Thiết bị vào lần nữa (tab khác, tải lại trang, vào thế giới khác) thì phiên cũ được **lưu rồi kết thúc ngay**, trước khi phiên mới đọc hồ sơ. Tab cũ báo "Bạn đang chơi ở nơi khác".
+- Trên server, một token chỉ có **một phiên đang sống**, ở bất kỳ thế giới nào. Thiết bị vào lần nữa (tab khác, tải lại trang, vào thế giới khác) thì phiên cũ được **lưu rồi kết thúc** trước khi phiên mới đọc hồ sơ. Tab cũ báo "Bạn đang chơi ở nơi khác" ngay.
+  - Từ T93, nếu phiên cũ đang online và chưa được bảo vệ, nhân vật cũ đứng yên 1,5 giây (đòn đang gồng vẫn trúng) rồi mới kết thúc. Lần vào mới chờ hết khoảng đó ("đang vào"), rồi lấy đúng chỗ, máu và hồi chiêu Ăn của nhân vật cũ nếu cùng thế giới (mục "Rời rồi vào lại").
 - Hệ quả: không bao giờ có hai bản của cùng một người chơi, và bản cũ không thể ghi đè tiến trình mới.
 
 ## Rời chủ động và rớt mạng
@@ -204,7 +205,7 @@ Vào phòng được, nhưng phần vẽ thế giới không dựng nổi: thi�
 |---|---|---|
 | Ví dụ | đóng tab, tải lại trang, chuyển trang | 4G chập chờn, đổi Wi-Fi, khoá màn hình hoặc chuyển app lâu |
 | Server biết bằng | tin rời phòng trang gửi lúc đóng | socket đóng bất thường (biết ngay), hoặc đường truyền chết im lặng: biết khi hết ping, sau 6-9 giây (trang cũng tự đóng kết nối sau 6 giây không nghe gì). Trong lúc server chưa biết, nhân vật vẫn ở trong thế giới như người đứng yên, chưa được bảo vệ |
-| Nhân vật | lưu rồi xoá ngay, chỗ trong phòng trống ngay | ở lại **20 giây** (`RECONNECT_GRACE_MS`) chờ quay lại, vẫn giữ chỗ (kể cả khi phòng đủ 5 người). Được bảo vệ (mục dưới) chỉ khi rớt quá **1,5 giây** kể từ lúc server biết (`DROP_SHELTER_DELAY_MS`) |
+| Nhân vật | lưu, đứng yên **1,5 giây** như 1,5 giây đầu của lần rớt (đòn đang gồng vẫn trúng), rồi xoá (T93). Đã được bảo vệ rồi (đang vắng quá 1,5 giây, mục "Quay lại") thì xoá ngay. Chỗ trong phòng trống ngay; người lạ vào phòng đủ người thì chờ nhân vật đó biến mất | ở lại **20 giây** (`RECONNECT_GRACE_MS`) chờ quay lại, vẫn giữ chỗ (kể cả khi phòng đủ 5 người). Được bảo vệ (mục dưới) chỉ khi rớt quá **1,5 giây** kể từ lúc server biết (`DROP_SHELTER_DELAY_MS`) |
 
 Nút **Về sảnh** chỉ hiện khi đã mất kết nối, nên bấm nó không gửi gì: server đã coi đó là rớt mạng từ trước.
 
@@ -232,8 +233,39 @@ Từ 1,5 giây sau khi rớt. Trong 1,5 giây đầu, nhân vật đứng yên t
 - Server khởi động lại: "Server đang khởi động lại", cũng có nút Về sảnh; nút này về sảnh thường (thế giới mới cùng bản đồ), vì mọi thế giới đã đóng.
 - Trang bị ẩn (chuyển app, khoá màn hình): nhân vật dừng ngay, và trang báo server là đang vắng (tin `away`, T24b). Sau 1,5 giây như một lần rớt (đòn đang gồng vẫn trúng), nhân vật được bảo vệ như người đang chờ nối lại; bạn bè thấy "Tên (đang vắng)". Trong lúc vắng mọi thao tác bị bỏ qua. Hiện lại (tin `back`) thì hết vắng ngay. Rớt mạng lúc đang vắng thì theo luật rớt; nối lại mà trang còn ẩn thì báo vắng lại.
 - Hồi chiêu của nút 🫐 Ăn (4 giây, từ T32) vẫn đếm trong lúc chờ và không bị xoá khi nối lại: nối lại sớm thì chờ nốt phần còn lại.
-  - Vào lại từ sảnh là một phiên mới, nên không còn hồi chiêu.
-  - Điều này không thành mẹo được, vì máu không được lưu: vào lại từ sảnh vẫn đầy máu, và lại bắt đầu ở giữa bản đồ; trừ khi vào lại để lấy lại chỗ vừa mất kiểu trên (khi đó giữ đúng máu và chỗ, nên cũng không thành mẹo).
+  - Vào lại từ sảnh trong 20 giây (cùng thế giới) thì giữ cả hồi chiêu, như chỗ và máu (T93). Muộn hơn là phiên mới, không còn hồi chiêu, nhưng khi đó máu cũng đã đầy lại.
+
+## Rời rồi vào lại: không né được đòn, không hồi máu (T93)
+
+**Vấn đề trước T93.** Rời chủ động (đóng tab, tải lại) hay mở tab thứ hai lúc đang online thì phiên cũ bị xoá ngay: đòn đang gồng (cú dậm của trùm) bị huỷ. Vào lại thì đứng giữa bản đồ, máu đầy. Vào lại bằng token sau một lần rớt đã được bảo vệ cũng vậy. Sau T25, T25b, đây là đường né đòn và hồi máu còn lại.
+
+**Luật.**
+- **Mọi lần nhân vật rời một thế giới lúc đang online và chưa được bảo vệ, nhân vật đứng yên 1,5 giây** (`DROP_SHELTER_DELAY_MS`), như 1,5 giây đầu của lần rớt. Gồm:
+  - rời chủ động: đóng tab, tải lại, chuyển trang, game không mở được (T42);
+  - bị thay vì cùng thiết bị vào lần nữa: tab thứ hai, tải lại khi server chưa biết trang cũ đã đi.
+
+  Trong 1,5 giây đó: đòn đang gồng trúng; thú hoang vẫn đánh; máu về 0 thì ngất, về trại hoặc đống lửa. Tab cũ được báo ngay ("Bạn đang chơi ở nơi khác", hoặc trang đã đóng), nên người chơi không điều khiển gì được nữa.
+- **Đã được bảo vệ** (đang vắng quá 1,5 giây, hay rớt quá 1,5 giây) thì không phải đứng nữa: họ đã chịu 1,5 giây đó rồi.
+- **Mọi lần nhân vật rời một thế giới, server nhớ chỗ đứng, máu và hồi chiêu Ăn lúc rời, 20 giây** (`RECONNECT_GRACE_MS`), cho đúng thiết bị đó trong đúng thế giới đó. Gồm cả rời sau khi hết 20 giây chờ nối lại.
+  - Lần vào kế tiếp của thiết bị đó vào thế giới đó trong 20 giây lấy lại cả ba, như vào lại chỗ vừa mất (T24).
+  - Màu nhân vật giữ nếu chưa ai lấy.
+  - Chỗ được nhớ là chỗ sau khoảng đứng, nên sau đòn.
+- **Chỉ chỗ mất vì mạng giật (T24) mới cho game tự vào lại.** Chỗ nhớ sau một lần rời khác chỉ dùng khi người chơi tự bấm "Vào chơi" (tải lại, link, nút quay lại). Game không tự vào lại sau khi người chơi đã rời hay đã bị thay.
+- **Không đổi:**
+  - một thiết bị một nhân vật: lần vào mới chờ nhân vật cũ biến mất rồi mới tạo nhân vật;
+  - hồ sơ lưu (máu và chỗ không được lưu xuống ổ đĩa, chỉ nằm trong bộ nhớ của thế giới);
+  - vào thế giới khác, hay sau 20 giây, thì bắt đầu ở giữa bản đồ, đầy máu.
+
+**Người chơi thật** không bị thiệt gì:
+- Tải lại vì lỗi, trình duyệt sập, lỡ mở tab thứ hai: vào lại đúng chỗ, đúng máu, không phải đi bộ từ giữa bản đồ (trước T93 bị đưa về giữa bản đồ).
+- Đóng tab: bạn bè thấy nhân vật đứng thêm 1,5 giây rồi biến mất.
+- Đổi thiết bị là đổi token, tức một người chơi khác (mục "Mỗi thiết bị một nhân vật"), nên không liên quan.
+- Trong 20 giây vắng, máu không tự hồi, như lúc đang được bảo vệ ("thời gian như dừng").
+
+**Vì sao không còn là mẹo.**
+- **Né đòn:** đòn dài nhất 1,35 giây, ngắn hơn 1,5 giây đứng, nên mọi đòn đã bắt đầu đều trúng, trên mọi đường rời.
+- **Hồi máu:** vào lại trong 20 giây thì máu như lúc rời. Muốn đầy máu phải chờ quá 20 giây (cộng 1,5 giây đứng và vài giây tải trang, tổng ít nhất khoảng 23 giây), rồi bắt đầu ở giữa bản đồ. Đứng yên tự hồi máu (chờ 5 giây không bị đánh, rồi 4 máu mỗi giây) từ h máu tới đầy mất 5 + (100 − h) / 4 giây, tối đa 30 giây. Đường rời chỉ nhanh hơn khi còn dưới khoảng 26 máu, và nhanh hơn nhiều nhất khoảng 6 giây, đổi lại mất chỗ đứng. Ngất cũng cho đầy máu ở trại mà không mất gì. Nên rời không còn đáng.
+- **Sang thế giới khác** thì đầy máu ngay, ở giữa bản đồ. Đó là bỏ trận đánh, bỏ bạn bè và chỗ đứng, không phải né. Chấp nhận (mục "Đã cân nhắc").
 
 ## Mã kết nối lại
 
@@ -243,17 +275,26 @@ Từ 1,5 giây sau khi rớt. Trong 1,5 giây đầu, nhân vật đứng yên t
 
 ## Đã cân nhắc và chấp nhận
 
-- Hết 20 giây chờ thì không tự vào lại: server đã cố ý thả chỗ, và vào lại từ sảnh là phiên mới (T3, T23).
+- Hết 20 giây chờ thì không tự vào lại: server đã cố ý thả chỗ (T3, T23). Từ T93, chỗ và máu lúc đó vẫn được nhớ thêm 20 giây cho lần người chơi tự vào lại từ sảnh.
 - Vào lại chỗ vừa mất (T24) bằng một lần tải trang, không dựng lại game ngay trong trang.
 - `POST /resume` chỉ trả một bit, và người gọi phải biết cả id thế giới lẫn token thiết bị.
-- Từ T25, ngắt rồi nối lại nhanh không né được gì, trên mọi đường: bảo vệ chỉ bắt đầu sau 1,5 giây, dài hơn mọi đòn đã bắt đầu (đòn dài nhất 1,35 giây), nên đòn đang gồng luôn trúng. Từ T25b điều này đúng cả khi mất chỗ giữa lúc nối lại và khi vào lại bằng token: lần vào lại chờ hết 1,5 giây của phiên cũ. Muốn thoát trận phải đứng yên chịu đòn 1,5 giây rồi không làm được gì cho tới khi nối lại. Không chọn cách "rớt lại trong N giây sau khi nối lại thì không bảo vệ": nó vẫn cho né một lần mỗi N giây, và bỏ mặc người mạng xấu thật ở lần mất mạng thứ hai. Còn hở có chủ ý: rời chủ động (đóng tab, tải lại) hay mở tab thứ hai lúc đang online vẫn kết thúc phiên ngay; vào lại thì ở giữa bản đồ với máu đầy (từ T3, T23). Đổi lại mất chỗ đứng và vài giây tải trang. Từ T24b điều này đúng cả với ẩn trang: tin vắng theo cùng độ trễ, và trong lúc vắng không làm được gì.
+- Từ T25, ngắt rồi nối lại nhanh không né được gì, trên mọi đường: bảo vệ chỉ bắt đầu sau 1,5 giây, dài hơn mọi đòn đã bắt đầu (đòn dài nhất 1,35 giây), nên đòn đang gồng luôn trúng. Từ T25b điều này đúng cả khi mất chỗ giữa lúc nối lại và khi vào lại bằng token: lần vào lại chờ hết 1,5 giây của phiên cũ. Muốn thoát trận phải đứng yên chịu đòn 1,5 giây rồi không làm được gì cho tới khi nối lại. Không chọn cách "rớt lại trong N giây sau khi nối lại thì không bảo vệ": nó vẫn cho né một lần mỗi N giây, và bỏ mặc người mạng xấu thật ở lần mất mạng thứ hai. Từ T24b điều này đúng cả với ẩn trang: tin vắng theo cùng độ trễ, và trong lúc vắng không làm được gì. Từ T93 đúng cả với rời chủ động và tab thứ hai (mục "Rời rồi vào lại"). Trước T93 đó là chỗ hở có chủ ý.
+- **Rời rồi vào lại (T93), các cách đã cân nhắc:**
+  - *Lưu máu và chỗ vào hồ sơ* (`Profile`): bịt được cả đường sang thế giới khác. Không chọn vì:
+    - chỗ chỉ có nghĩa trong đúng thế giới đó, mà thế giới đóng sau 60 giây trống;
+    - máu thấp từ hôm qua theo sang buổi chơi hôm nay là phạt vô lý;
+    - lợi thêm so với cách đã chọn chỉ là chặn "sang thế giới khác để đầy máu", vốn đã là bỏ trận.
+  - *Nhớ máu theo thiết bị cho mọi thế giới* (không theo từng thế giới): cũng bịt đường sang thế giới khác, nhưng cần bảng dùng chung giữa các thế giới, và vẫn hết hạn sau 20 giây như cách đã chọn. Không đáng.
+  - *Rời chủ động giữ chỗ 20 giây như rớt mạng* (dùng mã kết nối lại): không chọn, vì lý do của T23 (mục dưới: tải lại không dùng mã kết nối lại).
+  - *Vào lại thì phạt (ví dụ máu bằng nửa)*: phạt cả người tải lại vì lỗi. Không chọn.
+  - *Sau hạn chờ của lần vào* (gấp đôi 1,5 giây cộng một nhịp, T25b): nếu phiên cũ vẫn đang đứng (ví dụ một script cho nó rớt rồi nối lại liên tục), lần vào kết thúc nó luôn, và đòn đang gồng vào nó bị huỷ. Chấp nhận: phải chịu đứng phơi khoảng 3 giây mới được, và chỗ, máu vẫn được nhớ lúc đó.
 - Cắt mạng để thoát một trận đánh: được tối đa 20 giây an toàn, nhưng không làm gì được và không được lợi gì về đồ (ngất vốn không mất đồ). Chấp nhận vì game hợp tác, không có PvP.
 - Phòng đủ 5 người mà một người đang được giữ chỗ: người khác (kể cả chính họ vào lại từ sảnh) phải chờ hết 20 giây. Họ quay lại tự động thì vẫn vào được.
-- Phòng đủ 5 người mà một người lạ vào đúng 1,5 giây người khác đang rời sau khi mất chỗ (T25b): có lúc 6 nhân vật, màu có thể trùng. Chấp nhận: cần phòng đủ người và đúng khe đó, tối đa 1,5 giây.
-- Kết nối nửa mở (T90): kết nối mới chết mà server không nhận được lệnh đóng, nên server chỉ biết nhờ ping sau 6-9 giây, và lần hỏi lại sau 1 giây vẫn được "không". Người chơi thấy "Không kết nối lại được" và bấm Về sảnh. Vào lại từ sảnh thì thường đã qua lúc server biết, nên vẫn đứng chỗ cũ với máu cũ; chưa qua thì vào giữa bản đồ, máu đầy. Không hỏi lâu hơn, vì mọi lần rớt quá 20 giây cũng đi qua bước hỏi này và sẽ phải chờ màn lỗi lâu hơn chừng ấy.
+- Phòng đủ 5 người mà một người lạ vào đúng 1,5 giây người khác đang đứng trước khi rời (T25b, T93): lần vào của người lạ chờ người kia biến mất, nên không bao giờ có 6 nhân vật. Trước T93 điều này được chấp nhận (có lúc 6 nhân vật, màu có thể trùng). Từ T93 mọi lần rời chủ động đều đứng 1,5 giây, nên nó thành chuyện thường gặp và được chặn.
+- Kết nối nửa mở (T90): kết nối mới chết mà server không nhận được lệnh đóng, nên server chỉ biết nhờ ping sau 6-9 giây, và lần hỏi lại sau 1 giây vẫn được "không". Người chơi thấy "Không kết nối lại được" và bấm Về sảnh. Vào lại từ sảnh thì vẫn đứng chỗ cũ với máu cũ. Nếu đã qua lúc server biết thì đó là chỗ vừa mất. Nếu chưa qua, phiên cũ bị thay, đứng 1,5 giây rồi chỗ của nó được nhớ (T93; trước T93 thì vào giữa bản đồ, máu đầy). Không hỏi lâu hơn, vì mọi lần rớt quá 20 giây cũng đi qua bước hỏi này và sẽ phải chờ màn lỗi lâu hơn chừng ấy.
 - Lần nối lại chờ kết nối cũ hết rồi chết luôn trong lúc chờ: server coi như mất chỗ, tự vào lại như trên (T90b).
 - Chỗ cũ không thể bị xây đè: trại và mọi thứ người chơi đặt không phải vật cản; vật cản cố định theo bản đồ. Nếu sau này có công trình chặn đường, bước đi đầu tiên đẩy người chơi ra; đứng yên thì chưa.
-- Tải lại trang không dùng mã kết nối lại (T23): mã chỉ sống 20 giây và dùng một lần, mà muốn dùng thì phải bỏ luật "tải lại = rời chủ động" (chỗ bị giữ 20 giây mỗi lần đóng tab). Ghi thế giới lên địa chỉ thì sống đến khi thế giới đóng, đổi lại vị trí và máu không được giữ.
+- Tải lại trang không dùng mã kết nối lại (T23): mã chỉ sống 20 giây và dùng một lần, mà muốn dùng thì phải bỏ luật "tải lại = rời chủ động" (chỗ bị giữ 20 giây mỗi lần đóng tab). Ghi thế giới lên địa chỉ thì sống đến khi thế giới đóng. Từ T93, vị trí và máu được nhớ theo token thiết bị 20 giây sau khi rời, nên tải lại trong khoảng đó vẫn giữ chúng.
 - Link mời của người chơi một mình chỉ sống đến 60 giây sau khi họ rời đi (T49). Quay lại muộn hơn thì họ vào thế giới mới mà không được báo, nên link cũ đã gửi không dùng được nữa (bạn bè thấy "Thế giới này đã đóng"); nút 🔗 cho link mới. Chấp nhận để người chơi một mình không gặp thẻ lỗi mỗi lần mở lại tab.
 - Thế giới trống vẫn chạy (không tạm dừng) trong 60 giây: rẻ (0,13% một nhân CPU mỗi thế giới), đồng hồ hẹn giờ của phòng chạy theo nhịp mô phỏng nên dừng mô phỏng là dừng cả hồi sinh và chính hẹn giờ đóng thế giới, và người quay lại thấy thời gian trôi đúng như khi vắng mặt.
 - Ai cũng tạo được thế giới rồi rời ngay, mỗi cái sống 60 giây (trước T49: 15 giây nếu chưa ai vào). Từ T64 việc này bị giới hạn (mục "Giới hạn số thế giới").
