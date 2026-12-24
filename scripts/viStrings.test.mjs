@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -44,6 +44,8 @@ const GUARDED = [
   "packages/client/src/net",
   "packages/client/src/pwa",
   "packages/client/src/main.ts",
+  // The 3D client's folders (docs/design/3d.md), guarded as soon as they exist; a missing path above still fails.
+  ...["packages/client/src/view", "packages/client/src/world3d"].filter((path) => existsSync(join(ROOT, path))),
 ];
 
 function guardedFiles(path) {
