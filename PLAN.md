@@ -282,7 +282,7 @@ Dùng hook `debug:*` và chờ theo `frames`, không chờ theo giờ.
 - [ ] M1 giao trước, chữ ký đúng mục Giao diện chung.
 - [ ] 13 loài và trùm: IoU, ΔE đạt 3D §7.6, hoặc ghi lý do; bảng ảnh trả lời "đạt" cho mọi câu hỏi soi.
 - [ ] Đủ 16 cử động cho mọi con; mắt chớp; tai, đuôi có trễ.
-- [ ] Ngân sách tam giác 3D §7.2; tổng thư mục `models/pals` ≤ 1,4 MB.
+- [ ] Ngân sách tam giác 3D §7.2; tổng thư mục `models/pals` ≤ 1,6 MB.
 - [ ] `npm run models` cho kết quả lặp lại được.
 
 **Cả hai, sau khi ghép**
