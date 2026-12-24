@@ -54,6 +54,24 @@ describe("Exposures", () => {
     expect(await done(waiting)).toBe(true);
   });
 
+  it("allSettled resolves at once when nothing is open", async () => {
+    expect(await done(new Exposures().allSettled())).toBe(true);
+  });
+
+  it("allSettled waits for every open session, and for one opened while waiting", async () => {
+    const e = new Exposures();
+    e.open("a");
+    e.open("b");
+    const waiting = e.allSettled();
+    e.close("a");
+    expect(await done(waiting)).toBe(false);
+    e.open("c"); // opened while waiting
+    e.close("b");
+    expect(await done(waiting)).toBe(false);
+    e.close("c");
+    expect(await done(waiting)).toBe(true);
+  });
+
   it("closeAll wakes everyone", async () => {
     const e = new Exposures();
     e.open("a");

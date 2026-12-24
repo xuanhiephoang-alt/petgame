@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noteResume, peekResume, takeResume, type ResumePoint } from "./resume.ts";
 
-const point = (until: number, x = 10): ResumePoint => ({ x, y: 20, hp: 37, color: 0xff0000, nextEatAt: 5, until });
+const point = (until: number, x = 10, lost = true): ResumePoint => ({ x, y: 20, hp: 37, color: 0xff0000, nextEatAt: 5, lost, until });
 
 describe("resume points", () => {
   it("can be taken once, with what was noted", () => {
@@ -26,6 +26,13 @@ describe("resume points", () => {
     expect(peekResume(points, "a", 1000)).toBe(false);
     expect(peekResume(points, "b", 0)).toBe(false);
     expect(takeResume(points, "a", 999)).toBeDefined();
+  });
+
+  it("a point left by a goodbye can be taken but is not a lost place (peekResume says no)", () => {
+    const points = new Map<string, ResumePoint>();
+    noteResume(points, "a", point(1000, 10, false), 0);
+    expect(peekResume(points, "a", 500)).toBe(false);
+    expect(takeResume(points, "a", 500)).toEqual(point(1000, 10, false));
   });
 
   it("is replaced by a newer point of the same device", () => {

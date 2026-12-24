@@ -178,7 +178,7 @@ export async function observer(roomId: string, name: string): Promise<Room> {
 /**
  * Waits until a world is closed: joining it by id is refused as "not found" (522, not "is locked"). Send
  * `debug:emptyHold { ms: 0 }` and leave first, or the world stays open for the full hold. A probe that gets in leaves
- * at once; the polls are further apart than the world takes to close, so a probe never holds it open.
+ * (it stands 1.5 s in the world, T93); the polls are further apart than the world takes to close after that, so a probe never holds it open.
  * Waits up to 30 s: if the leave message sent as a page unloads (`pagehide`) is lost, the server takes it for a dropped
  * connection and waits 20 s to reconnect before the world is empty, then closes it within about 1 s.
  */
@@ -194,7 +194,7 @@ export async function closedWorld(roomId: string): Promise<void> {
           return err?.code === 522 && !/is locked/.test(String(err?.message)) ? "closed" : `other: ${err?.code} ${err?.message}`;
         }
       },
-      { intervals: [1500], timeout: 30_000 },
+      { intervals: [3000], timeout: 30_000 },
     )
     .toBe("closed");
 }

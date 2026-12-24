@@ -245,6 +245,7 @@ describe("party and companions", () => {
     const { room, client, player } = await setup();
     await capture(room, client, player);
     expect(room.state.companions.size).toBe(1);
+    room.shelterDelayMs = 0; // the goodbye's stand (T93) is not under test here
     await client.leave();
     await ticks(room, 2);
     expect(room.state.companions.size).toBe(0);
@@ -1858,6 +1859,7 @@ describe("pack leaders", () => {
     // The news and the XP share one timer: it must not lose the news because the pal that was to learn is gone.
     const news = `★ ${player.name} đã bắt được Cactoad đầu đàn!`;
     const sessionId = client.sessionId;
+    room.shelterDelayMs = 0; // the goodbye's stand (T93) is not under test here
     await client.leave();
     await vi.waitFor(() => expect(room.state.players.has(sessionId)).toBe(false));
     await ticks(room, Math.ceil((captureRevealMs(result.shakes) + CAPTURE_NEWS_DELAY_MS) / 50) + 3);
@@ -3158,17 +3160,91 @@ describe("reconnecting after a dropped connection", () => {
     expect(room.state.players.size).toBe(MAX_PLAYERS);
   });
 
-  it("a player who leaves on purpose is gone at once: no grace, no held place", async () => {
+  it("a goodbye in a full world: no held place, the seat is free at once, and a newcomer waits until the leaver is gone (never six)", async () => {
     const { room, clients } = await crowd(MAX_PLAYERS);
     const hold = vi.spyOn(room, "allowReconnection");
     const leaving = clients[MAX_PLAYERS - 1];
+    let most = 0;
+    room.clock.setInterval(() => {
+      most = Math.max(most, room.state.players.size);
+    }, TICK_MS);
     await leaving.leave();
-    await vi.waitFor(() => expect(room.state.players.has(leaving.sessionId)).toBe(false));
     expect(hold).not.toHaveBeenCalled();
     expect(holdsOf(room).size).toBe(0);
-    // Their place is free right away (a held one would stay taken for the whole grace, 20 s).
-    await vi.waitFor(() => colyseus.connectTo(room, { name: "Newcomer" }), { timeout: 2000 });
+    // The seat is free at once (a held one would stay taken for the whole grace, 20 s); the leaver stands 1.5 s, so the newcomer waits for it.
+    const newcomer = await colyseus.connectTo(room, { name: "Newcomer" });
+    expect(room.state.players.has(leaving.sessionId)).toBe(false);
+    expect(room.state.players.has(newcomer.sessionId)).toBe(true);
     expect(room.state.players.size).toBe(MAX_PLAYERS);
+    expect(most).toBeLessThanOrEqual(MAX_PLAYERS);
+  });
+
+  it("a protected player who says goodbye goes at once, and leaves the spot and health behind", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "goodbye-n4-token-0123456789";
+    const { room, client, player } = await setup(token);
+    room.state.pals.clear();
+    const sid = client.sessionId;
+    player.x += 300;
+    player.hp = 55;
+    const left = { x: player.x, y: player.y };
+    room.shelterDelayMs = 0;
+    client.send(ClientMessage.Away);
+    await vi.waitFor(() => expect(player.away).toBe(true));
+    room.shelterDelayMs = DROP_SHELTER_DELAY_MS;
+    await client.leave();
+    await ticks(room, 2);
+    expect(room.state.players.has(sid)).toBe(false); // no stand: they were sheltered already
+    const again = await colyseus.connectTo(room, { name: "Tester", token });
+    await room.waitForNextTimestep();
+    const back = room.state.players.get(again.sessionId)!;
+    expect([back.x, back.y]).toEqual([left.x, left.y]);
+    expect(back.hp).toBeCloseTo(55, -1);
+  });
+
+  it("a goodbye during an away's first delay stands its own shelterDelayMs, unprotected", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "goodbye-n5-token-0123456789";
+    const { room, client, player } = await setup(token);
+    const watcher = await colyseus.connectTo(room, { name: "Watcher" });
+    steadyClock(room);
+    const damage = collect<DamageMessage>(watcher, ServerMessage.Damage);
+    const sid = client.sessionId;
+    stompOn(room, player, sid);
+    const seen = watchOffline(room, player);
+    client.send(ClientMessage.Away);
+    await ticks(room, 1);
+    await client.leave();
+    await ticks(room, 1);
+    const t = room.clock.currentTime;
+    await untilClock(room, t + DROP_SHELTER_DELAY_MS + 100);
+    expect(damage.some((d) => d.targetId === sid)).toBe(true);
+    expect(seen.offline).toBe(false); // the away's timer was called off: no shelter in the middle of the stand
+    expect(room.state.players.has(sid)).toBe(false);
+  });
+
+  it("a spot left by a goodbye is only for this world and lasts resumeMs", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "goodbye-n7-token-0123456789";
+    const { room, client, player } = await setup(token);
+    room.state.pals.clear();
+    room.shelterDelayMs = 0;
+    room.resumeMs = 300;
+    player.x += 300;
+    player.hp = 37;
+    await client.leave();
+    await vi.waitFor(() => expect(room.state.players.size).toBe(0));
+    const other = await colyseus.createRoom<GameRoom>(ROOM_NAME);
+    const elsewhere = await colyseus.connectTo(other, { name: "Tester", token });
+    await other.waitForNextTimestep();
+    const there = other.state.players.get(elsewhere.sessionId)!;
+    expect([there.hp, there.y]).toEqual([PLAYER_MAX_HP, WORLD_HEIGHT / 2]);
+    await elsewhere.leave();
+    await ticks(room, 10); // 500 ms of the old world's clock: the spot ran out
+    const again = await colyseus.connectTo(room, { name: "Tester", token });
+    await room.waitForNextTimestep();
+    const back = room.state.players.get(again.sessionId)!;
+    expect([back.hp, back.y]).toEqual([PLAYER_MAX_HP, WORLD_HEIGHT / 2]);
   });
 
   it("a reconnection token works once and only for its own session", async () => {
@@ -3222,7 +3298,7 @@ describe("reconnecting after a dropped connection", () => {
     expect(player.berries).toBe(1);
   });
 
-  it("eating: a new session of the same device starts without a wait (and at full health: health is not saved)", async () => {
+  it("eating: a new session of the same device keeps the wait and the health it left with (T93), and eats again once the wait is over", async () => {
     useStore(new SqliteStore(":memory:"));
     const token = "eat-token-0123456789abcd";
     const { room, client, player } = await setup(token);
@@ -3233,16 +3309,23 @@ describe("reconnecting after a dropped connection", () => {
     await ticks(room, 2);
     expect(player.berries).toBe(2);
     const oldId = client.sessionId;
+    const eatAt = (room as any).controls.get(oldId).nextEatAt;
 
     const second = await colyseus.connectTo(room, { name: "Tester", token });
     await room.waitForNextTimestep();
     expect(room.state.players.has(oldId)).toBe(false);
     expect((room as any).controls.has(oldId)).toBe(false);
     const fresh = room.state.players.get(second.sessionId)!;
-    expect(fresh.hp).toBe(PLAYER_MAX_HP);
+    expect(fresh.hp).toBeCloseTo(player.hp, 0); // the health the replaced session had, not the full health of a fresh start
+    expect(fresh.hp).toBeLessThan(PLAYER_MAX_HP - 20);
     expect(fresh.berries).toBe(2);
+    expect((room as any).controls.get(second.sessionId).nextEatAt).toBe(eatAt); // the wait carries over
     room.state.pals.clear();
     fresh.hp = 40;
+    second.send(ClientMessage.Eat);
+    await ticks(room, 2);
+    expect(fresh.berries).toBe(2); // still waiting
+    (room as any).controls.get(second.sessionId).nextEatAt = room.clock.currentTime;
     second.send(ClientMessage.Eat);
     await ticks(room, 2);
     expect(fresh.berries).toBe(1);
@@ -3390,16 +3473,17 @@ describe("reconnecting after a dropped connection", () => {
     expect((room as any).controls.get(again.sessionId).nextEatAt).toBe(where.eatAt);
     expect(room.canResume(token)).toBe(false); // one use
 
-    // Another session of the device (a second tab) is a fresh start: where players appear, full health.
+    // Another session of the device (a second tab) takes the spot and the health the session it replaces had when it
+    // was removed (T93), not a fresh start in the middle of the map at full health.
     const tab = await colyseus.connectTo(room, { name: "Tester", token });
     await room.waitForNextTimestep();
     const fresh = room.state.players.get(tab.sessionId)!;
-    expect(fresh.hp).toBe(PLAYER_MAX_HP);
-    expect(fresh.y).toBe(WORLD_HEIGHT / 2);
+    expect([fresh.x, fresh.y]).toEqual([back.x, back.y]);
+    expect(fresh.hp).toBeCloseTo(back.hp, 0);
     expect(resumesOf(room).size).toBe(0);
   });
 
-  it("a drop whose grace runs out (or is ended by the test hook) leaves nothing to take back: the device starts afresh", async () => {
+  it("a drop whose grace runs out (or is ended by the test hook) is no place to go back to on its own, but the device's next join takes the spot and health it left with (T93)", async () => {
     useStore(new SqliteStore(":memory:"));
     const token = "resume-a2-token-0123456789";
     const { room, client, player } = await setup(token);
@@ -3407,19 +3491,23 @@ describe("reconnecting after a dropped connection", () => {
     client.reconnection.enabled = false;
     player.x += 300;
     player.hp = 50;
+    const left = { x: player.x, y: player.y };
     cutConnection(room, client.sessionId);
     await vi.waitFor(() => expect(player.offline).toBe(true));
     await vi.waitFor(() => expect(room.state.players.size).toBe(0), { timeout: 4000 });
-    expect(room.canResume(token)).toBe(false);
+    expect(room.canResume(token)).toBe(false); // the game does not go back in on its own after this
     const again = await colyseus.connectTo(room, { name: "Tester", token });
     await room.waitForNextTimestep();
     const fresh = room.state.players.get(again.sessionId)!;
-    expect([fresh.hp, fresh.y]).toEqual([PLAYER_MAX_HP, WORLD_HEIGHT / 2]);
-    // A goodbye leaves nothing either.
+    expect([fresh.x, fresh.y]).toEqual([left.x, left.y]);
+    expect(fresh.hp).toBeGreaterThanOrEqual(50);
+    expect(fresh.hp).toBeLessThan(PLAYER_MAX_HP - 20);
+    // A goodbye also leaves its spot, as one the game does not go back to on its own.
     fresh.hp = 40;
     await again.leave();
     await vi.waitFor(() => expect(room.state.players.size).toBe(0));
     expect(room.canResume(token)).toBe(false);
+    expect(resumesOf(room).get(token)?.lost).toBe(false);
   });
 
   it("G1: a reconnection taken after its socket already died is a lost place: the device takes the same spot and health back", async () => {
@@ -3457,7 +3545,7 @@ describe("reconnecting after a dropped connection", () => {
     expect(room.canResume(token)).toBe(false); // one use
   });
 
-  it("G2: a wait that runs out after the browser closed with 4003 itself leaves nothing to take back", async () => {
+  it("G2: a wait that runs out after the browser closed with 4003 itself is no place to go back to on its own, and the next join takes its spot (T93)", async () => {
     useStore(new SqliteStore(":memory:"));
     const token = "resume-g2-token-0123456789";
     const { room, client, player } = await setup(token);
@@ -3474,10 +3562,13 @@ describe("reconnecting after a dropped connection", () => {
     await vi.waitFor(() => expect(room.state.players.size).toBe(0), { timeout: 4000 });
     expect(room.canResume(token)).toBe(false);
     expect((room as any).lostPlaces.size).toBe(0);
+    const left = { x: player.x, y: player.y };
     const again = await colyseus.connectTo(room, { name: "Tester", token });
     await room.waitForNextTimestep();
     const fresh = room.state.players.get(again.sessionId)!;
-    expect([fresh.hp, fresh.y]).toEqual([PLAYER_MAX_HP, WORLD_HEIGHT / 2]);
+    expect([fresh.x, fresh.y]).toEqual([left.x, left.y]);
+    expect(fresh.hp).toBeGreaterThanOrEqual(50);
+    expect(fresh.hp).toBeLessThan(PLAYER_MAX_HP - 20);
   });
 
   it("a spot to take back lasts resumeMs", async () => {
@@ -3813,6 +3904,103 @@ describe("reconnecting after a dropped connection", () => {
     expect(room.state.players.get(again.sessionId)!.hp).toBeLessThan(hp0);
   });
 
+  // T93: leaving on purpose, or opening a second tab, is no way to dodge a blow under way or to refill health.
+
+  /** A boss next to the player, its stomp winding up on them; returns what the tests below compare against. */
+  function stompOn(room: GameRoom, player: { x: number; y: number; hp: number }, sid: string) {
+    const [bossId, boss] = bossOf(room)!;
+    boss.maxHp = boss.hp = 99_999;
+    player.x = boss.x + 60;
+    player.y = boss.y;
+    (room as any).provoke(bossId, { kind: "player", id: sid });
+    (room as any).combat.windUp(boss, (room as any).wildAggro.get(bossId), "stomp", BOSS.stompWindupMs);
+    return { hp0: player.hp, spot0: { x: player.x, y: player.y } };
+  }
+
+  /** The most players of one device the room ever holds at once, sampled every tick. */
+  function watchMostWithToken(room: GameRoom, token: string) {
+    const seen = { most: 0 };
+    room.clock.setInterval(() => {
+      let n = 0;
+      room.state.players.forEach((_p, id) => {
+        if ((room as any).controls.get(id)?.token === token) n++;
+      });
+      seen.most = Math.max(seen.most, n);
+    }, TICK_MS);
+    return seen;
+  }
+
+  it("a goodbye mid-stomp does not call off the stomp: the player stands shelterDelayMs, then a join of the same device takes the spot and the health after it", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "goodbye-n1-token-0123456789";
+    const { room, client, player } = await setup(token);
+    const watcher = await colyseus.connectTo(room, { name: "Watcher" });
+    steadyClock(room);
+    const damage = collect<DamageMessage>(watcher, ServerMessage.Damage);
+    const sid = client.sessionId;
+    const { hp0 } = stompOn(room, player, sid);
+    const eatAt = room.clock.currentTime + 60_000;
+    (room as any).controls.get(sid).nextEatAt = eatAt;
+    const hold = vi.spyOn(room, "allowReconnection");
+
+    await client.leave();
+    await ticks(room, 1);
+    const t = room.clock.currentTime;
+    expect(room.state.players.has(sid)).toBe(true);
+    expect(hold).not.toHaveBeenCalled();
+    expect(holdsOf(room).size).toBe(0);
+
+    await untilClock(room, t + BOSS.stompWindupMs + 100);
+    expect(damage.some((d) => d.targetId === sid)).toBe(true);
+    expect(player.hp).toBeLessThan(hp0);
+    await untilClock(room, t + DROP_SHELTER_DELAY_MS + 100);
+    expect(room.state.players.has(sid)).toBe(false);
+    const point = resumesOf(room).get(token)!;
+    expect(point.lost).toBe(false);
+    expect(point.hp).toBeLessThan(hp0);
+    expect(room.canResume(token)).toBe(false);
+
+    const again = await colyseus.connectTo(room, { name: "Tester", token });
+    await room.waitForNextTimestep();
+    const back = room.state.players.get(again.sessionId)!;
+    expect([back.x, back.y]).toEqual([point.x, point.y]);
+    expect(back.hp).toBeCloseTo(point.hp, 0);
+    expect((room as any).controls.get(again.sessionId).nextEatAt).toBe(eatAt);
+  });
+
+  it("a second tab mid-stomp: the first tab is told at once, the stomp lands on the old session, and the new one takes its spot and health", async () => {
+    useStore(new SqliteStore(":memory:"));
+    const token = "twin-n2-token-0123456789";
+    const { room, client, player } = await setup(token);
+    const watcher = await colyseus.connectTo(room, { name: "Watcher" });
+    steadyClock(room);
+    const damage = collect<DamageMessage>(watcher, ServerMessage.Damage);
+    const sid = client.sessionId;
+    const { hp0 } = stompOn(room, player, sid);
+    const seen = watchMostWithToken(room, token);
+    const left = new Promise<{ code: number; at: number }>((resolve) => client.onLeave.once((code) => resolve({ code, at: room.clock.currentTime })));
+    const t = room.clock.currentTime;
+
+    const joined = colyseus.connectTo(room, { name: "Tester", token });
+    const told = await left;
+    // Told, and standing: not a held place (onDrop must leave a standing session alone), and not a lost place to go back to.
+    await room.waitForNextTimestep();
+    expect(holdsOf(room).size).toBe(0);
+    expect(room.canResume(token)).toBe(false);
+    const again = await joined;
+    const joinedAt = room.clock.currentTime;
+    expect(told.code).toBe(CLOSE_REPLACED);
+    expect(told.at).toBeLessThan(joinedAt - 500); // told at once, the join waited for the blow
+    expect(joinedAt).toBeGreaterThanOrEqual(t + DROP_SHELTER_DELAY_MS - 50);
+    expect(damage.some((d) => d.targetId === sid)).toBe(true);
+    expect(holdsOf(room).size).toBe(0);
+    expect(seen.most).toBeLessThanOrEqual(1);
+    await room.waitForNextTimestep();
+    const back = room.state.players.get(again.sessionId)!;
+    expect(back.hp).toBeLessThan(hp0);
+    expect(Math.hypot(back.x - player.x, back.y - player.y)).toBeLessThan(80);
+  });
+
   it("two joins of the same device that both wait for the window end with one player: the later one replaces the earlier", async () => {
     useStore(new SqliteStore(":memory:"));
     const token = "exposed-twin-token-0123456789";
@@ -3922,10 +4110,13 @@ describe("reconnecting after a dropped connection", () => {
     expect(joinedAt).toBeGreaterThanOrEqual(dropAt + DROP_SHELTER_DELAY_MS - 50);
     expect(damage.some((m) => m.targetId === sid && m.attackerId === bossId)).toBe(true);
     expect(room.state.players.has(sid)).toBe(false);
+    // T93: the new session takes the spot and the health the old one had when it was removed, not the middle of the map at full health.
+    const left = { x: player.x, y: player.y, hp: player.hp };
+    expect(left.hp).toBeLessThan(PLAYER_MAX_HP);
     await room.waitForNextTimestep();
     const fresh = room.state.players.get(again.sessionId)!;
-    expect(fresh.hp).toBeCloseTo(PLAYER_MAX_HP, 0);
-    expect(fresh.y).toBe(WORLD_HEIGHT / 2);
+    expect(fresh.hp).toBeCloseTo(left.hp, 0);
+    expect([fresh.x, fresh.y]).toEqual([left.x, left.y]);
   });
 
   it("/resume says yes while a lost place still stands, and only for that device", async () => {
@@ -4180,6 +4371,7 @@ describe("reconnecting after a dropped connection", () => {
       await vi.waitFor(() => expect(room.state.players.has(sessionId)).toBe(false), { timeout: 2000 });
       expect(holdsOf(room).size).toBe(0);
       expect(room.canResume(token)).toBe(false); // the server let go on purpose: nothing to take back
+      expect(resumesOf(room).get(token)?.lost).toBe(false); // the spot is kept for a join the player makes (T93)
     } finally {
       vi.unstubAllEnvs();
     }
@@ -4544,6 +4736,7 @@ describe("keeping an empty world open", () => {
     (room as any).emptyHoldMs = 1000; // about 3 times what leaving and coming back takes
     await capture(room, client, player); // restores all mocks, so the spy comes after it
     const closes = vi.spyOn(room as any, "closeIfStillEmpty");
+    room.shelterDelayMs = 0; // the goodbye's stand (T93) is not under test here
     await client.leave();
     await vi.waitFor(() => expect(room.state.players.size).toBe(0));
     expect(emptyHoldOf(room)?.active).toBe(true);
@@ -4603,6 +4796,7 @@ describe("keeping an empty world open", () => {
     vi.spyOn(room as any, "removePlayer").mockImplementation(() => {
       throw new Error("boom");
     });
+    room.shelterDelayMs = 0; // the goodbye's stand (T93) is not under test here
     await client.leave();
     await vi.waitFor(() => expect(emptyHoldOf(room)?.active).toBe(true));
     expect(room.state.players.size).toBe(1); // the failed removal left the player behind: emptiness does not look at it
@@ -4713,6 +4907,7 @@ describe("keeping an empty world open", () => {
     player.wood = 33;
     client.send(ClientMessage.PalAuto, { on: false }); // queues a save in 2 s
     await ticks(room, 2);
+    room.shelterDelayMs = 0; // the goodbye's stand (T93) is not under test here
     await client.leave();
     await vi.waitFor(() => expect(room.state.players.size).toBe(0));
     expect(db.load(token)?.resources.wood).toBe(33);

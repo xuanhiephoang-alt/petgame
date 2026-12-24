@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { PHONE, boxesOf, cleanUpAfterEach, closedWorld, enterLobby, newContext, observer, playerCount, waitForWorld } from "./helpers.ts";
+import { PHONE, boxesOf, cleanUpAfterEach, closedWorld, enterLobby, newContext, observer, playerCount, sendFrom, waitForWorld } from "./helpers.ts";
 
 cleanUpAfterEach();
 
@@ -285,4 +285,41 @@ test("rejoin: the lobby does not move while joining by the second button, keyboa
     await expect(page.locator("#new-world-btn"), label).toBeFocused();
     await page.close();
   }
+});
+
+// T93: leaving the page and coming back is no way to dodge a blow, and no way to refill health or jump to the middle.
+test("rejoin: reloading the page mid-play comes back to the same spot, not the middle of the map (T93)", async ({ browser }) => {
+  test.slow();
+  const context = await newContext(browser, { viewport: { width: 1280, height: 720 } });
+  const page = await lobbyAt(context);
+  await enterLobby(page, "Reload");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  const roomId = await page.evaluate(() => (window as any).__petgame.room.roomId as string);
+  const friend = await observer(roomId, "Friend");
+  await expect.poll(() => playerCount(page)).toBe(2);
+  const me = () => page.evaluate(() => {
+    const { room } = (window as any).__petgame;
+    const p = room.state.players.get(room.sessionId);
+    return { x: p.x as number, y: p.y as number };
+  });
+
+  // Off the middle of the map (the world is 6400 x 4800, players appear at 3200, 2400); the server puts the player on
+  // walkable ground, so what it settled on is the spot to come back to. No wild pal around to push them.
+  await sendFrom(page, "debug:clearPals");
+  await sendFrom(page, "debug:teleport", { x: 3200 + 600, y: 2400 + 300 });
+  await expect.poll(async () => Math.abs((await me()).x - 3200)).toBeGreaterThan(300);
+  const spot = await me();
+
+  let most = 0;
+  await page.reload();
+  await enterLobby(page, "Reload");
+  await waitForWorld(page);
+  await page.waitForFunction(() => (window as any).__petgame?.game?.frames > 0);
+  await expect.poll(async () => {
+    most = Math.max(most, [...friend.state.players.values()].filter((p: any) => p.name === "Reload").length);
+    const now = await me();
+    return Math.hypot(now.x - spot.x, now.y - spot.y) <= 1;
+  }, { timeout: 15_000 }).toBe(true);
+  expect(most).toBeLessThanOrEqual(1);
 });

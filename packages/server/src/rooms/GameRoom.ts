@@ -131,10 +131,11 @@ export class GameRoom extends Room<{ state: GameState }> {
   /** How long (ms) a lost place can be taken back; tests shorten it. */
   resumeMs = RECONNECT_GRACE_MS;
   /**
-   * Session id -> device token of a player whose place was lost (T24) and who still stands in the world, exposed, until
-   * `letGo` removes them `shelterDelayMs` after the loss (T25b).
+   * Session id -> device token of a player who still stands in the world, exposed, after their session ended while they
+   * were online and unprotected, until `letGo` removes them `shelterDelayMs` later: a place lost to a bad moment (T24,
+   * T25b, `lost`), a goodbye or a newer join of the same device (T93).
    */
-  lostPlaces = new Map<string, string | undefined>();
+  lostPlaces = new Map<string, { token: string | undefined; lost: boolean }>();
   /** Set when the room closes; a join that was waiting then stops. */
   private disposed = false;
   /** Sessions that dropped less than `shelterDelayMs` ago; a fresh join of the same device waits on them (T25b). */
@@ -278,21 +279,29 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /**
-   * Async: an older session of this device that dropped less than `shelterDelayMs` ago is waited for (T25b), so a blow
-   * under way lands on it first and a lost place is read after it. Colyseus awaits onJoin.
+   * Async: an older session of this device is told to stand down (T93) and, while it stands in the world (less than
+   * `shelterDelayMs`), is waited for (T25b), so a blow under way lands on it first and its spot is read after it. So is
+   * anyone standing here when the world is full. Colyseus awaits onJoin.
    */
   async onJoin(client: Client, options?: JoinOptions) {
     this.keepWorldOpen();
     const token = isValidToken(options?.token) ? options.token : undefined;
-    // An older session of this device still standing in a world after a drop (less than shelterDelayMs ago) is waited
-    // for: a blow under way lands first, and a lost place's spot is the one after it.
+    // A session of this device still online stands down first (T93), so a blow under way lands on it.
+    const live = token ? liveSessions.get(token) : undefined;
+    if (live) live.room.standDown(live.sessionId);
+    // An older session of this device still standing in a world (less than shelterDelayMs) is waited for: a blow under
+    // way lands first, and its spot is the one after it. So is anyone standing here when the world is full (T93): never
+    // six characters.
     const exposed = token ? liveSessions.get(token) : undefined;
-    if (exposed) {
+    const waits: Promise<void>[] = [];
+    if (exposed) waits.push(exposed.room.exposures.settled(exposed.sessionId));
+    if (this.state.players.size >= MAX_PLAYERS) waits.push(this.exposures.allSettled());
+    if (waits.length > 0) {
       // Capped, so a session that never settles cannot hold a join for ever (Colyseus has no timeout on onJoin).
       // It runs on this room's clock: if this room is disconnected mid-wait (only a shutdown: a room with a joining
       // client is never empty) and the other session never settles either, the join is left pending. Accepted.
       const cap = new Promise<void>((resolve) => this.clock.setTimeout(resolve, 2 * this.shelterDelayMs + TICK_MS));
-      await Promise.race([exposed.room.exposures.settled(exposed.sessionId), cap]);
+      await Promise.race([Promise.all(waits), cap]);
     }
     if (this.disposed) throw new Error("the world closed while joining"); // no live session may point at a closed room
     // One live session per device: an older one (here or in another world) is saved and ended before the
@@ -438,13 +447,14 @@ export class GameRoom extends Room<{ state: GameState }> {
     const player = this.state.players.get(sessionId);
     const control = this.controls.get(sessionId);
     if (!player || !control) return; // the session was already ended (replaced by a newer one): onLeave follows
+    if (this.lostPlaces.has(sessionId)) return; // standing down (T93): its tab was told to go; onLeave follows and ignores it too
     this.endAway(sessionId, control); // a drop follows the drop rules; they stay sheltered if they already were
     const hold = this.allowReconnection(client, this.reconnectGraceMs / 1000);
     hold.catch(() => {}); // the wait ending (run out, or let go by us) rejects it and onLeave follows: nothing to handle
     if (!(hold instanceof Deferred)) {
       // The place could not be held (the connection died while the player was still coming back, or the room is
       // closing). onLeave follows at once and ignores them (see losePlace).
-      this.losePlace(sessionId, control);
+      this.tryLosePlace(sessionId, control, true); // if it failed, onLeave follows at once and removes them
       return;
     }
     this.holds.set(sessionId, hold);
@@ -454,15 +464,52 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /**
-   * The place is lost to a bad moment (a connection that died while the player was coming back): they are not removed
-   * at once, which would call off a blow under way (T25b). They stay in the world, exposed, for `shelterDelayMs`, and
-   * letGo then removes them and notes where they stand for a fresh join of the same device (T24).
+   * A session ends while its player is online and unprotected: they are not removed at once, which would call off a
+   * blow under way (T25b). They stay in the world, exposed, for `shelterDelayMs`, and letGo then removes them and notes
+   * where they stand for a fresh join of the same device (T24). Three cases: a place lost to a bad moment (`lost`, T24:
+   * the game comes back on its own), a goodbye, and a newer join of the same device (T93: only a join the player makes
+   * takes the spot back). The profile is saved now, in case the server goes down within that time.
    */
-  private losePlace(sessionId: string, control: PlayerControl) {
+  private losePlace(sessionId: string, control: PlayerControl, lost: boolean) {
+    // First, so a failing save changes nothing here: the caller falls back to removing them (removePlayer saves again).
+    this.saves.saveNow(sessionId);
+    // The timer of an `away` message could shelter them in the middle of the stand, and call off the blow.
+    this.endAway(sessionId, control);
     this.stopIntents(control);
-    this.lostPlaces.set(sessionId, control.token);
+    this.lostPlaces.set(sessionId, { token: control.token, lost });
     this.exposures.open(sessionId);
     this.clock.setTimeout(() => this.letGo(sessionId), this.shelterDelayMs);
+  }
+
+  /** `losePlace` for the callers Colyseus gives no try/catch: false (and logged) when it failed, so they remove the player at once. */
+  private tryLosePlace(sessionId: string, control: PlayerControl, lost: boolean): boolean {
+    try {
+      this.losePlace(sessionId, control, lost);
+      return true;
+    } catch (err) {
+      console.error(`GameRoom ${this.roomId}: keeping ${sessionId} standing failed; removing them now`, err);
+      return false;
+    }
+  }
+
+  /**
+   * A newer join of this device is coming (T93). A player online and unprotected is not removed at once, which would
+   * call off a blow under way: their tab is told now that it plays elsewhere, and they stand in the world, exposed,
+   * shelterDelayMs (losePlace, not a lost place). A protected player (sheltered drop, away), one already standing, or a
+   * drop in its first shelterDelayMs (its exposure is open already) is left to the join's usual path.
+   */
+  standDown(sessionId: string) {
+    const player = this.state.players.get(sessionId);
+    const control = this.controls.get(sessionId);
+    if (!player || !control || player.offline || this.lostPlaces.has(sessionId) || this.holds.has(sessionId)) return;
+    try {
+      this.losePlace(sessionId, control, false);
+    } catch (err) {
+      // Saving failed: end the session as before T93 (it is removed and told), and let the failure reach the join.
+      this.endSession(sessionId);
+      throw err;
+    }
+    this.clients.find((c) => c.sessionId === sessionId)?.leave(CLOSE_REPLACED);
   }
 
   /** Whatever they were doing stops: no walking on, no dash, no skill order, no fight their pal would carry on. */
@@ -474,25 +521,13 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /**
-   * A lost place has stood in the world `shelterDelayMs`: note where they stand now, with the health they have after
-   * whatever hit them (a faint included), as the spot a fresh join of the device takes back (T24), and remove them.
+   * A player who stood in the world `shelterDelayMs` after their session ended: remove them (removePlayer notes where
+   * they stand, with the health they have after whatever hit them, a faint included, as the spot a fresh join of the
+   * device takes back, T24, T93).
    * Runs from a timer, outside every try of Colyseus: a failure is logged, never thrown.
    */
   private letGo(sessionId: string) {
     if (!this.lostPlaces.has(sessionId)) return;
-    const token = this.lostPlaces.get(sessionId);
-    this.lostPlaces.delete(sessionId);
-    const player = this.state.players.get(sessionId);
-    const control = this.controls.get(sessionId);
-    if (player && control && token) {
-      const now = this.clock.currentTime;
-      noteResume(
-        this.resumes,
-        token,
-        { x: player.x, y: player.y, hp: player.hp, color: player.color, nextEatAt: control.nextEatAt, until: now + this.resumeMs },
-        now,
-      );
-    }
     try {
       this.removePlayer(sessionId);
     } catch (err) {
@@ -537,8 +572,8 @@ export class GameRoom extends Room<{ state: GameState }> {
 
   /** Whether this device has a lost place to take back in this world; the POST /resume route asks it (does not use it up). */
   canResume(token: string): boolean {
-    // A lost place still standing in the world has no point yet (letGo notes it), but it can be taken back all the same.
-    for (const lost of this.lostPlaces.values()) if (lost === token) return true;
+    // A lost place still standing in the world has no point yet (removePlayer notes it), but it can be taken back all the same.
+    for (const lost of this.lostPlaces.values()) if (lost.lost && lost.token === token) return true;
     return peekResume(this.resumes, token, this.clock.currentTime);
   }
 
@@ -574,7 +609,14 @@ export class GameRoom extends Room<{ state: GameState }> {
     if (this.lostPlaces.has(sessionId)) return; // a lost place stands in the world until letGo (T25b)
     if (code === CloseCode.FAILED_TO_RECONNECT && !this.holds.has(sessionId)) {
       const control = this.controls.get(sessionId);
-      if (this.state.players.has(sessionId) && control) return this.losePlace(sessionId, control);
+      if (this.state.players.has(sessionId) && control && this.tryLosePlace(sessionId, control, true)) return;
+    }
+    // A goodbye (a closed tab, a reload, a page going elsewhere) while online and unprotected: the player stands in the
+    // world shelterDelayMs before going, so leaving is no way to dodge a blow under way (T93). Protected ones go at once.
+    const player = this.state.players.get(sessionId);
+    const control = this.controls.get(sessionId);
+    if (code === CloseCode.CONSENTED && player && control && !player.offline && !this.holds.has(sessionId)) {
+      if (this.tryLosePlace(sessionId, control, false)) return;
     }
     try {
       this.removePlayer(sessionId);
@@ -607,12 +649,24 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /**
-   * Takes a player out of the world: saves them first, then their pals, then everything the room keeps about
-   * them. Calling it again for a session already gone does nothing (onLeave follows a session ended by endSession).
+   * Takes a player out of the world: notes where they stand for their device's next join (T93), saves them, then their
+   * pals, then everything the room keeps about them. Calling it again for a session already gone does nothing (onLeave follows a session ended by endSession).
    */
   private removePlayer(sessionId: string) {
-    const token = this.controls.get(sessionId)?.token;
-    this.controls.get(sessionId)?.away?.timer.clear();
+    const player = this.state.players.get(sessionId);
+    const control = this.controls.get(sessionId);
+    const token = control?.token;
+    // Wherever they go, the spot, health and eat cooldown they leave with are kept resumeMs for this device's next join of
+    // this world (T93): leaving and joining again heals nothing and moves nowhere. Only a lost place (T24) may be come
+    // back to on its own (/resume). Not when the world is closing.
+    if (player && control && token && !this.disposed) {
+      const now = this.clock.currentTime;
+      noteResume(this.resumes, token, {
+        x: player.x, y: player.y, hp: player.hp, color: player.color, nextEatAt: control.nextEatAt,
+        lost: this.lostPlaces.get(sessionId)?.lost ?? false, until: now + this.resumeMs,
+      }, now);
+    }
+    control?.away?.timer.clear();
     try {
       this.saves.saveNow(sessionId);
     } finally {
