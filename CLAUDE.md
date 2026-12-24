@@ -2,6 +2,8 @@
 
 Game 2D nhìn từ trên xuống kiểu bắt thú (bắt thú, chiến đấu, xây trại, chế tạo, khám phá) cho web và điện thoại, tối đa 5 người chơi một thế giới. Project chạy ở **chế độ đội agent tự động**: người dùng giao việc một lần (qua `TASKS.md`), các agent tự làm đến khi xong, chỉ hỏi lại theo đúng mục "Khi nào dừng lại hỏi".
 
+> **Đang chuyển sang 3D** (người dùng quyết định ngày 2026-12-24, mục P0 trong `TASKS.md`, thiết kế ở `docs/design/3d.md`). Tới khi xong D6, những chỗ dưới đây nói về PixiJS, sprite, ảnh AI là của bản 2D đang chạy; code 3D mới theo `docs/design/3d.md`. Server, giao thức và luật chơi không đổi.
+
 - Bản đồ hệ thống (file nào làm gì): `docs/architecture.md`
 - Thiết kế: `docs/design/pals.md` (thú, vùng, thú đầu đàn), `docs/design/skills.md` (chiêu), `docs/design/multiplayer.md` (nhiều người chơi, kết nối lại), `docs/design/hud.md` (HUD, thông báo và mức ưu tiên), `docs/art-style.md` (phong cách hình); kế hoạch tổng thể: `GAME_PLAN.md`
 

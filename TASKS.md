@@ -6,6 +6,17 @@ Trạng thái: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong (ghi mã commi
 
 Người dùng thêm việc mới: ghi một dòng vào đúng mức ưu tiên (mô tả vấn đề hoặc mong muốn là đủ; game-designer sẽ phân tích).
 
+## P0: Dựng lại game thành 3D (người dùng yêu cầu ngày 2026-12-24)
+
+Quyết định của người dùng: dựng lại trò chơi thành 3D, dữ liệu cũ không cần nữa thì xoá. Làm xong mục này rồi mới quay lại P1-P3 (việc P2/P3 chỉ nói về hình 2D sẽ được đóng ở D6). Giữ nguyên server, luật chơi, giao thức, hồ sơ người chơi đã lưu và HUD (DOM); chỉ thay phần vẽ. Các agent làm mục này chạy bằng Opus theo yêu cầu người dùng. Bản 2D vẫn là mặc định tới D6, nên mọi commit ở giữa đều chơi được.
+
+- [~] **D1. Thiết kế 3D tổng thể** (`docs/design/3d.md`): phong cách, camera, ánh sáng, địa hình, đường làm model, ngân sách hiệu năng, chia việc.
+- [ ] **D2. Thế giới 3D** (Three.js): địa hình, nước, cây cối, trời, ngày đêm, bóng đổ, camera, điều khiển; chạy bằng `?3d=1`.
+- [ ] **D3. Model 13 loài thú và trùm**, có xương, cử động, theo đúng tạo hình hiện tại.
+- [ ] **D4. Model người chơi** (đủ mọi kiểu tóc, quần áo, mũ, vũ khí đang có) và đồ vật (trại, rương, lửa trại, bóng, bè).
+- [ ] **D5. 30 chiêu, hiệu ứng, thời tiết, vòng ngắm, nhãn tên, chân dung thú** trong 3D.
+- [ ] **D6. Chuyển hẳn sang 3D và xoá đồ cũ:** bỏ PixiJS, ảnh 2D, code vẽ 2D, công cụ sprite, `sprites.html`; cập nhật e2e, `npm run shots`, CLAUDE.md, tài liệu; đóng các việc chỉ thuộc bản 2D.
+
 ## P1: Lỗi và lỗ hổng ảnh hưởng người chơi hoặc quy trình
 
 - [x] **T1. Test e2e chập chờn khi vào phòng.** (`b46b1d6`) Một lần chạy cả bộ, test "a captured pal follows the player and shows in the party panel" kẹt ở sảnh (ảnh chụp trang lúc lỗi: sảnh với ô tên trống sau khi đã điền tên và bấm "Vào chơi"); chạy lại thì qua. Tìm nguyên nhân gốc (bấm trước khi script sảnh sẵn sàng? sảnh khởi tạo xoá ô tên?) và làm helper `join` trong `tests/e2e/multiplayer.spec.ts` (hoặc sảnh trong `packages/client/src/main.ts`) chắc chắn hơn, không nới lỏng kiểm tra. Đội agent dựa vào e2e để chấm PASS nên việc này đi trước.
