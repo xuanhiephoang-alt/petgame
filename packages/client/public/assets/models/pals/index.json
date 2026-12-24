@@ -1,0 +1,144 @@
+{
+  "bubbloon": {
+    "file": "bubbloon.glb",
+    "plan": "float",
+    "bones": [
+      "root",
+      "hips",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "finL",
+      "finR",
+      "tail1",
+      "tail2",
+      "top1",
+      "top2"
+    ],
+    "tris": [
+      7798,
+      1578
+    ],
+    "bytes": 97928,
+    "radius": 0.335,
+    "eye": {
+      "top": "#1c2f63",
+      "bottom": "#4fb0de",
+      "ring": "#172650",
+      "pupil": "#101c44",
+      "white": "#f4fbff",
+      "lash": "#1c2c58",
+      "lid": "#a5dcff",
+      "iris": [
+        0.93,
+        0.95
+      ],
+      "inward": 0.02,
+      "aspect": 0.96,
+      "pupilSize": 0.52,
+      "line": 0.12
+    }
+  },
+  "emberpup": {
+    "file": "emberpup.glb",
+    "plan": "quad",
+    "bones": [
+      "root",
+      "hips",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "tail1",
+      "tail2",
+      "tail3"
+    ],
+    "tris": [
+      6798,
+      1498
+    ],
+    "bytes": 110816,
+    "radius": 0.262,
+    "eye": {
+      "top": "#2a0f0b",
+      "bottom": "#d8621c",
+      "ring": "#240c08",
+      "pupil": "#0d0403",
+      "white": "#fffdf8",
+      "lash": "#2a0f0b",
+      "lid": "#ff965f",
+      "iris": [
+        0.8,
+        0.88
+      ],
+      "inward": 0.07,
+      "aspect": 0.74,
+      "pupilSize": 0.6
+    }
+  },
+  "voltmouse": {
+    "file": "voltmouse.glb",
+    "plan": "biped",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2",
+      "tail1",
+      "tail2",
+      "tail3",
+      "tail4"
+    ],
+    "tris": [
+      6998,
+      1578
+    ],
+    "bytes": 118108,
+    "radius": 0.231,
+    "eye": {
+      "top": "#35170f",
+      "bottom": "#a8622f",
+      "ring": "#2a110c",
+      "pupil": "#150705",
+      "white": "#fffdf8",
+      "lash": "#35170f",
+      "lid": "#ffe388",
+      "iris": [
+        0.88,
+        0.95
+      ],
+      "inward": 0.04,
+      "aspect": 1,
+      "pupilSize": 0.55,
+      "line": 0.13
+    }
+  }
+}
