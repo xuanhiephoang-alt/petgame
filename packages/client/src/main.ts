@@ -1,9 +1,6 @@
 import { DEFAULT_WORN, HAIR_COLORS, HAIR_STYLES, SKIN_TONES, getWearable, sanitizeLook, type Look, type Worn } from "@petgame/shared";
-import { Game, type GameAssets } from "./game/Game.ts";
-import { Stage } from "./game/stage.ts";
-import { setArtScale } from "./game/art/draw.ts";
-import { loadPalSprites } from "./game/palSprites.ts";
-import { loadPictures } from "./game/art/pictures.ts";
+import { Game } from "./game/Game.ts";
+import type { WorldView } from "./view/types.ts";
 import { loadDollArt } from "./game/art/doll.ts";
 import { DollPreview, LookPicker } from "./ui/wardrobe.ts";
 import { ConnectionOverlay } from "./ui/connection.ts";
@@ -49,11 +46,6 @@ const FRIENDS_KEY = "petgame:friends";
  */
 const RECENT_WORLDS_KEY = "petgame:worlds";
 
-/** Canvas pixels per CSS pixel: phones' 3x screens are drawn at 2x to save battery. */
-const resolution = Math.min(window.devicePixelRatio || 1, 2);
-// Art is drawn as sharp as it will appear on this screen.
-setArtScale(Stage.zoomFor(window.innerWidth, window.innerHeight) * resolution);
-
 const savedName = safeStorage(() => localStorage.getItem("petgame:name"));
 if (savedName) nameInput.value = savedName;
 
@@ -77,7 +69,21 @@ const dollArt = loadDollArt().then((ok) => {
   lookBox.hidden = !ok;
   preview.draw();
 });
-const assets: Promise<GameAssets> = Promise.all([loadPalSprites(), loadPictures(), dollArt]).then(([pals]) => ({ pals }));
+const world = loadWorldView();
+// A download that failed is told when the player enters (`enter` waits for it), not as an unhandled error in the lobby.
+world.catch(() => {});
+
+/**
+ * Loads what draws the world, with its pictures: the 3D client when the address says `?3d=1`, else the 2D one. The 3D
+ * client is found by its file, so until there is one `?3d=1` plays in 2D too.
+ */
+async function loadWorldView(): Promise<WorldView> {
+  const world3d = import.meta.glob<{ createWorld3d: () => WorldView }>("./world3d/index.ts")["./world3d/index.ts"];
+  if (world3d && new URLSearchParams(location.search).get("3d") === "1") return (await world3d()).createWorld3d();
+  const { createWorld2d, loadAssets2d } = await import("./game/view2d.ts");
+  const [assets] = await Promise.all([loadAssets2d(), dollArt]);
+  return createWorld2d(assets);
+}
 
 // Opened at ?room=X: coming back (this tab or this device joined X, alone or with friends) or invited (anything else). Runs before the lobby unlocks and must not throw.
 const invited = new URLSearchParams(location.search).get("room");
@@ -222,8 +228,8 @@ async function enter() {
   try {
     // The connection is watched from the moment the room is joined, so a drop while the pictures still load is not missed.
     // Both are awaited even when one fails first: a room that was joined must never be left behind unheld.
-    const attempt = () => Promise.allSettled([connect({ name, look }).then(watchJoined), assets]);
-    let [joined, art] = await attempt();
+    const attempt = () => Promise.allSettled([connect({ name, look }).then(watchJoined), world]);
+    let [joined, view] = await attempt();
     if (
       joined.status === "rejected" &&
       quietRetry &&
@@ -233,7 +239,7 @@ async function enter() {
       // Alone, back to a world that closed: nobody to be told, so go straight into a new world (once per page).
       quietRetry = false;
       worldClosed();
-      [joined, art] = await attempt();
+      [joined, view] = await attempt();
     }
     if (joined.status === "rejected") {
       console.error(joined.reason);
@@ -247,8 +253,8 @@ async function enter() {
     }
     const { room, watch } = joined.value;
     try {
-      if (art.status === "rejected") throw art.reason;
-      await startGame(joined.value, art.value);
+      if (view.status === "rejected") throw view.reason;
+      await startGame(joined.value, view.value);
     } catch (err) {
       console.error(err);
       failToStart(room, watch, err);
@@ -300,7 +306,7 @@ if (autoEnter && autoEnter === invited) void enter();
 // After the lobby is ready: the production build registers its service worker (never delays the lobby).
 registerServiceWorker();
 
-async function startGame(joined: Joined, art: GameAssets) {
+async function startGame(joined: Joined, view: WorldView) {
   const { room, watch } = joined;
   // Expose for debugging and end-to-end tests (the room first: tests poll it).
   (window as any).__petgame = { room };
@@ -379,7 +385,7 @@ async function startGame(joined: Joined, art: GameAssets) {
   // It may have dropped while the pictures were still loading.
   if (!watch.online) react(watch.status);
 
-  const game = await Game.create(container, room, art, resolution, watch);
+  const game = await Game.create(container, room, view, watch);
   // The lobby covers the world while it is built and goes only once it is drawn (T42).
   lobby.remove();
   (window as any).__petgame.game = game;

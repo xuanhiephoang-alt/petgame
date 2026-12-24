@@ -1,11 +1,8 @@
-import { Container, Sprite } from "pixi.js";
 import { Callbacks } from "@colyseus/sdk";
 import { type AimCandidate, getSpecies, BOSS, ALPHA, type Vec2 } from "@petgame/shared";
 import type { Tag } from "./labels.ts";
 import { LABEL_RANK, PLAYER_TAG_LIFT_PX } from "./labelLayout.ts";
-import { Actor, PalActor, PlayerActor } from "./entities.ts";
-import { spriteFor } from "./palSprites.ts";
-import { campArt, chestArt, gemArt } from "./art/props.ts";
+import type { ActorView } from "../view/types.ts";
 import { lookOf, wornOf, dressKey, remember } from "./looks.ts";
 import type { Game, PalEntity, Named } from "./Game.ts";
 import { GAME_TEXT } from "../ui/strings.ts";
@@ -15,7 +12,7 @@ const AWAY_ALPHA = 0.45;
 
 /**
  * Mirrors the synced room state on screen: players, wild pals, companions, camps, chests, felled trees and ripe fruit
- * become actors, sprites and name tags (and go again).
+ * become actors, props and name tags (and go again).
  */
 export class StateSync {
   constructor(private readonly game: Game) {}
@@ -26,9 +23,8 @@ export class StateSync {
 
     $.onAdd("players", (player, sessionId) => {
       const isMe = sessionId === this.game.room.sessionId;
-      const actor = new PlayerActor({ x: player.x, y: player.y }, player.color, this.game.shadowTexture, lookOf(player), wornOf(player));
+      const actor = this.game.view.player({ x: player.x, y: player.y }, player.color, lookOf(player), wornOf(player));
       let dressed = dressKey(player);
-      this.addActor(actor);
       const { tag, label, text } = this.nameTag(player.name, isMe ? "label me" : "label", () => actor.pos, actor.height + PLAYER_TAG_LIFT_PX, isMe ? LABEL_RANK.me : LABEL_RANK.player);
       const hpFill = addHpBar(label);
       this.game.players.set(sessionId, { actor, tag, label });
@@ -40,7 +36,7 @@ export class StateSync {
         if (player.offline === away && player.away === hidden) return;
         away = player.offline;
         hidden = player.away;
-        actor.root.alpha = actor.ground.alpha = away ? AWAY_ALPHA : 1;
+        actor.fade(away ? AWAY_ALPHA : 1);
         label.classList.toggle("offline", away);
         text.textContent = !away ? player.name : hidden ? GAME_TEXT.awayName(player.name) : GAME_TEXT.offlineName(player.name);
       };
@@ -76,16 +72,13 @@ export class StateSync {
 
     $.onAdd("pals", (pal, id) => {
       const species = getSpecies(pal.speciesId);
-      const sprite = spriteFor(this.game.assets.pals, species.id);
-      const actor = new PalActor({ x: pal.x, y: pal.y }, sprite, species.id, this.game.shadowTexture, pal.boss ? BOSS.displayScale : pal.alpha ? ALPHA.displayScale : 1);
+      const actor = this.game.view.pal({ x: pal.x, y: pal.y }, species.id, pal.boss ? BOSS.displayScale : pal.alpha ? ALPHA.displayScale : 1, pal.boss);
       if (pal.boss) {
         this.game.bossId = id;
         actor.ring(0xff3d00, 3, 0.7);
-        actor.crowned();
       }
       // A pack leader: bigger, glowing gold.
       if (pal.alpha) actor.aura(0xffc107);
-      this.addActor(actor);
       const { tag, label } = pal.boss
         ? this.nameTag(`👑 ${BOSS.name}`, "label pal boss", () => actor.pos, actor.height + 8, LABEL_RANK.leader)
         : pal.alpha
@@ -152,7 +145,7 @@ export class StateSync {
       this.game.scenery.setFelled(index, true);
       const at = this.game.scenery.propTop(index);
       if (at && this.game.frames > 10 && this.game.nearMe(at, 600)) {
-        if (this.game.defaultLayout.props[index]?.kind === "tree") this.game.effects.leaves({ x: at.x, y: at.y - 30 }, 14);
+        if (this.game.defaultLayout.props[index]?.kind === "tree") this.game.effects.leaves(at, 30, 14);
         this.game.effects.poof(at);
       }
     });
@@ -160,10 +153,9 @@ export class StateSync {
 
     $.onAdd("companions", (companion, id) => {
       const species = getSpecies(companion.speciesId);
-      const actor = new PalActor({ x: companion.x, y: companion.y }, spriteFor(this.game.assets.pals, species.id), species.id, this.game.shadowTexture);
+      const actor = this.game.view.pal({ x: companion.x, y: companion.y }, species.id, 1, false);
       // A ring in the owner's color marks whose pal this is.
       actor.ring(this.game.room.state.players.get(companion.ownerId)?.color ?? 0xffffff, 2.5);
-      this.addActor(actor);
       // `mode` is set once by the server when the companion is created, so the rank holds for its whole life.
       const rank = companion.ownerId === this.game.room.sessionId && companion.mode === "follow" ? LABEL_RANK.follower : LABEL_RANK.companion;
       // A caught pack leader: a ★ and gold text. Set once by the server when it comes out, like `mode`.
@@ -177,11 +169,13 @@ export class StateSync {
       this.game.catches.delete(key);
       const wait = caught ? caught.revealAt - performance.now() : 0;
       if (caught && wait > 0) {
-        actor.root.visible = actor.ground.visible = tag.visible = false;
+        actor.show(false);
+        tag.visible = false;
         setTimeout(() => {
           if (!this.game.companions.has(id)) return;
           actor.pos = { ...caught.at };
-          actor.root.visible = actor.ground.visible = tag.visible = true;
+          actor.show(true);
+          tag.visible = true;
           actor.play("pop");
         }, wait + 150);
       }
@@ -202,26 +196,13 @@ export class StateSync {
     });
 
     $.onAdd("chests", (chest, id) => {
-      const art = chestArt();
-      const body = new Sprite(art.texture);
-      body.anchor.set(art.anchor.x, art.anchor.y);
-      body.position.set(chest.x, chest.y);
-      body.zIndex = chest.y;
-      body.scale.set(art.scale ?? 1);
-      if ((chest.x * 13 + chest.y * 7) % 2 > 1) body.scale.x *= -1;
-      const gemArtwork = gemArt();
-      const gem = new Sprite(gemArtwork.texture);
-      gem.anchor.set(gemArtwork.anchor.x, gemArtwork.anchor.y);
-      gem.zIndex = chest.y + 0.1;
-      this.game.stage.objects.addChild(body, gem);
-      this.game.chests.set(id, { body, gem, at: { x: chest.x, y: chest.y } });
+      const at = { x: chest.x, y: chest.y };
+      const view = this.game.view.chest(at);
+      this.game.chests.set(id, { view, body: view.body, gem: view.gem, at });
     });
 
     $.onRemove("chests", (_chest, id) => {
-      const chest = this.game.chests.get(id);
-      if (!chest) return;
-      chest.body.destroy();
-      chest.gem.destroy();
+      this.game.chests.get(id)?.view.destroy();
       this.game.chests.delete(id);
     });
 
@@ -259,26 +240,13 @@ export class StateSync {
     }
     if (!hasBase) {
       if (camp) {
-        camp.root.destroy({ children: true });
-        camp.floor.destroy();
+        camp.view.destroy();
         this.game.labels.remove(camp.tag);
         this.game.camps.delete(sessionId);
       }
       return;
     }
     if (!camp) {
-      const art = campArt(color, level);
-      const root = new Container();
-      const base = new Sprite(art.base.texture);
-      base.anchor.set(art.base.anchor.x, art.base.anchor.y);
-      const flag = new Sprite(art.flag.texture);
-      flag.anchor.set(art.flag.anchor.x, art.flag.anchor.y);
-      flag.position.set(art.flagAt.x, art.flagAt.y);
-      root.addChild(base, flag);
-      this.game.stage.objects.addChild(root);
-      const floor = new Sprite(art.floor.texture);
-      floor.anchor.set(art.floor.anchor.x, art.floor.anchor.y);
-      this.game.stage.marks.addChild(floor);
       const at = { x, y };
       const label = document.createElement("div");
       label.className = "label base";
@@ -286,22 +254,15 @@ export class StateSync {
       span.textContent = GAME_TEXT.campLabel(owner, level);
       label.append(span);
       const tag = this.game.labels.add(label, () => at, 96, LABEL_RANK.camp);
-      camp = { root, floor, flag, level, color, tag, at };
+      camp = { view: this.game.view.camp(at, color, level), level, color, tag, at };
       this.game.camps.set(sessionId, camp);
     }
     camp.at.x = x;
     camp.at.y = y;
-    camp.root.position.set(x, y);
-    camp.root.zIndex = y;
-    camp.floor.position.set(x, y);
+    camp.view.place(camp.at);
   }
 
-  private addActor(actor: Actor) {
-    this.game.stage.shadows.addChild(actor.ground);
-    this.game.stage.objects.addChild(actor.root);
-  }
-
-  removeActor(entity: Named<Actor>) {
+  removeActor(entity: Named<ActorView>) {
     this.game.labels.remove(entity.tag);
     entity.actor.destroy();
   }

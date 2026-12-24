@@ -1,4 +1,5 @@
 import { Container, Graphics } from "pixi.js";
+import type { AimView } from "../view/types.ts";
 
 /**
  * Looks of the aim ring (world pixels, seconds, radians). Only visuals, not balance.
@@ -38,7 +39,7 @@ export const AIM_MARKER = {
  * The ring on the ground under the wild pal a thrown ball would hit. One Container and one Graphics for the whole world
  * (drawn once, only moved and scaled afterwards), in the ground-marks layer so it is not a sprite of the object layer.
  */
-export class AimMarker {
+export class AimMarker implements AimView {
   private root = new Container();
   private spin = new Graphics();
   private lockAt = 0;

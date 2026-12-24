@@ -40,7 +40,7 @@ export const NAME_TAG_PX = 17;
 export const HURT_BAR_PX = 8;
 
 /**
- * Top of my name tag (CSS px) while I stand still in the middle of a screen `screenHeight` tall, with its health bar
+ * In the 2D view: top of my name tag (CSS px) while I stand still in the middle of a screen `screenHeight` tall, with its health bar
  * showing, for a figure `actorHeight` world px tall (hair and hat). The camera centre is CAMERA_LEAD_PX above my feet;
  * the tag is anchored by its bottom at PLAYER_TAG_LIFT_PX above my head.
  */

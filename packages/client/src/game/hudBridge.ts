@@ -28,8 +28,6 @@ import { Joystick } from "../ui/joystick.ts";
 import { Keyboard } from "../ui/keyboard.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { QuestTracker } from "../ui/quests.ts";
-import { restingNameTop } from "./labelLayout.ts";
-import { palPortrait, spriteFor } from "./palSprites.ts";
 import { lookOf, wornOf, wornIcons } from "./looks.ts";
 import type { Game } from "./Game.ts";
 import { GAME_TEXT } from "../ui/strings.ts";
@@ -56,7 +54,7 @@ export class HudBridge {
     // now, not as the stage last drew it: in a resize event the stage still has the old one (T95).
     this.game.hud.setNameTop(() => {
       const me = this.game.me();
-      return me ? restingNameTop(this.game.stage.liveHeight(), this.game.stage.liveZoom(), me.height) : undefined;
+      return me ? this.game.stage.restingNameTop(me.height) : undefined;
     });
     // Audio can only start after a user gesture: joining counts, but retry on the next one too.
     this.game.sound.unlock();
@@ -70,7 +68,7 @@ export class HudBridge {
       rest: (palId) => this.game.send(ClientMessage.Assign, { palId, assignment: "" }),
       feed: (palId) => this.game.send(ClientMessage.Feed, { palId }),
       release: (palId) => this.game.send(ClientMessage.Release, { palId }),
-    }, (speciesId) => palPortrait(spriteFor(this.game.assets.pals, speciesId)));
+    }, (speciesId) => this.game.view.portrait(speciesId));
     this.game.skillBar = new SkillBar(this.game.hud.root, isTouch, {
       use: (skill) => this.game.send(ClientMessage.PalSkill, { skill }),
       setAuto: (on) => this.game.send(ClientMessage.PalAuto, { on }),
@@ -187,9 +185,8 @@ export class HudBridge {
     });
     const chests: Vec2[] = [];
     this.game.room.state.chests?.forEach((c) => chests.push({ x: c.x, y: c.y }));
-    const headings = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
     this.game.minimap.update({
-      me: self ? { ...self.pos, heading: headings[self.facing] } : undefined,
+      me: self ? { ...self.pos, heading: Math.atan2(self.heading.x, self.heading.y) } : undefined,
       players,
       base,
       boss,

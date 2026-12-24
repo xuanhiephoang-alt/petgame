@@ -1,18 +1,17 @@
 import { Container, Graphics, Sprite, type Texture } from "pixi.js";
 import { weaponStats, type Look, type Vec2, type Worn } from "@petgame/shared";
+import type { Action, ActorView, PalView, PlayerView as PlayerActorView, Windup } from "../view/types.ts";
 import type { Facing, PalSprite } from "./palSprites.ts";
 import { DOLL_SCALE, dollLayers, hasDollArt, layerTexture, type DollLayer, type DollView } from "./art/doll.ts";
 import { playerArt, type PartArt, type PlayerArt, type PlayerView } from "./art/player.ts";
 import { crownArt, raftArt } from "./art/props.ts";
 
-export type Action = "attack" | "hurt" | "throw" | "dash" | "ko" | "vanish" | "pop";
-/** A pal holding still before it strikes: a bite, the boss's stomp, or a skill. */
-export type Windup = "" | "bite" | "stomp" | "skill";
-
 const DURATION: Record<Action, number> = { attack: 0.32, throw: 0.42, hurt: 0.34, dash: 0.24, ko: 0.6, vanish: 0.22, pop: 0.32 };
 
 /** Displayed speed (world px/s) above which an actor walks. */
 const WALK_THRESHOLD = 8;
+/** The unit vector of each facing (screen axes: y down is "front"). */
+const HEADING: Record<Facing, Vec2> = { front: { x: 0, y: 1 }, back: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 /** Pals that hover instead of walking. */
 const FLYERS = new Set(["bubbloon", "mothlume"]);
 
@@ -21,7 +20,7 @@ const FLYERS = new Set(["bubbloon", "mothlume"]);
  * scenery by its feet), a ground shadow, a facing picked from its motion
  * and short actions (attack, hurt, throw) layered over walk and idle.
  */
-export abstract class Actor {
+export abstract class Actor implements ActorView {
   readonly root = new Container();
   /** Ground layer: the shadow and rings under the actor. */
   readonly ground = new Container();
@@ -38,6 +37,8 @@ export abstract class Actor {
   protected flashColor = 0xff5a4a;
   /** Hit-stop: the pose holds still this long (seconds). */
   protected frozen = 0;
+  /** Lets a ghost fade out in the world (set by view2d.ts; the gallery has none). */
+  trail?: (ghost: Container) => void;
   /** Half walk cycles taken, to tell when a foot lands (dust). */
   private stepsTaken = 0;
 
@@ -49,6 +50,18 @@ export abstract class Actor {
     shadow.width = shadowWidth;
     shadow.height = shadowWidth * 0.36;
     this.ground.addChild(shadow);
+  }
+
+  get heading(): Vec2 {
+    return HEADING[this.facing];
+  }
+
+  show(visible: boolean) {
+    this.root.visible = this.ground.visible = visible;
+  }
+
+  fade(alpha: number) {
+    this.root.alpha = this.ground.alpha = alpha;
   }
 
   /** Moves to the displayed position and turns to face the motion. */
@@ -115,8 +128,13 @@ export abstract class Actor {
   protected abstract pose(dt: number, moving: boolean): void;
 
   /** A see-through copy of the actor as it stands now (a dash or a charge leaves a trail of them). */
-  ghost(): Container | undefined {
+  protected ghost(): Container | undefined {
     return undefined;
+  }
+
+  leaveTrail() {
+    const ghost = this.trail && this.ghost();
+    if (ghost) this.trail?.(ghost);
   }
 
   /** Height of the drawn actor above its feet (world px), for labels. */
@@ -141,7 +159,7 @@ function tintMix(color: number, k: number): number {
  * breathing at rest, little hops when walking, a lunge to attack and a
  * shake when hit. Flyers hover and bob instead of hopping.
  */
-export class PalActor extends Actor {
+export class PalActor extends Actor implements PalView {
   private body: Sprite;
   private flies: boolean;
   private crown?: Sprite;
@@ -162,6 +180,11 @@ export class PalActor extends Actor {
     this.body.anchor.set(sprite.anchor.x, sprite.anchor.y);
     this.root.addChild(this.body);
     this.setScale();
+  }
+
+  /** Only the body fades: the shadow stays until the pal is gone. */
+  fade(alpha: number) {
+    this.root.alpha = alpha;
   }
 
   /** The body's height on screen in pixels (no hover or bob): the aim ring's size follows it. */
@@ -211,7 +234,7 @@ export class PalActor extends Actor {
     this.windupAt = this.time;
   }
 
-  ghost(): Container | undefined {
+  protected ghost(): Container | undefined {
     if (!this.root.parent) return undefined;
     const copy = new Sprite(this.body.texture);
     copy.anchor.copyFrom(this.body.anchor);
@@ -374,7 +397,7 @@ const ORDER: Record<PlayerView, (keyof PlayerArt)[]> = {
  * that swing when walking, punch, throw and flinch. Facing left mirrors
  * the side view.
  */
-export class PlayerActor extends Actor {
+export class PlayerActor extends Actor implements PlayerActorView {
   private body = new Container();
   private parts = new Map<keyof PlayerArt, Sprite>();
   private view: PlayerView | DollView | undefined;
@@ -534,7 +557,7 @@ export class PlayerActor extends Actor {
   }
 
   /** A see-through copy of the explorer as it stands now (a dash leaves a trail of them). */
-  ghost(): Container | undefined {
+  protected ghost(): Container | undefined {
     if (!this.root.parent) return undefined;
     const copy = new Container();
     copy.position.set(this.root.x + this.body.x, this.root.y + this.body.y);

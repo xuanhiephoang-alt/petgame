@@ -1,4 +1,4 @@
-import type { Stage } from "./stage.ts";
+import type { StageView } from "../view/types.ts";
 import { LABEL_EASE_MS, LABEL_RANK, TAG_FORM, layoutTags, type LayoutItem } from "./labelLayout.ts";
 
 /** Stacking of name tags: rank 0 (mine) is on top, rank 7 at the bottom; floating texts (CSS) sit above all. */
@@ -63,7 +63,7 @@ export class Labels {
   /** For tests and `npm run shots`: `measured` is a running total, the others are of the last frame. */
   readonly counts = { laidOut: 0, tucked: 0, hidden: 0, measured: 0 };
 
-  constructor(parent: HTMLElement, private stage: Stage) {
+  constructor(parent: HTMLElement, private stage: StageView) {
     this.root = document.createElement("div");
     this.root.className = "labels";
     parent.append(this.root);
@@ -135,7 +135,8 @@ export class Labels {
       const at = tag.at();
       let show = tag.visible && !!at;
       if (at) {
-        const p = this.stage.toScreen(at.x, at.y - tag.lift, this.point);
+        const p = this.point;
+        show = this.stage.toScreen(at.x, at.y, tag.lift, p) && show;
         show &&= p.x > -100 && p.x < width + 100 && p.y > -60 && p.y < height + 60;
         if (show) {
           tag.x = p.x;

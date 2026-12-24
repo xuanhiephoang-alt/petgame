@@ -1,4 +1,3 @@
-import { Container, Sprite, type Texture } from "pixi.js";
 import {
   ClientMessage,
   throwTarget,
@@ -25,18 +24,9 @@ import { Joystick } from "../ui/joystick.ts";
 import { Keyboard } from "../ui/keyboard.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { QuestTracker } from "../ui/quests.ts";
-import { Stage } from "./stage.ts";
-import { Ground, glowBlob, shadowBlob } from "./ground.ts";
-import { Water } from "./water.ts";
-import { Scenery } from "./scenery.ts";
-import { AimMarker } from "./aimMarker.ts";
-import { Effects } from "./effects.ts";
-import { Lighting, type Light } from "./lighting.ts";
-import { Weather } from "./weather.ts";
+import type { ActorView, CampView, ChestView, FrameContext, PalView, PlayerView, WorldView } from "../view/types.ts";
 import { Labels, type Tag } from "./labels.ts";
 import { CAMERA_LEAD_PX } from "./labelLayout.ts";
-import { Actor, PalActor, PlayerActor } from "./entities.ts";
-import type { PalSprite } from "./palSprites.ts";
 import { SkillCasts } from "./skillCasts.ts";
 import { ServerEvents } from "./serverEvents.ts";
 import { Controls } from "./controls.ts";
@@ -45,17 +35,13 @@ import { StateSync } from "./stateSync.ts";
 import { GAME_TEXT } from "../ui/strings.ts";
 import { awayIntent } from "../net/away.ts";
 
-export interface GameAssets {
-  pals: Map<string, PalSprite>;
-}
-
-export interface Named<A extends Actor> {
+export interface Named<A extends ActorView> {
   actor: A;
   tag: Tag;
   label: HTMLDivElement;
 }
 
-export interface PalEntity extends Named<PalActor> {
+export interface PalEntity extends Named<PalView> {
   hp: number;
   maxHp: number;
   hpFill: HTMLDivElement;
@@ -68,12 +54,16 @@ export interface PalEntity extends Named<PalActor> {
 }
 
 interface Camp {
-  root: Container;
-  floor: Sprite;
-  flag: Sprite;
+  view: CampView;
   level: number;
   color: number;
   tag: Tag;
+  at: Vec2;
+}
+
+/** A treasure chest on screen; tests and `npm run shots` read its body and gem here. */
+interface Chest extends Pick<ChestView, "body" | "gem"> {
+  view: ChestView;
   at: Vec2;
 }
 
@@ -95,22 +85,13 @@ export class Game {
    * through `this.game` when they need it and never keep a copy. E2E tests and scripts/shots.mjs read some of it through
    * window.__petgame.game (docs/architecture.md), so keep the names.
    */
-  stage = new Stage();
-  ground!: Ground;
-  water!: Water;
-  scenery!: Scenery;
-  effects!: Effects;
-  lighting!: Lighting;
-  weather!: Weather;
   labels!: Labels;
-  shadowTexture!: Texture;
-  glow!: Texture;
   hud!: Hud;
   keyboard!: Keyboard;
   joystick?: Joystick;
-  players = new Map<string, Named<PlayerActor>>();
+  players = new Map<string, Named<PlayerView>>();
   pals = new Map<string, PalEntity>();
-  companions = new Map<string, Named<PalActor>>();
+  companions = new Map<string, Named<PalView>>();
   party!: PartyPanel;
   skillBar!: SkillBar;
   /** The pal whose skills the bar shows ("" none). */
@@ -125,9 +106,9 @@ export class Game {
   dashing = { dir: { x: 0, y: 0 }, leftMs: 0 };
   nextDashAt = 0;
   /** Explorers leaving a trail of afterimages until then (ms), and when the last one was left. */
-  trails = new Map<Actor, { until: number; last: number }>();
-  /** The last pal each companion's chain lightning hit (and when), to draw the jump to the next. */
-  chains = new Map<string, { at: Vec2; time: number }>();
+  trails = new Map<ActorView, { until: number; last: number }>();
+  /** Where each companion's chain lightning hit last (`lift` px up, and when), to draw the jump to the next. */
+  chains = new Map<string, { at: Vec2; lift: number; time: number }>();
   /** Trees and rocks (to face the one being chopped). */
   nodes = gatherNodes(defaultWorld().layout);
   /** Wild pals gone from the state but still on screen: caught (in a ball), knocked out (falling over), or fading. */
@@ -147,7 +128,7 @@ export class Game {
   useGreatBall = false;
   minimap!: Minimap;
   quests!: QuestTracker;
-  chests = new Map<string, { body: Sprite; gem: Sprite; at: Vec2 }>();
+  chests = new Map<string, Chest>();
   /** Region the local player was last in (for the HUD and the arrival toast). */
   region = "";
   /** Camps by owner session id. */
@@ -161,9 +142,6 @@ export class Game {
   /** The wild pal a ball would hit ("" when none): set every frame from throwTarget; the pinned label, the Bắt button and E all use it. */
   aimedId = "";
   aimPool: AimCandidate[] = [];
-  aimMarker!: AimMarker;
-  /** The one night light on the aimed pal's feet (reused; only x and y change). */
-  aimLight: Light = { x: 0, y: 0, radius: 56, color: 0xfff4d6, strength: 0.6 };
   /** Camera shake strength (world px), decays every frame. */
   shake = 0;
   lastSentInput: Vec2 = { x: 0, y: 0 };
@@ -178,6 +156,8 @@ export class Game {
   /** Same obstacles the server uses, so prediction matches its collisions. */
   obstacles = defaultWorld().grid;
   terrain = defaultWorld().layout.terrain;
+  /** What the view is told every frame (one object, written again each time). */
+  private frameContext: FrameContext = { now: 0, dt: 0, dayTime: 0, daylight: 1, focus: undefined, aimAt: undefined, lanterns: [], lanternCount: 0 };
 
   readonly skillCasts = new SkillCasts(this);
   readonly serverEvents = new ServerEvents(this);
@@ -185,26 +165,29 @@ export class Game {
   readonly hudBridge = new HudBridge(this);
   readonly stateSync = new StateSync(this);
 
-  private constructor(private container: HTMLElement, readonly room: GameRoom, readonly assets: GameAssets, readonly watch: ConnectionWatch) {}
+  private constructor(private container: HTMLElement, readonly room: GameRoom, readonly view: WorldView, readonly watch: ConnectionWatch) {}
 
-  static async create(container: HTMLElement, room: GameRoom, assets: GameAssets, resolution: number, watch: ConnectionWatch): Promise<Game> {
-    const game = new Game(container, room, assets, watch);
+  get stage() {
+    return this.view.stage;
+  }
+
+  get scenery() {
+    return this.view.scenery;
+  }
+
+  get effects() {
+    return this.view.effects;
+  }
+
+  static async create(container: HTMLElement, room: GameRoom, view: WorldView, watch: ConnectionWatch): Promise<Game> {
+    const game = new Game(container, room, view, watch);
     try {
-      await game.init(resolution);
+      await game.init();
     } catch (err) {
-      game.abandon();
+      view.destroy();
       throw err;
     }
     return game;
-  }
-
-  /** Stops what a half-done init left running (the PixiJS ticker and canvas); never throws. */
-  private abandon() {
-    try {
-      this.stage.app.destroy({ removeView: true });
-    } catch {
-      // init stopped before the renderer existed
-    }
   }
 
   /** Sends a message to the server, but only while the connection is up: nothing is kept to be sent when it comes back. */
@@ -212,28 +195,15 @@ export class Game {
     if (this.watch.online) this.room.send(type, message);
   }
 
-  private async init(resolution: number) {
+  private async init() {
     const container = this.container;
     const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
     this.touch = isTouch;
-    await this.stage.init(container, resolution);
-    const { layout } = defaultWorld();
-    this.shadowTexture = shadowBlob();
-    this.glow = glowBlob();
-    const res = Math.min(2, Math.max(1, this.stage.camera.zoom * resolution));
-    this.ground = new Ground(this.stage.app.renderer, this.stage.ground, layout, res);
-    this.water = new Water(layout);
-    this.stage.water.addChild(this.water.mesh);
-    this.scenery = new Scenery(this.stage.objects, layout, this.glow);
-    this.effects = new Effects(this.stage.marks, this.stage.air, this.glow);
-    this.aimMarker = new AimMarker(this.stage.marks);
-    this.lighting = new Lighting(this.stage, this.glow);
-    this.weather = new Weather(this.stage.weather, this.glow, this.glow, layout);
+    await this.view.init(container, isTouch);
     this.labels = new Labels(container, this.stage);
 
     this.hudBridge.build(container, isTouch);
 
-    this.stage.app.renderer.on("resize", () => this.stage.resize());
     this.bindRoom();
     this.watchConnection();
     // The page may already be hidden: the connection came online while the pictures loaded, before any listener.
@@ -282,7 +252,7 @@ export class Game {
     this.serverEvents.bind();
   }
 
-  me(): PlayerActor | undefined {
+  me(): PlayerView | undefined {
     return this.players.get(this.room.sessionId)?.actor;
   }
 
@@ -291,7 +261,6 @@ export class Game {
     const delta = Math.min(now - this.lastFrame, 100);
     this.lastFrame = now;
     const dt = delta / 1000;
-    const t = now / 1000;
 
     // With the connection down the player stands still, as the server holds them; the held keys count again once it is back.
     const input = this.watch.online ? this.controls.readInput() : STILL;
@@ -328,11 +297,10 @@ export class Game {
       if (actor.takeStep() && !actor.atSea && this.nearMe(actor.pos, 700)) this.effects.dust(actor.pos, 0.7);
     });
     this.trails.forEach((trail, actor) => {
-      if (now > trail.until || !actor.root.parent) return void this.trails.delete(actor);
+      if (now > trail.until) return void this.trails.delete(actor);
       if (now - trail.last < 34) return;
       trail.last = now;
-      const ghost = actor.ghost();
-      if (ghost) this.effects.fadeOut(ghost, this.stage.objects, 0.28);
+      actor.leaveTrail();
     });
     const focus = this.me()?.pos;
 
@@ -352,8 +320,7 @@ export class Game {
         pal.aim.inBall = now < pal.heldUntil;
         this.aimPool[aimCount++] = pal.aim;
       }
-      actor.root.visible = near && !pal.inBall;
-      actor.ground.visible = near && !pal.inBall;
+      actor.show(near && !pal.inBall);
       pal.tag.visible = near && !pal.inBall;
       if (!near) return;
       actor.place(prev, dt);
@@ -369,15 +336,16 @@ export class Game {
     const target = focus && this.watch.online ? throwTarget(focus, this.aimPool, aimCount, this.aimedId) : undefined;
     this.aimedId = target?.id ?? "";
     const aimed = target && this.pals.get(target.id);
-    if (aimed && focus) this.aimMarker.show(target.id, aimed.actor.pos.x, aimed.actor.pos.y, aimed.actor.bodyHeight, now);
-    else this.aimMarker.hide();
+    if (aimed && focus) this.view.aim.show(target.id, aimed.actor.pos.x, aimed.actor.pos.y, aimed.actor.bodyHeight, now);
+    else this.view.aim.hide();
     // Pals already gone from the state: falling over, in a ball, or fading out.
     this.leaving.forEach((l, id) => {
       const age = now - l.since;
       l.entity.tag.visible = false;
+      // The body only: its shadow stays under the ball.
       if (l.entity.inBall) l.entity.actor.root.visible = false;
       l.entity.actor.update(dt);
-      if (!l.fate) l.entity.actor.root.alpha = Math.max(0, 1 - age / 300);
+      if (!l.fate) l.entity.actor.fade(Math.max(0, 1 - age / 300));
       if (age > (l.fate === "ko" ? 750 : l.fate === "caught" ? 1200 : 300)) {
         this.stateSync.removeActor(l.entity);
         this.leaving.delete(id);
@@ -400,25 +368,21 @@ export class Game {
       this.camera.y += (me.pos.y - CAMERA_LEAD_PX - this.camera.y) * k;
     }
     this.shake *= Math.pow(0.02, dt);
-    this.stage.look(this.camera.x, this.camera.y, this.shake > 0.3 ? this.shake : 0);
-    const view = this.stage.view(32);
+    this.stage.look(this.camera.x, this.camera.y, this.shake > 0.3 ? this.shake : 0, dt);
 
     const dayTime = (this.serverDay + (now - this.serverDayAt) / DAY_LENGTH_MS) % 1;
-    const day = daylight(dayTime);
-    this.ground.update(view);
-    this.water.update(t, this.stage.camera.zoom);
-    this.scenery.update(view, t, focus, dt, aimed?.actor.pos);
-    this.chests.forEach(({ gem, at }) => gem.position.set(at.x, at.y - 34 + Math.sin(t * 2.5 + at.x) * 3));
-    this.camps.forEach((camp) => {
-      camp.flag.skew.y = Math.sin(t * 3 + camp.at.x) * 0.12;
-      camp.flag.scale.x = 1 + Math.sin(t * 4.3 + camp.at.y) * 0.06;
-    });
-    this.effects.update(dt);
+    const context = this.frameContext;
+    context.now = now;
+    context.dt = dt;
+    context.dayTime = dayTime;
+    context.daylight = daylight(dayTime);
+    context.focus = focus;
+    context.aimAt = aimed?.actor.pos;
+    this.hangLanterns(context);
+    this.view.update(context);
     this.skillBar.tick(now);
     this.hud.tickToasts(now);
     this.hud.tickEat(now);
-    this.weather.update(t, dt, { x: this.camera.x, y: this.camera.y }, day);
-    this.lighting.update(dayTime, this.lights(t));
     const phase = phaseAt(dayTime);
     this.hud.setTime(phase);
     this.sound.setNight(phase === "night");
@@ -431,26 +395,19 @@ export class Game {
     if (this.halting) this.stage.app.ticker.stop();
   }
 
-  /** Every light source near the camera, for the night overlay. */
-  private lights(t: number): Light[] {
-    const flicker = 1 + Math.sin(t * 13) * 0.06 + Math.sin(t * 29) * 0.04;
-    const lights: Light[] = this.scenery.lights().map((l) => ({ ...l, radius: l.radius * flicker }));
+  /** The night lights of players, camps, chests and following pals, and one on the aimed pal's feet. */
+  private hangLanterns(context: FrameContext) {
+    context.lanternCount = 0;
     const me = this.me();
-    if (me) lights.push({ x: me.pos.x, y: me.pos.y - 20, radius: 210, color: 0xffd9a0 });
-    if (this.aimMarker.shown) {
-      this.aimLight.x = this.aimMarker.x;
-      this.aimLight.y = this.aimMarker.y - 4;
-      lights.push(this.aimLight);
-    }
+    if (me) hangLantern(context, me.pos.x, me.pos.y, 20, 210, 0xffd9a0, 1);
+    const { aim } = this.view;
+    if (aim.shown) hangLantern(context, aim.x, aim.y, 4, 56, 0xfff4d6, 0.6);
     this.players.forEach(({ actor }, id) => {
-      if (id !== this.room.sessionId) lights.push({ x: actor.pos.x, y: actor.pos.y - 20, radius: 120, color: 0xffd9a0, strength: 0.8 });
+      if (id !== this.room.sessionId) hangLantern(context, actor.pos.x, actor.pos.y, 20, 120, 0xffd9a0, 0.8);
     });
-    this.camps.forEach((camp) => {
-      lights.push({ x: camp.at.x, y: camp.at.y - 20, radius: camp.level >= 2 ? 200 : 140, color: 0xffb74d, strength: 0.9 });
-    });
-    this.chests.forEach(({ at }) => lights.push({ x: at.x, y: at.y - 30, radius: 60, color: 0x7cf3ff, strength: 0.8 }));
-    this.companions.forEach(({ actor }) => lights.push({ x: actor.pos.x, y: actor.pos.y - 16, radius: 70, color: 0xfff0c0, strength: 0.5 }));
-    return lights;
+    this.camps.forEach((camp) => hangLantern(context, camp.at.x, camp.at.y, 20, camp.level >= 2 ? 200 : 140, 0xffb74d, 0.9));
+    this.chests.forEach(({ at }) => hangLantern(context, at.x, at.y, 30, 60, 0x7cf3ff, 0.8));
+    this.companions.forEach(({ actor }) => hangLantern(context, actor.pos.x, actor.pos.y, 16, 70, 0xfff0c0, 0.5));
   }
 
   /** Whether a point is within `range` pixels of the local player (sounds and effects far away are skipped). */
@@ -459,23 +416,36 @@ export class Game {
     return !me || distance(me.pos, at) < range;
   }
 
-  private bossActor(): PalActor | undefined {
+  private bossActor(): PalView | undefined {
     return this.bossId ? this.pals.get(this.bossId)?.actor : undefined;
   }
 
   /** Numbers for tests and the screenshot tool; `prop` also reports the shake and regrow state of the tree or rock with that layout index. */
   debugInfo(prop?: number) {
     const me = this.me();
+    const stats = this.view.stats();
     return {
       prop: prop === undefined ? undefined : this.scenery.debugProp(prop),
       frames: this.frames,
       camera: { x: this.camera.x, y: this.camera.y },
       me: me ? { ...me.pos } : undefined,
       server: me ? { ...me.server } : undefined,
-      objects: this.stage.objects.children.filter((c) => c.visible).length,
+      objects: stats.objects,
       labels: { ...this.labels.counts },
       // The wild pal the Bắt button and E throw at ("" when none), whether its ring shows, and where.
-      aim: { id: this.aimedId, shown: this.aimMarker.shown, x: this.aimMarker.x, y: this.aimMarker.y },
+      aim: { id: this.aimedId, shown: this.view.aim.shown, x: this.view.aim.x, y: this.view.aim.y },
+      view: { kind: this.view.kind, quality: stats.quality, calls: stats.calls, triangles: stats.triangles, yaw: this.stage.yaw },
     };
   }
+}
+
+/** Adds one light to the frame, reusing the spots of earlier frames. */
+function hangLantern(context: FrameContext, x: number, y: number, lift: number, radius: number, color: number, strength: number) {
+  const spot = (context.lanterns[context.lanternCount++] ??= { x, y, lift, radius, color, strength });
+  spot.x = x;
+  spot.y = y;
+  spot.lift = lift;
+  spot.radius = radius;
+  spot.color = color;
+  spot.strength = strength;
 }

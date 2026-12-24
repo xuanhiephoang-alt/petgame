@@ -16,6 +16,7 @@ import { berriesArt, decorArt, propArt, type PropArt, type Tint } from "./art/na
 import { canopyHides, boxHides } from "./canopy.ts";
 import { PROP_MOTION, stepPropMotion, type PropPose } from "./propMotion.ts";
 import { campfireArt, flameArt, volcanoArt } from "./art/props.ts";
+import type { SceneryView } from "../view/types.ts";
 
 const TINTS: Partial<Record<TerrainKind, Tint>> = { snow: "frost", swamp: "swamp", volcano: "ash", desert: "sand", island: "beach" };
 
@@ -151,7 +152,7 @@ const STUMPS: Partial<Record<TerrainKind, string>> = { swamp: "SwampStump", volc
  * behind them. Also the spawn campfire, the volcano with its smoke, and every
  * region's decorations (lava, ice and mushrooms glowing at night).
  */
-export class Scenery {
+export class Scenery implements SceneryView {
   private props: PropSprite[] = [];
   /** The pose of the prop being moved this frame, reused so no object is made per frame. */
   private pose: PropPose = { lean: undefined, dx: 0, size: undefined, busy: false };

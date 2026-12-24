@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite } from "pixi.js";
 import { ELEMENT_COLOR, type SkillDef, type Vec2 } from "@petgame/shared";
+import type { SkillShow } from "../view/types.ts";
 import type { Effects } from "./effects.ts";
 
 /**
@@ -10,24 +11,11 @@ import type { Effects } from "./effects.ts";
  * later, when the server's hit messages arrive. Built from a few
  * primitives below (things that fly, bursts of little shapes, rings).
  */
-export interface SkillShow {
+export interface FxShow extends SkillShow {
   fx: Effects;
-  skill: SkillDef;
-  /** The caster's position when it lets go (world px). */
-  from: Vec2;
-  /** Where it lands, read every frame (a homing skill follows its target). */
-  to: () => Vec2;
-  /** Wind-up already done: time until it lands (ms). */
-  travelMs: number;
-  /** How tall the caster is (px), to start things at its mouth. */
-  casterHeight: number;
-  /** Who it heals or shields (the caster's side), for support skills. */
-  allies?: (() => Vec2 | undefined)[];
-  /** Jolts the camera. */
-  shake: (amount: number) => void;
 }
 
-type Show = (s: SkillShow) => void;
+type Show = (s: FxShow) => void;
 
 // ---------------------------------------------------------------------------
 // Little shapes
@@ -112,7 +100,7 @@ interface Bit {
 }
 
 /** A burst of little shapes from a point: each flies, spins, grows and fades over `sec`. */
-function spray(s: SkillShow, at: Vec2, count: number, make: (i: number) => Bit, sec: number, layer = s.fx.air) {
+function spray(s: FxShow, at: Vec2, count: number, make: (i: number) => Bit, sec: number, layer = s.fx.air) {
   const node = new Container();
   node.position.set(at.x, at.y);
   const bits = Array.from({ length: count }, (_, i) => {
@@ -142,7 +130,7 @@ function spray(s: SkillShow, at: Vec2, count: number, make: (i: number) => Bit, 
  * arrives.
  */
 function fly(
-  s: SkillShow,
+  s: FxShow,
   node: Container,
   ms: number,
   opts: { arc?: number; weave?: number; spin?: number; point?: boolean; lift?: number; delay?: number; trail?: (at: Vec2) => void; land?: (at: Vec2) => void } = {},
@@ -186,7 +174,7 @@ function fly(
 }
 
 /** A ring on the ground that grows to `radius` and fades (thin, or filled): what a skill covers, as the server counts it. */
-function groundRing(s: SkillShow, at: Vec2, radius: number, color: number, sec: number, fill = 0, width = 3) {
+function groundRing(s: FxShow, at: Vec2, radius: number, color: number, sec: number, fill = 0, width = 3) {
   const g = new Graphics();
   g.position.set(at.x, at.y);
   s.fx.add(s.fx.marks, g, sec, (k) => {
@@ -197,7 +185,7 @@ function groundRing(s: SkillShow, at: Vec2, radius: number, color: number, sec: 
 }
 
 /** Embers or sparks rising and drifting from a point. */
-function embers(s: SkillShow, at: Vec2, colors: number[], count: number, spread = 20, rise = 40) {
+function embers(s: FxShow, at: Vec2, colors: number[], count: number, spread = 20, rise = 40) {
   spray(s, at, count, (i) => ({
     node: bead(colors[i % colors.length], 1.4 + Math.random() * 1.4),
     vx: (Math.random() - 0.5) * spread * 2,
@@ -207,7 +195,7 @@ function embers(s: SkillShow, at: Vec2, colors: number[], count: number, spread 
 }
 
 /** A quick pop of light where something hits. */
-function flash(s: SkillShow, at: Vec2, color: number, size: number) {
+function flash(s: FxShow, at: Vec2, color: number, size: number) {
   const d = glowDot(s.fx, color, size);
   d.position.set(at.x, at.y);
   s.fx.add(s.fx.air, d, 0.22, (k) => {
@@ -217,7 +205,7 @@ function flash(s: SkillShow, at: Vec2, color: number, size: number) {
 }
 
 /** Particles streaming out of the caster's mouth over a fan (breath). */
-function breath(s: SkillShow, colors: number[], shape: (i: number) => Container, sec: number) {
+function breath(s: FxShow, colors: number[], shape: (i: number) => Container, sec: number) {
   const range = s.skill.range ?? 80, half = ((s.skill.angle ?? 60) * Math.PI) / 360;
   const to = s.to();
   const mouth = { x: s.from.x, y: s.from.y - s.casterHeight * 0.45 };
@@ -625,7 +613,7 @@ export const SKILL_SHOWS: Record<string, Show> = {
       }
     });
     setTimeout(() => {
-      s.fx.impact({ x: to.x, y: to.y - 14 }, true);
+      s.fx.impact(to, 14, true);
       spray(s, { x: to.x, y: to.y - 14 }, 6, () => ({ node: bead(0x81d4fa, 1.6), vx: (Math.random() - 0.5) * 70, vy: -30 - Math.random() * 30, ay: 220 }), 0.4);
     }, 120);
   },
@@ -692,7 +680,7 @@ export const SKILL_SHOWS: Record<string, Show> = {
     }
     setTimeout(() => {
       const at = s.to();
-      s.fx.impact({ x: at.x, y: at.y - 16 }, true);
+      s.fx.impact(at, 16, true);
       spray(s, at, 10, () => ({ node: glowDot(s.fx, 0xd7ccc8, 9), vx: (Math.random() - 0.5) * 100, vy: -20 - Math.random() * 30, grow: 0.8 }), 0.5, s.fx.marks);
       s.shake(4);
     }, s.travelMs);
@@ -800,7 +788,7 @@ export const SKILL_SHOWS: Record<string, Show> = {
 };
 
 /** Plays a skill's animation (any skill without its own falls back to a burst in its element's color). */
-export function playSkill(show: SkillShow) {
+export function playSkill(show: FxShow) {
   const play = SKILL_SHOWS[show.skill.id];
   if (play) return play(show);
   embers(show, show.to(), [ELEMENT_COLOR[show.skill.element], 0xffffff], 12);

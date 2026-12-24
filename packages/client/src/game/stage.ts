@@ -1,4 +1,7 @@
 import { Application, Container, Rectangle } from "pixi.js";
+import type { Vec2 } from "@petgame/shared";
+import type { StageView } from "../view/types.ts";
+import { restingNameTop } from "./labelLayout.ts";
 
 /**
  * The PixiJS canvas and its layers. The world container holds everything in
@@ -8,7 +11,7 @@ import { Application, Container, Rectangle } from "pixi.js";
  * floors), shadows, objects sorted by y (props, people, pals), effects in the
  * air, weather. The light overlay (night) sits on top of the world.
  */
-export class Stage {
+export class Stage implements StageView {
   readonly app = new Application();
   readonly world = new Container();
   readonly ground = new Container();
@@ -22,11 +25,12 @@ export class Stage {
   readonly overlay = new Container();
   /** Camera center in world pixels, and world-to-screen scale. */
   readonly camera = { x: 0, y: 0, zoom: 1 };
+  readonly yaw = 0;
   private shakeX = 0;
   private shakeY = 0;
   width = 1;
   height = 1;
-  /** What the canvas fills (PixiJS resizes to it); kept to read its size now (`liveHeight`). */
+  /** What the canvas fills (PixiJS resizes to it); kept to read its size now (`restingNameTop`). */
   private parent: HTMLElement | undefined;
 
   async init(parent: HTMLElement, resolution: number) {
@@ -56,17 +60,14 @@ export class Stage {
   }
 
   /**
-   * The screen height (CSS px) the stage has now or takes at its next resize: its parent's, read now. `height` lags a
-   * window resize by up to a frame (PixiJS resizes in a requestAnimationFrame), which is too late for a layout rule
-   * checked in the resize event itself (the toast places, T95). Reads layout: not for every frame.
+   * Top of my name tag while I stand still (see labelLayout.ts), for the size the stage has now or takes at its next
+   * resize: its parent's, read now. `height` lags a window resize by up to a frame (PixiJS resizes in a
+   * requestAnimationFrame), which is too late for a layout rule checked in the resize event itself (the toast places, T95).
    */
-  liveHeight(): number {
-    return this.parent ? this.parent.clientHeight : this.height;
-  }
-
-  /** The camera zoom for `liveHeight` and the parent's width now (see `liveHeight`). Reads layout: not for every frame. */
-  liveZoom(): number {
-    return this.parent ? Stage.zoomFor(this.parent.clientWidth, this.parent.clientHeight) : this.camera.zoom;
+  restingNameTop(actorHeight: number): number {
+    if (!this.parent) return restingNameTop(this.height, this.camera.zoom, actorHeight);
+    const { clientWidth, clientHeight } = this.parent;
+    return restingNameTop(clientHeight, Stage.zoomFor(clientWidth, clientHeight), actorHeight);
   }
 
   resize() {
@@ -98,10 +99,10 @@ export class Stage {
     return new Rectangle(x - margin, y - margin, w + margin * 2, h + margin * 2);
   }
 
-  /** Screen position (CSS pixels) of a world point. */
-  toScreen(x: number, y: number, out = { x: 0, y: 0 }) {
+  /** Screen position (CSS pixels) of a point `lift` px above a world point: height goes up the screen. */
+  toScreen(x: number, y: number, lift: number, out: Vec2): boolean {
     out.x = this.world.position.x + x * this.camera.zoom;
-    out.y = this.world.position.y + y * this.camera.zoom;
-    return out;
+    out.y = this.world.position.y + (y - lift) * this.camera.zoom;
+    return true;
   }
 }

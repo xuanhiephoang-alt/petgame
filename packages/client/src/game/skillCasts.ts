@@ -1,10 +1,9 @@
 import { distance, getSkill, isSupport, ELEMENT_COLOR, type SkillCastMessage, type Vec2 } from "@petgame/shared";
-import { chainBolt, chargeUp, danger, playSkill, skillPrelude } from "./skillfx.ts";
 import type { Game, PalEntity } from "./Game.ts";
 
 /**
  * Pal skills on screen: the wind-up in the element's color, the warning on the ground for a wild pal's skill,
- * the skill's own animation (skillfx.ts) and chain lightning jumps.
+ * the skill's own animation and chain lightning jumps.
  */
 export class SkillCasts {
   constructor(private readonly game: Game) {}
@@ -12,7 +11,7 @@ export class SkillCasts {
   /**
    * A pal's skill: it winds up glowing in its element's color (what is about
    * to hit shows on the ground if a wild pal cast it), then the skill's own
-   * animation plays out (skillfx.ts) until it lands with the server's hits.
+   * animation plays out until it lands with the server's hits.
    */
   castSkill(msg: SkillCastMessage) {
     const skill = getSkill(msg.skill);
@@ -46,11 +45,11 @@ export class SkillCasts {
 
     actor.faceToward(msg.at);
     actor.setWindup("skill", color);
-    chargeUp(this.game.effects, () => (able() ? casterPos() : undefined), color, msg.castMs, height);
-    skillPrelude(this.game.effects, skill, to, msg.castMs);
+    this.game.view.skills.charge(() => (able() ? casterPos() : undefined), color, msg.castMs, height);
+    this.game.view.skills.prelude(skill, to, msg.castMs);
     this.game.labels.float(actor.pos, height + 4, `${skill.icon} ${skill.name}`, wild ? "skill foe" : "skill");
     if (this.game.nearMe(actor.pos, 600)) this.game.sound.play("charge");
-    if (wild && !isSupport(skill)) danger(this.game.effects, skill, msg.from, msg.at, (msg.castMs + msg.travelMs) / 1000, () => performance.now() >= releaseAt || able());
+    if (wild && !isSupport(skill)) this.game.view.skills.danger(skill, msg.from, msg.at, (msg.castMs + msg.travelMs) / 1000, () => performance.now() >= releaseAt || able());
 
     setTimeout(() => {
       const entity = casterOf();
@@ -63,8 +62,7 @@ export class SkillCasts {
         // A charge leaves a trail of afterimages.
         if (skill.dash) this.game.trails.set(entity.actor, { until: performance.now() + msg.travelMs + 120, last: 0 });
       }
-      playSkill({
-        fx: this.game.effects,
+      this.game.view.skills.play({
         skill,
         from,
         to,
@@ -83,7 +81,7 @@ export class SkillCasts {
         setTimeout(() => {
           const holder = wild ? casterOf()?.actor : owner();
           if (!holder) return;
-          this.game.effects.shield(holder.root, (skill.shieldMs ?? 0) / 1000, holder.height);
+          this.game.effects.shield(holder, (skill.shieldMs ?? 0) / 1000);
           if (this.game.nearMe(holder.pos, 600)) this.game.sound.play("shield");
         }, msg.travelMs);
       }
@@ -93,9 +91,10 @@ export class SkillCasts {
   /** Chain lightning: a bolt from the pal it hit last to this one (the hits of one cast come together). */
   chainJump(companionId: string, pal: PalEntity) {
     const now = performance.now();
-    const at = { x: pal.actor.pos.x, y: pal.actor.pos.y - pal.actor.height * 0.5 };
+    const at = { ...pal.actor.pos };
+    const lift = pal.actor.height * 0.5;
     const previous = this.game.chains.get(companionId);
-    if (previous && now - previous.time < 300) chainBolt(this.game.effects, previous.at, at);
-    this.game.chains.set(companionId, { at, time: now });
+    if (previous && now - previous.time < 300) this.game.view.skills.chain(previous.at, previous.lift, at, lift);
+    this.game.chains.set(companionId, { at, lift, time: now });
   }
 }

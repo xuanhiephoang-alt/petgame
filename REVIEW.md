@@ -1,37 +1,30 @@
 PASS
-# REVIEW: D3a (công cụ model, chất liệu, rig, 3 thú mẫu), vòng 3
+# REVIEW: D2a Tách phần vẽ thành `WorldView`, vòng 1
+
 ## Kết luận
-Không còn lỗi phải sửa. Phần đổi sau lượt rà trước (`gait.ts`, `rig.ts`, `index.ts`, `quad.ts`, `biped.ts`, `rig.test.ts`) đúng, gọn, có test thật; không test nào bị nới. Tester vòng 3 PASS.
-
-## Đã tự kiểm chứng
-**Vòng 3 (phần đổi)**
-- `tsc` client sạch; 53/53 test trong `world3d/pals` qua.
-- `Foot.join`: khung đi quá 1/4 sải thì chân đặt lại theo nhịp, nên không còn cộng dồn quãng đi vào chân. Đo riêng: chân xa chỗ đứng tối đa 0,21 chiều cao ở 7 khung/giây (trước là 0,70).
-- Ở 60 và 144 khung/giây không trượt. Ở 20 khung/giây chỉ voltmouse đi rồi dừng có một lần dời 0,108 đơn vị, do đặt lại chân; khớp số đo của tester, chấp nhận được.
-- Lùi: `travel` âm, `cycle` dương, `reach` đổi dấu: nhất quán. Không có phép chia cho 0 (`stride` luôn dương; các nhánh chia cho `cycle` chỉ chạy khi `cycle` > 0).
-- Gồng dậm bị quên đúng lúc; đòn ngay sau gồng vẫn là cú dậm. `index.json` hỏng không còn làm `loadPalModels` reject.
-
-**Vòng 1 (phần không đổi)**
-- Dựng lại 3 GLB và `index.json` từ bản sao mã nguồn: trùng SHA-256.
-- Shader chạy ở Standard và Lambert trên SwiftShader, 180 ảnh không có điểm đen kiểu NaN. Chưa thử trên GPU điện thoại.
-- 4 lệnh vẽ mỗi con, tính cả bóng. Geometry dùng chung, `dispose` đúng.
-- `models.html`, `models.ts` không vào bản build hay service worker.
+Tách đúng PLAN.md và 3D §5. Đọc từng chỗ sửa so với bản cũ, tôi không thấy thay đổi nào người chơi nhận ra. Giao diện đủ để D2b làm tiếp mà không phải sửa lớn. Không có lỗi phải sửa. E2E và build chờ kết quả vòng này của tester.
 
 ## Lỗi phải sửa
-Không có.
+(không có)
 
 ## Góp ý không bắt buộc
-1. D2: `PalMotion.speed` phải hữu hạn. NaN hoặc vô cực (ví dụ quãng đường chia cho dt = 0) sẽ kẹt lại vĩnh viễn trong `s.walk`, `s.phase`. Thú bị đẩy lùi thì đưa tốc độ âm hoặc 0.
-2. `rig.test.ts`, "forgets a wind-up": đã chờ 0,3 + 0,3 giây nên mốc 0,5 giây che mất nhánh `dizzy`, `asleep`. Rút thời gian chờ để canh riêng nhánh đó.
-3. `rig.ts`, shader lửa: `normalize(vGlowNormal - glowUp * ...)` chia cho 0 khi pháp tuyến thẳng đứng. Chưa tái hiện được; nên chặn trước khi bật bloom.
-4. `setOpacity` không làm mờ bóng đổ: D2 nên tắt bóng khi alpha thấp, và tắt bóng của thú ở xa để tiết kiệm lệnh vẽ.
-5. Dung lượng: 14 con khoảng 1,53 MB, trong trần 1,6 MB đã duyệt. `models.test.ts` nếu còn ghi 1,4 MB thì đổi theo.
-6. `models.ts`: `SkeletonHelper` không `dispose()` (chỉ trang phát triển).
+- **Nên làm trước hoặc trong D2b: `leaveTrail()` có thể bị gọi trên nhân vật đã `destroy()`** (`game/Game.ts:299-304`, `game/stateSync.ts:265`).
+  - Bản cũ bỏ vệt lướt khi `actor.root.parent` mất; bản mới chỉ xét thời gian. Ví dụ: thú đang lao thì bị xoá, tới hết `travelMs + 120` ms vẫn bị gọi.
+  - Bản 2D không sao vì `ghost()` tự kiểm `root.parent`. Bản 3D sẽ đụng geometry đã `dispose` nếu người viết không biết.
+  - Cách sửa: thêm `this.game.trails.delete(entity.actor)` vào `removeActor`.
+- **`view/types.ts:61` `fade`:** nên ghi rõ phạm vi. 3D §5.2 nói mờ cả thân, bóng và vòng, còn thú 2D chỉ mờ thân. Chọn một nghĩa cho bản 3D rồi ghi vào chú thích.
+- **`view/types.ts:17` `FrameLoop`:** nên ghi rằng `stop()` gọi trong lúc đang chạy một khung thì khung đó vẫn được vẽ. `halting` dựa vào điều này (3D §5.3).
+- **`docs/architecture.md` đã cũ:** còn mô tả `liveHeight`/`liveZoom`, `lights()`, `ghost`, chưa có `view/` và `view2d.ts`. Coder đã báo; agent chính nên cập nhật cùng commit D2a.
 
-## Nhận xét hình (GLB không đổi từ vòng 1)
-- **Chung:** một phong cách, mắt có hồn, đọc được ở cỡ trong game, nhận ra ngay so với bản 2D.
-- **voltmouse:** đẹp nhất. Từ sau, gốc tai có vết lõm hơi gãy. Sao choáng vàng chìm vào tai vàng.
-- **bubbloon:** sạch, dễ thương. Lớp `glass` lộ một viền vàng lục mảnh. Đốm sáng nhỏ gần chạm mắt. Nhìn bên, đuôi như treo trên cuống.
-- **emberpup:** yếu nhất. Lõi vàng ở chỏm lửa trán giống lòng đỏ trứng hơn ngọn lửa; tai dày như xúc xích; lông cổ phía sau như khăn quàng. Ở lod1 chóp tai bị cắt phẳng. Nên sửa lõi lửa trước khi làm xong `scorchtail`.
-- **Nháy trúng đòn** trắng gần hết hình; thử giảm 0,65 xuống khoảng 0,5.
-- **Bản quyền:** không thấy con nào sao chép thú có bản quyền. voltmouse gần vùng nhạy cảm nhất; giữ tai tròn lòng hồng, chỏm lông trắng, đuôi quả cầu.
+## Đã kiểm
+1. **Độ cao.** Mọi `y - lift` ở file luật đã thành tham số `lift` cùng giá trị: va chạm 0,5 chiều cao, lá 30, đồ rơi 0 và 6, sét 0,5, đèn 20/4/30/16, nhãn. Tìm lại trong file luật chỉ còn `CAMERA_LEAD_PX`, và 3D §3.1 cố ý giữ.
+2. **Hướng.** `heading` khớp bảng `ahead` cũ ở cả bốn hướng; góc vung và góc mũi tên bản đồ nhỏ ra đúng số cũ.
+3. **Thứ tự vẽ.** Lớp, `zIndex` và thứ tự thêm vào lớp như cũ. Vương miện nay thêm trước vòng của trùm, nhưng hai thứ ở hai container khác nhau. Thời tiết và ánh sáng chạy trước ba lời gọi HUD thay vì sau, không phụ thuộc nhau.
+4. **Ẩn, mờ, rời đi.** Thú trong bóng, thú rời đi (bóng dưới đất ở lại), thú mới bắt chờ trong bóng và người mất kết nối đều giữ hành vi cũ.
+5. **Dọn dẹp.** Trại, rương, nhân vật huỷ đủ và rời khỏi `Set`. `view.destroy()` làm đúng việc của `abandon()` cũ, an toàn khi `init` dở dang. `WorldView` chỉ tạo một lần mỗi trang; vào game hỏng thì chỉ còn nút Tải lại, nên không dùng lại bản đã huỷ.
+6. **Cấp phát.** Không tăng; đèn của luật và `FrameContext` nay dùng lại object.
+7. **Import động.** Chunk hỏng đi qua `failToStart`, sảnh không báo lỗi thừa. `setArtScale` chạy muộn hơn nhưng vẫn trước mọi hình phụ thuộc nó (búp bê ở sảnh không dùng). `?3d=1` còn nguyên khi địa chỉ được ghi lại.
+8. **Giao diện cho 3D.** Có `yaw`, `dt` cho camera, `lift` riêng, `toScreen` trả false, `heading` liên tục, `FrameLoop`. Phần thiếu là `keys` của `init`, hoãn sang D2b có lý do và chỉ là thêm tham số.
+9. **Lệch kế hoạch.** `restingNameTop` ở lại `labelLayout.ts`: chấp nhận, tránh nạp PixiJS trong test Node.
+10. **Tên cho e2e và shots.** Các tên mà spec và script chụp đang đọc vẫn còn; không spec hay script chụp nào bị sửa.
+11. **Đã chạy.** `tsc -p packages/client` sạch; test trong `view/` và `game/` 49/49 qua. Test canh bắt cả import kiểu lẫn import động.

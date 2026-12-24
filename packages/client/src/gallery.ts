@@ -215,7 +215,7 @@ async function showSkills() {
         me.play("attack");
         playSkill({ fx, skill, from: { ...me.pos }, to, travelMs, casterHeight: me.height, allies: [() => me.pos, () => them.pos], shake: () => {} });
         setTimeout(() => {
-          if (skill.shape === "shield") fx.shield(them.root, 1.5, them.height);
+          if (skill.shape === "shield") fx.shield(them, 1.5);
           else if (!isSupport(skill)) them.play("hurt");
           else them.hit(0x69f0ae);
         }, travelMs);

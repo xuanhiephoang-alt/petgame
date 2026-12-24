@@ -55,8 +55,8 @@ export class Controls {
     const spot = target?.[1].actor.pos ?? this.gatherSpot(me.pos);
     if (spot) me.faceToward(spot);
     me.play("attack");
-    if (!weapon.ranged) return this.game.effects.slash(me.pos, me.facing, weapon.range);
-    const ahead = { front: { x: 0, y: 1 }, back: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[me.facing];
+    if (!weapon.ranged) return this.game.effects.slash(me.pos, me.heading, weapon.range);
+    const ahead = me.heading;
     const to = target?.[1].actor.pos ?? { x: me.pos.x + ahead.x * weapon.range * 0.6, y: me.pos.y + ahead.y * weapon.range * 0.6 };
     this.game.effects.shot(me.pos, to, me.weapon, target?.[1].actor.height);
   }
@@ -67,8 +67,7 @@ export class Controls {
     const now = performance.now();
     if (!me || !this.game.watch.online || now < this.game.nextDashAt) return;
     const input = this.readInput();
-    const ahead = { front: { x: 0, y: 1 }, back: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[me.facing];
-    const dir = input.x !== 0 || input.y !== 0 ? input : ahead;
+    const dir = input.x !== 0 || input.y !== 0 ? input : me.heading;
     const len = Math.hypot(dir.x, dir.y);
     const unit = { x: dir.x / len, y: dir.y / len };
     this.game.nextDashAt = now + DASH_COOLDOWN_MS;

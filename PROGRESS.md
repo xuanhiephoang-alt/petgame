@@ -207,3 +207,17 @@ IoU của thú lơ lửng được phép dịch dọc khi so (`bestOverlap(..., 
 - Đột biến vào mã mới, trên bản sao: 9 lỗi cố ý, bắt được 8. Lọt: bỏ `m.dizzy || m.asleep` khi quên gồng dậm, vì test chờ tổng 0,6 giây nên mốc 0,5 giây đã quên thay. Code đúng, chỉ là test chưa canh riêng nhánh đó.
 - Còn lại, không tính lỗi: xoay tại chỗ chân vẫn xoay theo thân; D2 phải đưa tốc độ âm (hoặc 0) khi thú bị đẩy lùi.
 - Test đã thêm: không.
+
+### Kiểm thử D2a vòng 1: PASS
+- typecheck ✓   test ✓ (968, 64 file, gồm cả test của D3)   build ✓   e2e ✓ (94/94, 13,2 phút, một lượt, không chạy lại, không sửa spec)   photo3d (không chạy)
+- Tiêu chí hoàn thành D2a:
+  - [x] typecheck, test, e2e qua, không sửa spec cũ. Ảnh trước và sau như nhau: 32 cảnh có trong `d2a-before` lệch sprite nền tối đa 2, không cảnh nào bị đánh dấu.
+  - [x] Không file luật nào import thư viện vẽ (test canh).
+- Ảnh: `d2a-check` đủ 6 nhóm, 53 ảnh, 0 cảnh hỏng. `--compare` báo 21 mục, đều là "missing" vì `d2a-before` không có `skills`, `alpha`, `toasts`. Tôi chụp thêm `skills`, `alpha` từ code cũ: 9/12 cảnh đứng cùng chỗ, sprite nền bằng nhau; 3 cảnh thú đầu đàn đứng chỗ khác nên không so được số. `toasts` không có bản cũ để so. Đã mở 14 cặp ảnh: chỉ khác thú đi lại, bóng mây, ngoại hình ngẫu nhiên.
+- Rò sprite, nhãn: không. 10 vòng, mỗi vòng dịch chuyển qua 4 chỗ xa rồi về, sinh và xoá thú, bấm ném, đánh, lướt, cất và gọi thú, đặt trại, một bạn vào đặt trại rồi rời. Số node ngoài thực thể đang có không đổi (`objects` 2891, `shadows` 0, `marks` 1, `air` 0, `weather` 497), nhãn thừa 0, hiệu ứng sót 0; bản cũ cho cùng số.
+- Đứt kết nối: 3 lần ép đứt trong 10 vòng trên (vòng 3, 6, 9), đều nối lại; thú và thú đi theo khớp số với server, không lỗi console. Rời phòng bằng "Về sảnh" là tải lại trang nên không có gì để đếm.
+- Test canh: đột biến trên bản sao, bắt 7/7 (`pixi.js`, `import type` từ `three`, `import()` động, `view/types.ts`, `palSprites`, `world3d`, file luật mới). Cây thật không bị đụng.
+- `window.__petgame.game`: mọi tên e2e và shots đọc vẫn còn. `aimMarker`, `lighting`, `weather`, `ground`, `water`, `assets` không còn trên `Game`; không spec hay script nào dùng.
+- Thời gian khung hình (trung vị 300 khung, 2 lượt xen kẽ, 2 chỗ): luật 0,6-0,8 ms cũ, 0,6-1,0 ms mới; vẽ 0,9-1,8 ms cũ, 0,7-1,5 ms mới; thực tế 45-60 ms và 44-55 ms một khung. Không thấy chậm đi, nhưng máy đang bận (tải 2,5-6) nên chỉ phát hiện được chênh lệch lớn.
+- Lỗi: không có.
+- Test đã thêm: không.

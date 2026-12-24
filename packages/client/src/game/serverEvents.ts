@@ -98,7 +98,7 @@ export class ServerEvents {
         if (skill.chain && msg.companionId) this.game.skillCasts.chainJump(msg.companionId, pal);
       } else if (pal) {
         const lift = pal.actor.height;
-        this.game.effects.impact({ x: pal.actor.pos.x, y: pal.actor.pos.y - lift * 0.5 }, msg.crit);
+        this.game.effects.impact(pal.actor.pos, lift * 0.5, msg.crit === true);
         this.game.labels.float(pal.actor.pos, lift - 6, msg.crit ? `💥${msg.damage}` : `${msg.damage}`, msg.crit ? "crit" : msg.companionId ? "hit small" : "hit");
       }
       if (pal && msg.effect === "super") this.game.labels.float(pal.actor.pos, pal.actor.height + 14, GAME_TEXT.superEffective, "super");
@@ -159,7 +159,7 @@ export class ServerEvents {
       const from = entity?.actor.pos ?? player?.actor.pos;
       if (from && player) {
         const at = { ...from };
-        setTimeout(() => this.game.effects.lootFly(at, () => this.game.players.get(msg.playerId)?.actor.pos, lootIcons(msg.loot)), 300);
+        setTimeout(() => this.game.effects.lootFly(at, 0, () => this.game.players.get(msg.playerId)?.actor.pos, lootIcons(msg.loot)), 300);
         setTimeout(() => {
           const p = this.game.players.get(msg.playerId);
           if (p) this.game.labels.float(p.actor.pos, p.actor.height + 8, `+${rewardText(msg.loot)}`);
@@ -180,7 +180,7 @@ export class ServerEvents {
       player.actor.faceToward(node);
       if (msg.playerId !== this.game.room.sessionId) player.actor.play("attack");
       const icon = RESOURCE_INFO[msg.resource].icon;
-      this.game.effects.lootFly({ x: node.x, y: node.y - 6 }, () => this.game.players.get(msg.playerId)?.actor.pos, Array(msg.amount).fill(icon));
+      this.game.effects.lootFly(node, 6, () => this.game.players.get(msg.playerId)?.actor.pos, Array(msg.amount).fill(icon));
       setTimeout(() => {
         const p = this.game.players.get(msg.playerId);
         if (p) this.game.labels.float(p.actor.pos, p.actor.height + 8, `+${msg.amount} ${icon}`);
@@ -352,7 +352,7 @@ export class ServerEvents {
     const leaving = this.game.leaving.get(id);
     if (leaving) {
       leaving.fate = fate;
-      leaving.entity.actor.root.alpha = 1;
+      leaving.entity.actor.fade(1);
     } else {
       this.game.fates.set(id, fate);
     }

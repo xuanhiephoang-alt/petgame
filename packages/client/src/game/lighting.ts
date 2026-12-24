@@ -5,6 +5,8 @@ import type { Stage } from "./stage.ts";
 export interface Light {
   x: number;
   y: number;
+  /** Height above that point (px, default 0). */
+  lift?: number;
   /** Reach in world pixels. */
   radius: number;
   color: number;
@@ -60,9 +62,9 @@ export class Lighting {
     const point = { x: 0, y: 0 };
     let used = 0;
     for (const light of lights) {
-      const p = this.stage.toScreen(light.x, light.y, point);
+      this.stage.toScreen(light.x, light.y, light.lift ?? 0, point);
       const radius = light.radius * zoom;
-      if (p.x * this.scale < -radius || p.y * this.scale < -radius || p.x * this.scale > w + radius || p.y * this.scale > h + radius) continue;
+      if (point.x * this.scale < -radius || point.y * this.scale < -radius || point.x * this.scale > w + radius || point.y * this.scale > h + radius) continue;
       let sprite = this.pool[used];
       if (!sprite) {
         sprite = new Sprite(this.glow);
@@ -72,7 +74,7 @@ export class Lighting {
         this.scene.addChild(sprite);
       }
       sprite.visible = true;
-      sprite.position.set(p.x * this.scale, p.y * this.scale);
+      sprite.position.set(point.x * this.scale, point.y * this.scale);
       sprite.width = sprite.height = radius * 2;
       sprite.tint = light.color;
       sprite.alpha = Math.min(1, (light.strength ?? 1) * (0.35 + dark));

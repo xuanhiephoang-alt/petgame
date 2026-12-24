@@ -1,5 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from "pixi.js";
 import { ATTACK_RANGE, BALL_DROP_MS, BALL_SHAKE_MS, type Vec2 } from "@petgame/shared";
+import type { EffectsView } from "../view/types.ts";
+import type { Actor } from "./entities.ts";
 import { ballArt } from "./art/props.ts";
 
 interface Effect {
@@ -23,16 +25,16 @@ const SHOTS: Record<string, { speed: number; arc: number; color: number; glow?: 
  * lightning, a stone shield and the swoosh of a punch or swing. Positions
  * are world pixels; the ground is y.
  */
-export class Effects {
+export class Effects implements EffectsView {
   private active: Effect[] = [];
 
   /** The ground layer (rings, marks), the air layer (everything flying) and a soft round dot texture. */
   constructor(readonly marks: Container, readonly air: Container, readonly dot: Texture) {}
 
   /** The player's punch or swing: a quick arc in front of them, wider for weapons that reach farther. */
-  slash(at: Vec2, facing: "front" | "back" | "left" | "right", reach = ATTACK_RANGE) {
+  slash(at: Vec2, toward: Vec2, reach: number) {
     const g = new Graphics();
-    const dir = facing === "left" ? Math.PI : facing === "right" ? 0 : facing === "front" ? Math.PI / 2 : -Math.PI / 2;
+    const dir = Math.atan2(toward.y, toward.x);
     const r = 22 * Math.min(1.6, reach / ATTACK_RANGE);
     g.arc(0, 0, r, dir - 1.1, dir + 1.1).stroke({ color: 0xffffff, width: 4, alpha: 0.9, cap: "round" });
     g.arc(0, 0, r - 5, dir - 0.8, dir + 0.8).stroke({ color: 0xfff3c4, width: 2, alpha: 0.7, cap: "round" });
@@ -56,7 +58,7 @@ export class Effects {
   }
 
   /** A ball thrown in an arc, with its shadow sliding along the ground. */
-  throwBall(from: Vec2, to: Vec2, great = false) {
+  throwBall(from: Vec2, to: Vec2, great: boolean) {
     const art = ballArt(great);
     const ball = new Sprite(art.texture);
     ball.anchor.set(0.5);
@@ -138,20 +140,20 @@ export class Effects {
   }
 
   /** Bits flying off a tree (leaves and wood chips, leaves drifting down from the canopy) or a rock (stone chips). */
-  chips(at: Vec2, kind: "tree" | "rock", height = 90) {
+  chips(at: Vec2, kind: "tree" | "rock", height: number) {
     if (kind === "tree") {
       this.burst(at, [0x8d6e63, 0xa1887f, 0xd7ccc8], 7, 26);
-      this.leaves({ x: at.x, y: at.y - height * 0.6 }, 9);
+      this.leaves(at, height * 0.6, 9);
     } else {
       this.burst({ x: at.x, y: at.y - 8 }, [0x9e9e9e, 0xbdbdbd, 0x757575], 12, 34);
       this.ring(at, 0xd7ccc8, 26, 0.3, 2);
     }
   }
 
-  /** Leaves drifting down and swaying from a point in the air. */
-  leaves(at: Vec2, count = 8) {
+  /** Leaves drifting down and swaying from `lift` px above a point. */
+  leaves(at: Vec2, lift: number, count: number) {
     const node = new Container();
-    node.position.set(at.x, at.y);
+    node.position.set(at.x, at.y - lift);
     const colors = [0x66bb6a, 0x43a047, 0x9ccc65, 0xc0ca33];
     const leaves = Array.from({ length: count }, (_, i) => {
       const g = new Graphics().ellipse(0, 0, 3.2, 1.6).fill(colors[i % colors.length]);
@@ -190,7 +192,7 @@ export class Effects {
   }
 
   /** A quick white star where a blow lands (bigger for a critical hit). */
-  impact(at: Vec2, big = false) {
+  impact(at: Vec2, lift: number, big: boolean) {
     const g = new Graphics();
     const r = big ? 15 : 10;
     for (let i = 0; i < 8; i++) {
@@ -199,7 +201,7 @@ export class Effects {
       g.moveTo(Math.cos(a) * 3, Math.sin(a) * 3).lineTo(Math.cos(a) * len, Math.sin(a) * len);
     }
     g.stroke({ color: big ? 0xffe066 : 0xffffff, width: big ? 3 : 2, cap: "round" });
-    g.position.set(at.x, at.y);
+    g.position.set(at.x, at.y - lift);
     g.blendMode = "add";
     this.add(this.air, g, 0.18, (k) => {
       g.scale.set(0.6 + k * 0.8);
@@ -208,11 +210,12 @@ export class Effects {
   }
 
   /**
-   * Resources popping out of something and flying into a player's pockets:
+   * Resources popping out of something (`lift` px up) and flying into a player's pockets:
    * each icon hops up, then homes in on `to` (read every frame, the player
    * moves) and shrinks away.
    */
-  lootFly(from: Vec2, to: () => Vec2 | undefined, icons: string[]) {
+  lootFly(at: Vec2, lift: number, to: () => Vec2 | undefined, icons: string[]) {
+    const from = { x: at.x, y: at.y - lift };
     icons.slice(0, 8).forEach((icon, i) => {
       const text = new Text({ text: icon, style: { fontSize: 16 }, resolution: 3 });
       text.anchor.set(0.5);
@@ -386,8 +389,8 @@ export class Effects {
     this.ring(at, 0xfff59d, 34, 0.3);
   }
 
-  /** A translucent stone-colored dome around an actor for a while (sized for one `height` px tall). */
-  shield(root: Container, duration: number, height = 44) {
+  /** A translucent stone-colored dome around an actor for a while (sized to its height). */
+  shield({ root, height }: Actor, duration: number) {
     const g = new Graphics();
     const u = height / 44;
     g.ellipse(0, -22 * u, 30 * u, 32 * u).fill({ color: 0xd7ccc8, alpha: 0.22 }).stroke({ color: 0xbcaaa4, width: 2, alpha: 0.7 });
