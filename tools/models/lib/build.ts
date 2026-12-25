@@ -125,7 +125,8 @@ export async function buildModel(spec: ModelSpec): Promise<BuiltMesh[]> {
     const eyes = (spec.eyes ?? []).map((e) => lay(skin, lod ? { ...e, lift: (e.lift ?? 0) + 0.008 } : e, lod, true));
     const extras = fine.map(({ layer }) => {
       const surface = compose(layer.parts);
-      return [...(layer.strokes ?? []).map((s) => sweep(surface, s, lod)), ...(layer.patches ?? []).map((p) => lay(surface, p, lod, false))];
+      const shown = <T extends { near?: boolean }>(list: T[] | undefined): T[] => (list ?? []).filter((d) => !lod || !d.near);
+      return [...shown(layer.strokes).map((s) => sweep(surface, s, lod)), ...shown(layer.patches).map((p) => lay(surface, p, lod, false))];
     });
     const spent = [eyes, ...extras].flat().reduce((n, e) => n + e.indices.length / 3, 0);
     // The square root keeps small layers from starving next to a big body.

@@ -74,7 +74,7 @@ export function quad(k: Skel, s: PoseState): void {
 
   headMoves(k, s);
   // Asleep: lies on its belly, chin near the paws, tail curled round.
-  k.move("hips", 0, -0.125 * s.sleep, 0);
+  k.move("hips", 0, -0.125 * s.sleep * (s.gait.crouch ?? 1), 0);
   k.rot("neck", 0.16 * s.sleep);
   k.rot("head", -0.06 * s.sleep, 0, 0.1 * s.sleep);
   k.move("head", 0, -0.045 * s.sleep, 0.02 * s.sleep);

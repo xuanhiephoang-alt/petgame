@@ -214,12 +214,16 @@ export function smoothstep(a: number, b: number, v: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Border around `shape` where it meets the `others`: negative where it is the nearest one. */
+/** Skin further than this from a shape is never its own, whoever else is near. */
+const REACH = 0.035;
+
+/** Border around `shape` where it meets the `others`: negative on it, where it is the nearest one. */
 export function region(shape: Sdf, ...others: Sdf[]): Sdf {
   return (x, y, z) => {
     let d = Infinity;
     for (const f of others) d = Math.min(d, f(x, y, z));
-    return shape(x, y, z) - d;
+    const own = shape(x, y, z);
+    return Math.max(own - d, own - REACH);
   };
 }
 

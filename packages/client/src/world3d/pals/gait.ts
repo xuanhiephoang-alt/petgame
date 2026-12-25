@@ -12,18 +12,35 @@ export interface Gait {
   /** Speed (body heights per second) of a full walk, and where it has become a run. */
   walkSpeed: number;
   runSpeed: number;
+  /** Share of the usual crouch it can do before its belly is on the ground (default 1). */
+  crouch?: number;
 }
 
 const QUAD: Gait = { walk: 0.5, run: 1.15, duty: 0.6, runDuty: 0.42, lift: 0.075, bounce: 0.018, walkSpeed: 1.1, runSpeed: 2.6 };
 const BIPED: Gait = { walk: 0.42, run: 0.8, duty: 0.6, runDuty: 0.42, lift: 0.06, bounce: 0.028, walkSpeed: 1, runSpeed: 2.6 };
 
+/** One hop per cycle, all feet together. */
+const FROG: Gait = { walk: 0.62, run: 1, duty: 0.5, runDuty: 0.42, lift: 0, bounce: 0, walkSpeed: 0.9, runSpeed: 2.4 };
+/** Six short legs: many small steps, three feet always down. */
+const CRAB: Gait = { walk: 0.36, run: 0.62, duty: 0.56, runDuty: 0.5, lift: 0.05, bounce: 0.01, walkSpeed: 0.9, runSpeed: 2.2 };
+
 const GAITS: Record<string, Gait> = {
   emberpup: QUAD,
   // Very short legs: small quick steps.
   voltmouse: { ...BIPED, walk: 0.27, run: 0.52, lift: 0.045 },
+  frostfang: { ...QUAD, crouch: 0.88 },
+  // Sits on its seat already.
+  bogbloom: { ...FROG, walk: 0.5, run: 0.86, crouch: 0.3 },
+  leafkit: { ...BIPED, walk: 0.32, run: 0.62, lift: 0.05 },
+  // Waddle on flat feet.
+  ripplefin: { ...BIPED, walk: 0.26, run: 0.5, lift: 0.045 },
+  pebblet: { ...BIPED, walk: 0.24, run: 0.46, lift: 0.04, bounce: 0.02 },
+  // Heavy: short steps that hardly leave the ground.
+  boulderhorn: { ...QUAD, crouch: 0.55, walk: 0.4, run: 0.78, lift: 0.05, bounce: 0.012, walkSpeed: 0.8, runSpeed: 2 },
+  boss: { ...QUAD, crouch: 0.55, walk: 0.4, run: 0.78, lift: 0.05, bounce: 0.012, walkSpeed: 0.8, runSpeed: 2 },
 };
 
-export const gaitOf = (id: string, plan: string): Gait => GAITS[id] ?? (plan === "quad" || plan === "lizard" ? QUAD : BIPED);
+export const gaitOf = (id: string, plan: string): Gait => GAITS[id] ?? (plan === "crab" ? CRAB : plan === "frog" ? FROG : plan === "quad" || plan === "lizard" ? QUAD : BIPED);
 
 const ease = (t: number): number => t * t * (3 - 2 * t);
 

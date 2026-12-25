@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Document } from "@gltf-transform/core";
-import { getSpecies } from "@petgame/shared";
+import { getSpecies, PAL_SPECIES } from "@petgame/shared";
 import { glbIO } from "../lib/index.ts";
 import { PALS } from "./index.ts";
 import { planBones, skeleton } from "./plans.ts";
@@ -64,8 +64,13 @@ describe.each(PALS.map((p) => [p.id, p] as const))("%s", (id, pal) => {
 });
 
 describe("all pals", () => {
-  it("download in 1.4 MB", () => {
-    expect(Object.values(index).reduce((n, e) => n + e.bytes, 0)).toBeLessThanOrEqual(1.4 * 1024 * 1024);
+  it("are all there: every species of the game, and the boss", () => {
+    expect(Object.keys(index).sort()).toEqual([...PAL_SPECIES.map((s) => s.id), "boss"].sort());
+    expect(PALS.map((p) => p.id).sort()).toEqual(Object.keys(index).sort());
+  });
+
+  it("download in 1.6 MB", () => {
+    expect(Object.values(index).reduce((n, e) => n + e.bytes, 0)).toBeLessThanOrEqual(1.6 * 1024 * 1024);
   });
 });
 

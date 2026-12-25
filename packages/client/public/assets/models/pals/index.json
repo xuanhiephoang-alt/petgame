@@ -1,4 +1,163 @@
 {
+  "bogbloom": {
+    "file": "bogbloom.glb",
+    "plan": "frog",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "throat",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "collar",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "handL",
+      "handR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2"
+    ],
+    "tris": [
+      7752,
+      1505
+    ],
+    "bytes": 107744,
+    "radius": 0.333,
+    "eye": {
+      "top": "#2a2114",
+      "bottom": "#8f8a4c",
+      "ring": "#231b10",
+      "pupil": "#150f08",
+      "white": "#fffdf2",
+      "lash": "#2c2612",
+      "lid": "#c2b577",
+      "iris": [
+        0.95,
+        0.96
+      ],
+      "inward": 0,
+      "aspect": 0.95,
+      "pupilSize": 0.6,
+      "line": 0.12
+    }
+  },
+  "boss": {
+    "file": "boss.glb",
+    "plan": "quad",
+    "bones": [
+      "root",
+      "hips",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "tail1",
+      "tail2",
+      "tail3"
+    ],
+    "tris": [
+      11984,
+      2794
+    ],
+    "bytes": 198508,
+    "radius": 0.347,
+    "eye": {
+      "top": "#a8520f",
+      "bottom": "#ffc94f",
+      "ring": "#4a1c08",
+      "pupil": "#14060d",
+      "white": "#ffe9c4",
+      "lash": "#33202a",
+      "lid": "#958c96",
+      "iris": [
+        0.93,
+        0.94
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.5,
+      "line": 0.13,
+      "rest": [
+        0.33,
+        -1.1
+      ],
+      "glow": 0.45
+    }
+  },
+  "boulderhorn": {
+    "file": "boulderhorn.glb",
+    "plan": "quad",
+    "bones": [
+      "root",
+      "hips",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "tail1",
+      "tail2",
+      "tail3"
+    ],
+    "tris": [
+      7600,
+      1588
+    ],
+    "bytes": 123052,
+    "radius": 0.366,
+    "eye": {
+      "top": "#2a0f1c",
+      "bottom": "#8a4a60",
+      "ring": "#260e1a",
+      "pupil": "#14060d",
+      "white": "#fff8f4",
+      "lash": "#33202a",
+      "lid": "#c0b6b8",
+      "iris": [
+        0.93,
+        0.94
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.56,
+      "line": 0.13
+    }
+  },
   "bubbloon": {
     "file": "bubbloon.glb",
     "plan": "float",
@@ -17,10 +176,10 @@
     ],
     "tris": [
       7798,
-      1578
+      1576
     ],
-    "bytes": 97928,
-    "radius": 0.335,
+    "bytes": 97312,
+    "radius": 0.339,
     "eye": {
       "top": "#1c2f63",
       "bottom": "#4fb0de",
@@ -37,6 +196,109 @@
       "aspect": 0.96,
       "pupilSize": 0.52,
       "line": 0.12
+    }
+  },
+  "cactoad": {
+    "file": "cactoad.glb",
+    "plan": "frog",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "throat",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "collar",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "handL",
+      "handR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2"
+    ],
+    "tris": [
+      7798,
+      1586
+    ],
+    "bytes": 109788,
+    "radius": 0.357,
+    "eye": {
+      "top": "#e3b24a",
+      "bottom": "#ffe08a",
+      "ring": "#8a5a1c",
+      "pupil": "#33220a",
+      "white": "#fff6d8",
+      "lash": "#30431c",
+      "lid": "#a7c27f",
+      "iris": [
+        0.93,
+        0.94
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.66,
+      "line": 0.1
+    }
+  },
+  "coralcrab": {
+    "file": "coralcrab.glb",
+    "plan": "crab",
+    "bones": [
+      "root",
+      "hips",
+      "jaw",
+      "stalkL",
+      "stalkR",
+      "eyeL",
+      "eyeR",
+      "clawL1",
+      "clawR1",
+      "clawL2",
+      "clawR2",
+      "clawL3",
+      "clawR3",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legML1",
+      "legMR1",
+      "legML2",
+      "legMR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "top1"
+    ],
+    "tris": [
+      7700,
+      1580
+    ],
+    "bytes": 121244,
+    "radius": 0.419,
+    "eye": {
+      "top": "#1c0d12",
+      "bottom": "#8a4a50",
+      "ring": "#1c0b10",
+      "pupil": "#100608",
+      "white": "#fff8f4",
+      "lash": "#4e1526",
+      "lid": "#ff8990",
+      "iris": [
+        0.94,
+        0.95
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.6,
+      "line": 0.13
     }
   },
   "emberpup": {
@@ -69,10 +331,10 @@
       "tail3"
     ],
     "tris": [
-      6798,
+      7398,
       1498
     ],
-    "bytes": 110816,
+    "bytes": 119732,
     "radius": 0.262,
     "eye": {
       "top": "#2a0f0b",
@@ -89,6 +351,308 @@
       "inward": 0.07,
       "aspect": 0.74,
       "pupilSize": 0.6
+    }
+  },
+  "frostfang": {
+    "file": "frostfang.glb",
+    "plan": "quad",
+    "bones": [
+      "root",
+      "hips",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "tail1",
+      "tail2",
+      "tail3"
+    ],
+    "tris": [
+      7796,
+      1588
+    ],
+    "bytes": 121888,
+    "radius": 0.25,
+    "eye": {
+      "top": "#1f4a70",
+      "bottom": "#8fe2f4",
+      "ring": "#1c3a56",
+      "pupil": "#0e2438",
+      "white": "#ffffff",
+      "lash": "#2a4058",
+      "lid": "#f4f4ff",
+      "iris": [
+        0.88,
+        0.9
+      ],
+      "inward": 0.06,
+      "aspect": 0.98,
+      "pupilSize": 0.54,
+      "line": 0.14
+    }
+  },
+  "leafkit": {
+    "file": "leafkit.glb",
+    "plan": "biped",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2",
+      "tail1",
+      "tail2",
+      "tail3",
+      "tail4"
+    ],
+    "tris": [
+      7500,
+      1579
+    ],
+    "bytes": 100248,
+    "radius": 0.192,
+    "eye": {
+      "top": "#4a1e0c",
+      "bottom": "#f5a83a",
+      "ring": "#3c1a0c",
+      "pupil": "#230d05",
+      "white": "#fffef8",
+      "lash": "#33241a",
+      "lid": "#a7cb8b",
+      "iris": [
+        0.82,
+        0.88
+      ],
+      "inward": 0.08,
+      "aspect": 0.94,
+      "pupilSize": 0.55,
+      "line": 0.14
+    }
+  },
+  "mothlume": {
+    "file": "mothlume.glb",
+    "plan": "flyer",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "antL1",
+      "antR1",
+      "antL2",
+      "antR2",
+      "wingL1",
+      "wingR1",
+      "wingL2",
+      "wingR2",
+      "armL",
+      "armR",
+      "legL",
+      "legR"
+    ],
+    "tris": [
+      7494,
+      1588
+    ],
+    "bytes": 122132,
+    "radius": 0.307,
+    "eye": {
+      "top": "#33205c",
+      "bottom": "#a888e0",
+      "ring": "#2a1a4c",
+      "pupil": "#1c1038",
+      "white": "#fffdff",
+      "lash": "#35214a",
+      "lid": "#f6ddfe",
+      "iris": [
+        0.92,
+        0.93
+      ],
+      "inward": 0.02,
+      "aspect": 0.92,
+      "pupilSize": 0.56,
+      "line": 0.13
+    }
+  },
+  "pebblet": {
+    "file": "pebblet.glb",
+    "plan": "biped",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2",
+      "tail1",
+      "tail2",
+      "tail3",
+      "tail4"
+    ],
+    "tris": [
+      7680,
+      1586
+    ],
+    "bytes": 113740,
+    "radius": 0.302,
+    "eye": {
+      "top": "#33141e",
+      "bottom": "#955a66",
+      "ring": "#2c121a",
+      "pupil": "#16070d",
+      "white": "#fffaf6",
+      "lash": "#3a262c",
+      "lid": "#c1b6ba",
+      "iris": [
+        0.93,
+        0.94
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.56,
+      "line": 0.13
+    }
+  },
+  "ripplefin": {
+    "file": "ripplefin.glb",
+    "plan": "biped",
+    "bones": [
+      "root",
+      "hips",
+      "chest",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "earL",
+      "earR",
+      "top1",
+      "top2",
+      "armL",
+      "armR",
+      "legL1",
+      "legR1",
+      "legL2",
+      "legR2",
+      "tail1",
+      "tail2",
+      "tail3",
+      "tail4"
+    ],
+    "tris": [
+      7300,
+      1579
+    ],
+    "bytes": 94588,
+    "radius": 0.268,
+    "eye": {
+      "top": "#123c40",
+      "bottom": "#3f9c9c",
+      "ring": "#0f3437",
+      "pupil": "#07191b",
+      "white": "#fbfffe",
+      "lash": "#1d4a4c",
+      "lid": "#7bd0cf",
+      "iris": [
+        0.93,
+        0.94
+      ],
+      "inward": 0,
+      "aspect": 1,
+      "pupilSize": 0.58,
+      "line": 0.13
+    }
+  },
+  "scorchtail": {
+    "file": "scorchtail.glb",
+    "plan": "lizard",
+    "bones": [
+      "root",
+      "hips",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "jaw",
+      "eyeL",
+      "eyeR",
+      "legFL1",
+      "legFR1",
+      "legFL2",
+      "legFR2",
+      "legBL1",
+      "legBR1",
+      "legBL2",
+      "legBR2",
+      "tail1",
+      "tail2",
+      "tail3",
+      "tail4",
+      "tail5"
+    ],
+    "tris": [
+      7598,
+      1578
+    ],
+    "bytes": 123588,
+    "radius": 0.303,
+    "eye": {
+      "top": "#5a3212",
+      "bottom": "#ffc24e",
+      "ring": "#4a230f",
+      "pupil": "#2a1208",
+      "white": "#fffaf2",
+      "lash": "#4e1a1a",
+      "lid": "#f7776a",
+      "iris": [
+        0.84,
+        0.9
+      ],
+      "inward": 0.1,
+      "aspect": 1,
+      "pupilSize": 0.56,
+      "line": 0.13
     }
   },
   "voltmouse": {
@@ -119,13 +683,13 @@
     ],
     "tris": [
       6998,
-      1578
+      1576
     ],
-    "bytes": 118108,
-    "radius": 0.231,
+    "bytes": 114160,
+    "radius": 0.229,
     "eye": {
-      "top": "#35170f",
-      "bottom": "#a8622f",
+      "top": "#40200f",
+      "bottom": "#b87238",
       "ring": "#2a110c",
       "pupil": "#150705",
       "white": "#fffdf8",

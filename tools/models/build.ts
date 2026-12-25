@@ -16,7 +16,7 @@ function fit(meshes: BuiltMesh[], bones: Bone[]): { meshes: BuiltMesh[]; bones: 
   const scale = 1 / (max - min);
   return {
     scale,
-    meshes: meshes.map((m) => ({ ...m, positions: m.positions.map((v, i) => (i % 3 === 1 ? (v - min) * scale : v * scale)) })),
+    meshes: meshes.map((m) => ({ ...m, positions: m.positions.map((v, i) => (i % 3 === 1 ? Math.min(1, (v - min) * scale) : v * scale)) })),
     bones: bones.map((b): Bone => (b.name === "root" ? b : { ...b, at: [b.at[0] * scale, (b.at[1] - min) * scale, b.at[2] * scale] })),
   };
 }

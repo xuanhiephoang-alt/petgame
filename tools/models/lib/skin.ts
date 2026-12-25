@@ -34,10 +34,10 @@ export function skinWeights(mesh: RawMesh, parts: Part[], bones: Bone[]): Skin {
   const count = mesh.positions.length / 3, n = bones.length;
   const index = new Map(bones.map((b, i) => [b.name, i]));
   const hops = boneHops(bones);
-  const solid = parts.filter((p) => !p.carve).map((p) => {
+  const solid = parts.filter((p) => !p.carve && !p.lying).map((p) => {
     const bone = index.get(p.bone ?? bones[0]!.name);
     if (bone === undefined) throw new Error(`Part ${p.name} hangs on an unknown bone ${p.bone}`);
-    return { f: p.sdf as Sdf, bone, tau: p.tau ?? 0.035, rigid: !!p.rigid, order: p.blend ?? 0 };
+    return { f: p.sdf as Sdf, bone, tau: p.tau ?? 0.035, rigid: !!p.rigid, grip: p.grip ?? 0, order: p.blend ?? 0 };
   });
   let w: Float32Array = new Float32Array(count * n);
   const locked = new Uint8Array(count);
@@ -57,6 +57,11 @@ export function skinWeights(mesh: RawMesh, parts: Part[], bones: Bone[]): Skin {
         main = p.bone;
         rigid = p.rigid;
       }
+    }
+    for (const p of solid) {
+      if (y >= p.grip || p.f(x, y, z) > 0.01) continue;
+      main = p.bone;
+      rigid = true;
     }
     if (rigid) {
       w[v * n + main] = 1;

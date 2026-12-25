@@ -34,7 +34,7 @@ export interface PoseState extends Pace {
 
 export function newState(gait: Gait): PoseState {
   return {
-    time: 0, feet: [0, 1, 2, 3].map(() => new Foot()), phase: 0, cycle: 0, travel: 0, stride: gait.walk, duty: gait.duty, home: true, walk: 0, run: 0, windup: 0, stomp: 0, cast: 0, dizzy: 0, sleep: 0, air: 0,
+    time: 0, feet: [0, 1, 2, 3, 4, 5].map(() => new Foot()), phase: 0, cycle: 0, travel: 0, stride: gait.walk, duty: gait.duty, home: true, walk: 0, run: 0, windup: 0, stomp: 0, cast: 0, dizzy: 0, sleep: 0, air: 0,
     action: "", t: 0, slam: false, mouth: 0, turn: 0, lookX: 0, lookY: 0, fallen: 0, bump: 0, gait,
   };
 }

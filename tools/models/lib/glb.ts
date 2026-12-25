@@ -11,7 +11,7 @@ export interface GlbModel { name: string; meshes: BuiltMesh[]; skeleton?: Bone[]
  * Bits kept, tried by eye and by size: more only cost bytes. Colours are
  * linear, where 8 bits would band in dark tones.
  */
-const POSITION_BITS = 14, NORMAL_BITS = 9, COLOR_BITS = 10, UV_BITS = 11;
+const POSITION_BITS = 13, NORMAL_BITS = 9, COLOR_BITS = 10, UV_BITS = 11;
 
 /** Node IO that reads and writes our files. */
 export async function glbIO(): Promise<NodeIO> {
@@ -59,13 +59,13 @@ const packed = (values: Float32Array, bits: number, signed: boolean): Int16Array
   return out;
 };
 
-/** Weights as bytes that still add up to exactly 255. */
+/** Weights as bytes that still add up to exactly 255. Fifteen steps are plenty for soft clay and compress far better. */
 function packWeights(weights: Float32Array): Uint8Array {
   const out = new Uint8Array(weights.length);
   for (let v = 0; v < weights.length; v += 4) {
     let sum = 0, top = v;
     for (let i = v; i < v + 4; i++) {
-      out[i] = Math.round(weights[i]! * 255);
+      out[i] = Math.round(weights[i]! * 15) * 17;
       sum += out[i]!;
       if (out[i]! > out[top]!) top = i;
     }
@@ -103,7 +103,7 @@ export async function writeGlb(file: string, models: GlbModel[]): Promise<number
       model.skeleton.forEach((b, i) => {
         const parent = b.parent === undefined ? undefined : model.skeleton!.find((o) => o.name === b.parent);
         const from = parent?.at ?? [0, 0, 0];
-        const node = doc.createNode(b.name).setTranslation([b.at[0] - from[0], b.at[1] - from[1], b.at[2] - from[2]]);
+        const node = doc.createNode(b.name).setTranslation([0, 1, 2].map((a) => Math.round((b.at[a]! - from[a]!) * 1e5) / 1e5) as [number, number, number]);
         if (parent) nodes.get(parent.name)!.addChild(node);
         else scene.addChild(node);
         nodes.set(b.name, node);

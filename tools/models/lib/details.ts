@@ -34,8 +34,8 @@ export function drop(f: Sdf, p: Vec3): { p: Vec3; n: Vec3 } {
 /** Sweeps a stroke over the surface. `lod` 1 makes a coarser one. */
 export function sweep(f: Sdf, s: Stroke, lod: 0 | 1): Extra {
   const length = s.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - s.points[i]![0], p[1] - s.points[i]![1], p[2] - s.points[i]![2]), 0);
-  const steps = Math.max(3, Math.min(lod ? 6 : 18, Math.round(length / (lod ? 0.03 : 0.009))));
-  const sides = lod ? 3 : 6;
+  const steps = Math.max(3, Math.min(lod ? 5 : 14, Math.round(length / (lod ? 0.03 : 0.012))));
+  const sides = lod ? 3 : 5;
   const taper = s.taper ?? 0.35, lift = s.lift ?? 0.35;
   const line = curve(s.points, steps).map((p) => drop(f, p));
   const out: Extra = { positions: [], normals: [], colors: [], uvs: [], indices: [], bone: s.bone };
@@ -44,7 +44,7 @@ export function sweep(f: Sdf, s: Stroke, lod: 0 | 1): Extra {
     out.positions.push(...p);
     out.normals.push(...n);
     out.colors.push(...color);
-    out.uvs.push(0, 0);
+    out.uvs.push(...(s.surface ?? [0, 0]));
     return out.positions.length / 3 - 1;
   };
   const rings: number[][] = [];
@@ -96,7 +96,9 @@ export function lay(f: Sdf, s: Patch, lod: 0 | 1, eye: boolean): Extra {
     right = r;
   }
   const bulge = s.bulge ?? 0.01, lift = s.lift ?? 0;
-  const rings = lod ? 3 : (s.rings ?? 7), segments = lod ? 14 : (s.segments ?? 30);
+  const fine = { rings: s.rings ?? 5, segments: s.segments ?? 30 };
+  // From far away a spot is a flat disc; only the eyes keep their dome.
+  const rings = lod ? (eye ? 2 : 1) : fine.rings, segments = lod ? Math.min(eye ? 14 : 9, Math.ceil(fine.segments * 0.6)) : fine.segments;
   const out: Extra = { positions: [], normals: [], colors: [], uvs: [], indices: [], bone: s.bone };
   /** Surface height below the patch plane at (u, v), then raised to a dome whose rim dips just under the skin. */
   const point = (u: number, v: number, r: number): Vec3 => {
@@ -130,7 +132,7 @@ export function lay(f: Sdf, s: Patch, lod: 0 | 1, eye: boolean): Extra {
     out.normals.push(...normal);
     const color = eye ? [s.at[0] > 0 ? 1 : 0, 0, 0] : (s.color?.(u, v) ?? hex("#000000")).map(toLinear);
     out.colors.push(...color);
-    out.uvs.push(...(eye ? [u, v] : [0, 0]));
+    out.uvs.push(...(eye ? [u, v] : (s.surface ?? [0, 0])));
     return out.positions.length / 3 - 1;
   };
   const middle = push(0, 0);

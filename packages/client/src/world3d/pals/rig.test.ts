@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import { Group, MeshBasicMaterial, MeshLambertMaterial, ShaderLib, UniformsUtils, Vector3, type Material, type SkinnedMesh, type WebGLProgramParametersWithUniforms } from "three";
+import { Group, Matrix4, MeshBasicMaterial, MeshLambertMaterial, ShaderLib, UniformsUtils, Vector3, type Material, type SkinnedMesh, type WebGLProgramParametersWithUniforms } from "three";
 import { ALPHA, BOSS, getSpecies, PIXELS_PER_UNIT } from "@petgame/shared";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CLIPS, CLIP_SECONDS, clipMotion } from "./clips.ts";
 import { gaitOf } from "./gait.ts";
 import { createPalRig, loadPalModels, restingMotion, type PalRig } from "./index.ts";
 import type { PalEntry } from "./models.ts";
+import type { PalMotion } from "./types.ts";
 
 const FOLDER = new URL("../../../public/assets/models/pals/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("index.json", FOLDER), "utf8")) as Record<string, PalEntry>;
@@ -34,7 +35,10 @@ function uniforms(material: Material): WebGLProgramParametersWithUniforms["unifo
   material.onBeforeCompile(shader, undefined as never);
   return shader.uniforms;
 }
-const feet = (id: string): string[] => index[id]!.bones.filter((b) => /^leg.*2$/.test(b));
+/** Everything that stands on the ground: feet, and the hands of frogs. */
+const feet = (id: string): string[] => index[id]!.bones.filter((b) => /^(leg.*2|hand[LR])$/.test(b));
+/** The upper end of the limb a foot or hand belongs to. */
+const limbOf = (foot: string): string => foot.replace(/2$/, "1").replace("hand", "arm");
 const walkers = ids.filter((id) => feet(id).length);
 
 afterEach(() => {
@@ -97,6 +101,35 @@ describe("a pal from its model", () => {
     expect(low).toEqual([]);
   }, 30_000);
 
+  it.each(ids)("%s: does not sink either when one movement cuts into another", (id) => {
+    const at = new Vector3(), low: string[] = [];
+    const before: Record<string, Partial<PalMotion>> = { walking: { speed: 1.2 }, running: { speed: 2.6 }, asleep: { asleep: true }, dizzy: { dizzy: true } };
+    const after: Record<string, Partial<PalMotion>> = { vanish: { action: "vanish" }, hurt: { action: "hurt" }, ko: { action: "ko" }, bite: { windup: "bite" } };
+    for (const [was, first] of Object.entries(before)) for (const [then, second] of Object.entries(after)) for (const keep of [true, false]) {
+      // Nobody winds up for a bite in his sleep.
+      if (keep && was === "asleep" && then === "bite") continue;
+      const rig = createPalRig(id, 1), motion = Object.assign(restingMotion(), first);
+      const body = layers(rig).find((m) => m.name === "clay")!;
+      for (let i = 0; i < 73; i++) rig.animate(STEP, motion);
+      Object.assign(motion, keep ? {} : restingMotion(), second);
+      let worst = 0;
+      for (let n = 0; n <= 30; n++) {
+        if (motion.action) motion.actionT = n / 30;
+        else motion.windupAge = n * STEP;
+        rig.animate(STEP, motion);
+        if (n % 3) continue;
+        rig.root.updateMatrixWorld(true);
+        for (let i = 0; i < body.geometry.getAttribute("position").count; i++) {
+          const y = body.getVertexPosition(i, at).applyMatrix4(body.matrixWorld).y;
+          if (!(y >= worst)) worst = y;
+        }
+      }
+      if (!(worst >= -0.03)) low.push(`${was}, then ${then}${keep ? " (both)" : ""}: ${worst.toFixed(3)}`);
+      rig.dispose();
+    }
+    expect(low).toEqual([]);
+  }, 60_000);
+
   /** Furthest any foot moves over the ground while it carries weight, in units. */
   function slide(id: string, height: number, speedAt: (seconds: number) => number, from: number, to: number): number {
     const rig = createPalRig(id, height), motion = restingMotion(), at = new Vector3();
@@ -119,7 +152,11 @@ describe("a pal from its model", () => {
     rig.dispose();
     return worst;
   }
-  const real = (id: string): { height: number; speed: number } => ({ height: (getSpecies(id).size * 3.1) / 32, speed: getSpecies(id).speed / PIXELS_PER_UNIT });
+  /** Height and walking speed in the game; the boss is a boulderhorn drawn larger. */
+  const real = (id: string): { height: number; speed: number } => {
+    const species = getSpecies(id === "boss" ? "boulderhorn" : id);
+    return { height: (species.size * 3.1) / 32 * (id === "boss" ? BOSS.displayScale : 1), speed: species.speed / PIXELS_PER_UNIT };
+  };
 
   it.each(walkers)("%s: no foot slides at the speeds of the game", (id) => {
     const { height, speed } = real(id);
@@ -132,9 +169,9 @@ describe("a pal from its model", () => {
   });
 
   // Big and slow: they never reach a full walk, so every step they take is one of these. The speeds are those of a stroll, a walk and a chase.
-  it.each([["the boss", "emberpup", BOSS.displayScale, "boulderhorn"], ["a boulderhorn pack leader", "emberpup", ALPHA.displayScale, "boulderhorn"], ["a pebblet pack leader", "voltmouse", ALPHA.displayScale, "pebblet"]] as const)(
-    "%s: no foot slides", (_who, body, scale, species) => {
-      const { height, speed } = real(species);
+  it.each([["the boss", "boss", 1], ["a boulderhorn pack leader", "boulderhorn", ALPHA.displayScale], ["a pebblet pack leader", "pebblet", ALPHA.displayScale], ["a coralcrab pack leader", "coralcrab", ALPHA.displayScale]] as const)(
+    "%s: no foot slides", (_who, body, scale) => {
+      const { height, speed } = real(body);
       for (const v of [0.4, 0.7, 1, 1.5, 2]) expect(slide(body, height * scale, () => speed * v, 2, 8), `${v}`).toBeLessThan(0.02);
     });
 
@@ -170,7 +207,7 @@ describe("a pal from its model", () => {
     const longest = (frame: (i: number) => { dt?: number; speed?: number }): number => {
       const rig = createPalRig(id, height), motion = restingMotion();
       rig.animate(STEP, motion);
-      const legs = feet(id).map((f) => [rig.root.getObjectByName(f)!, rig.root.getObjectByName(f.replace(/2$/, "1"))!] as const);
+      const legs = feet(id).map((f) => [rig.root.getObjectByName(f)!, rig.root.getObjectByName(limbOf(f))!] as const);
       const length = (): number[] => {
         rig.root.updateMatrixWorld(true);
         return legs.map(([foot, top]) => foot.getWorldPosition(at).distanceTo(top.getWorldPosition(hip)));
@@ -203,7 +240,7 @@ describe("a pal from its model", () => {
     const rig = createPalRig(id, height), motion = restingMotion(), at = new Vector3(), hip = new Vector3();
     rig.animate(STEP, motion);
     rig.root.updateMatrixWorld(true);
-    const legs = feet(id).map((f) => [rig.root.getObjectByName(f)!, rig.root.getObjectByName(f.replace(/2$/, "1"))!] as const);
+    const legs = feet(id).map((f) => [rig.root.getObjectByName(f)!, rig.root.getObjectByName(limbOf(f))!] as const);
     const rest = legs.map(([foot, top]) => ({ y: foot.getWorldPosition(at).y, length: at.distanceTo(top.getWorldPosition(hip)) }));
     const start: (number | undefined)[] = legs.map(() => undefined);
     let longest = 0, slid = 0, travelled = 0;
@@ -284,6 +321,82 @@ describe("a pal from its model", () => {
     }
   });
 
+  it.each([["dizzy", { dizzy: true }, { dizzy: false }], ["asleep", { asleep: true }, { asleep: false }]] as const)("forgets a wind-up at once when it is made %s, however short", (_what, change, back) => {
+    /** Height of a front paw at the start of an attack 0.2 s after the wind-up: raised only when it is still the slam. */
+    const paw = (interrupted: boolean): number => {
+      const rig = createPalRig("emberpup", 1), motion = restingMotion(), run = (seconds: number): void => {
+        for (let s = 0; s < seconds; s += STEP) rig.animate(STEP, motion);
+      };
+      motion.windup = "stomp";
+      run(0.6);
+      motion.windup = "";
+      if (interrupted) Object.assign(motion, change);
+      run(0.1);
+      Object.assign(motion, back);
+      run(0.1);
+      Object.assign(motion, { action: "attack", actionT: 0.05 });
+      rig.animate(STEP, motion);
+      rig.root.updateMatrixWorld(true);
+      const y = rig.root.getObjectByName("legFL2")!.getWorldPosition(new Vector3()).y;
+      rig.dispose();
+      return y;
+    };
+    // Well within the half second after which it would be forgotten anyway.
+    expect(paw(false)).toBeGreaterThan(0.2);
+    expect(paw(true)).toBeLessThan(0.15);
+  });
+
+  it("gets over numbers that are none", () => {
+    for (const id of ids) for (const bad of [{ speed: NaN }, { speed: Infinity }, { speed: -Infinity }, { turn: NaN }, { look: { x: NaN, y: Infinity } }, { air: NaN }]) {
+      const rig = createPalRig(id, 1.4), other = createPalRig(id, 1.4), motion = restingMotion(), at = new Vector3(), to = new Vector3();
+      const broken = { ...restingMotion(), ...bad };
+      rig.animate(STEP, broken);
+      other.animate(STEP, motion);
+      motion.speed = 1.5;
+      for (let i = 0; i < 90; i++) for (const r of [rig, other]) r.animate(STEP, motion);
+      for (const r of [rig, other]) r.root.updateMatrixWorld(true);
+      // Walks on exactly like one that never saw them.
+      for (const name of index[id]!.bones) {
+        rig.root.getObjectByName(name)!.getWorldPosition(at);
+        expect(at.distanceTo(other.root.getObjectByName(name)!.getWorldPosition(to)), `${id} ${JSON.stringify(bad)} ${name}`).toBeLessThan(0.05);
+      }
+      rig.dispose();
+      other.dispose();
+    }
+  });
+
+  it("gets over a frame or an action whose length is no number", () => {
+    for (const id of ids) for (const [dt, bad] of [[NaN, {}], [Infinity, {}], [-1, {}], [STEP, { action: "hurt", actionT: NaN }], [STEP, { windup: "bite", windupAge: NaN }], [STEP, { action: "ko", actionT: Infinity }]] as [number, Partial<PalMotion>][]) {
+      const rig = createPalRig(id, 1.4), other = createPalRig(id, 1.4), motion = restingMotion(), at = new Vector3(), to = new Vector3();
+      const clean = { ...restingMotion(), ...bad, actionT: 0, windupAge: 0 };
+      rig.animate(dt, { ...restingMotion(), ...bad });
+      other.animate(dt === STEP ? STEP : 0, clean);
+      for (let i = 0; i < 150; i++) for (const r of [rig, other]) r.animate(STEP, motion);
+      for (const r of [rig, other]) r.root.updateMatrixWorld(true);
+      for (const name of index[id]!.bones) {
+        rig.root.getObjectByName(name)!.getWorldPosition(at);
+        expect(at.distanceTo(other.root.getObjectByName(name)!.getWorldPosition(to)), `${id} ${dt} ${JSON.stringify(bad)} ${name}`).toBeLessThan(0.05);
+      }
+      for (const part of ["clay", "eyes"]) for (const [name, u] of Object.entries(uniforms(materialOf(rig, part)))) {
+        if (typeof u.value === "number") expect(u.value, `${id} ${part} ${name}`).not.toBeNaN();
+      }
+      rig.dispose();
+      other.dispose();
+    }
+  });
+
+  it("loses its shadow while it is hardly visible, unless it had none", () => {
+    const rig = createPalRig("emberpup", 1), clay = layers(rig).find((m) => m.name === "clay")!;
+    rig.setOpacity(0.4);
+    expect(clay.castShadow).toBe(false);
+    rig.setOpacity(1);
+    expect(clay.castShadow).toBe(true);
+    rig.setCastShadow(false);
+    rig.setOpacity(0.4);
+    rig.setOpacity(1);
+    expect(clay.castShadow).toBe(false);
+  });
+
   it("frees its own materials and bones, not the shape it shares with its kind", () => {
     for (const id of ids) {
       const rig = createPalRig(id, 1), other = createPalRig(id, 1), scene = new Group();
@@ -315,6 +428,64 @@ describe("a pal from its model", () => {
       expect(two.uFlash!.value, name).toBe(0);
     }
   });
+
+  it("keeps the lights on its feelers out of the ground when it is beaten in full flight", () => {
+    const v = new Vector3();
+    for (const speed of [0, 1.5, 3, 5]) {
+      const rig = createPalRig("mothlume", 1), motion = { ...restingMotion(), speed }, glow = layers(rig).find((o) => o.name === "glow")!;
+      for (let i = 0; i < 90; i++) rig.animate(STEP, motion);
+      for (let s = STEP; s <= CLIP_SECONDS.ko; s += STEP) {
+        rig.animate(STEP, Object.assign(clipMotion("ko", s, motion), { speed }));
+        rig.root.updateMatrixWorld(true);
+        for (let i = 0; i < glow.geometry.getAttribute("position").count; i++) expect(glow.getVertexPosition(i, v).y, `${speed} at ${s.toFixed(2)} s`).toBeGreaterThan(0);
+      }
+      rig.dispose();
+    }
+  });
+
+  it("bends its skin without tearing it: no edge of the body is pulled long in any movement", () => {
+    const a = new Vector3(), b = new Vector3(), m = new Matrix4();
+    for (const id of ids) for (const lod of [0, 1] as const) {
+      const rig = createPalRig(id, 1);
+      rig.setLod(lod);
+      const mesh = layers(rig).find((o) => o.name === "clay")!, g = mesh.geometry, at = g.getAttribute("position"), joints = g.getAttribute("skinIndex"), weights = g.getAttribute("skinWeight"), { bones, boneInverses } = mesh.skeleton;
+      // Every edge once, with its length in the standing pose.
+      const edges = new Map<number, number>(), index = g.index!;
+      for (let t = 0; t < index.count; t += 3) for (let c = 0; c < 3; c++) {
+        const i = index.getX(t + c), j = index.getX(t + ((c + 1) % 3));
+        if (i < j) edges.set(i * at.count + j, a.fromBufferAttribute(at, i).distanceTo(b.fromBufferAttribute(at, j)));
+      }
+      const posed = new Float32Array(at.count * 3), frames = bones.map(() => new Matrix4());
+      for (const clip of CLIPS) {
+        rig.animate(1, restingMotion());
+        let worst = 0, when = 0;
+        for (let i = 1, steps = Math.ceil(CLIP_SECONDS[clip] / STEP); i <= steps; i++) {
+          rig.animate(STEP, clipMotion(clip, i * STEP));
+          // Shrinking away and popping up change the size of everything.
+          if (i % 4 || clip === "vanish" || clip === "pop") continue;
+          rig.root.updateMatrixWorld(true);
+          bones.forEach((o, k) => frames[k]!.multiplyMatrices(o.matrixWorld, boneInverses[k]!));
+          for (let v = 0; v < at.count; v++) {
+            m.elements.fill(0);
+            for (let k = 0; k < 4; k++) {
+              const w = weights.getComponent(v, k), e = frames[joints.getComponent(v, k)]!.elements;
+              if (w > 0) for (let n = 0; n < 16; n++) m.elements[n]! += e[n]! * w;
+            }
+            a.fromBufferAttribute(at, v).applyMatrix4(m).toArray(posed, v * 3);
+          }
+          for (const [key, rest] of edges) {
+            const p = Math.floor(key / at.count) * 3, q = (key % at.count) * 3, longer = Math.hypot(posed[p]! - posed[q]!, posed[p + 1]! - posed[q + 1]!, posed[p + 2]! - posed[q + 2]!) - rest;
+            if (longer > worst) {
+              worst = longer;
+              when = i * STEP;
+            }
+          }
+        }
+        expect(worst, `${id} lod${lod} ${clip} at ${when.toFixed(2)} s`).toBeLessThan(0.2);
+      }
+      rig.dispose();
+    }
+  }, 60_000);
 
   it("casts the shadow of its body only, and swaps every layer with the level of detail", () => {
     for (const id of ids) {

@@ -44,6 +44,8 @@ export interface ShotOptions {
   /** Studio: distance between pals, and how much of the scene is seen (units, vertical). */
   gap?: number;
   span?: number;
+  /** Where each one stands, [right, towards the camera] in units, instead of in a row. */
+  place?: [number, number][];
   /** Height the camera looks at. */
   middle?: number;
   backdrop?: string;
@@ -92,7 +94,9 @@ function setLight(name: Light, reach: number, backdrop?: string): void {
   scene.background = new Color(backdrop ?? l.back);
 }
 
-const gameHeight = (id: string): number => ((PAL_SPECIES.find((s) => s.id === id)?.size ?? 19.5) * 3.1) / 32;
+const palHeight = (id: string): number => ((PAL_SPECIES.find((s) => s.id === id)?.size ?? 16) * 3.1) / 32;
+/** Height in the world, in units; the boss is a boulderhorn, 2.4 times as big (docs/design/3d.md §2). */
+const gameHeight = (id: string): number => (id === "boss" ? palHeight("boulderhorn") * 2.4 : palHeight(id));
 
 /** Runs a fresh pal up to a moment of a clip, so that springs and blends are where they would be. */
 function posed(rig: PalRig, clip: Clip, t: number): void {
@@ -114,11 +118,12 @@ function capture(o: ShotOptions): string {
     posed(rig, o.clip ?? "idle", o.t ?? 0);
     const yaw = Array.isArray(o.yaw) ? (o.yaw[i] ?? 0) : (o.yaw ?? 0);
     rig.root.rotation.y = (yaw * Math.PI) / 180;
-    rig.root.position.x = (i - (ids.length - 1) / 2) * gap;
+    const spot = o.place?.[i];
+    rig.root.position.set(spot ? spot[0] : (i - (ids.length - 1) / 2) * gap, 0, spot ? spot[1] : 0);
     scene.add(rig.root);
     return rig;
   });
-  setLight(o.light ?? "noon", view === "flat" ? 1.2 : Math.max(2, ids.length * gap), o.backdrop);
+  setLight(o.light ?? "noon", view === "flat" ? 1.2 : o.place ? 9 : Math.max(2, ids.length * gap), o.backdrop);
   ground.visible = view !== "flat";
   const pitch = ((o.pitch ?? 0) * Math.PI) / 180;
   let camera: Camera;
@@ -163,7 +168,10 @@ function browse(): void {
   const bar = document.getElementById("bar")!, info = document.getElementById("info")!;
   const build = (): void => {
     rigs.forEach((r) => r.dispose());
-    helpers.forEach((h) => h.removeFromParent());
+    helpers.forEach((h) => {
+      h.removeFromParent();
+      h.dispose();
+    });
     const list = show === "all" ? ids : [show];
     rigs = list.map((id, i) => {
       const rig = createPalRig(id, show === "all" ? gameHeight(id) : 1);

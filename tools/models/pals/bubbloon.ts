@@ -17,11 +17,11 @@ const curlPoint = (x: number, y: number): Vec3 => [x * Math.cos(CURL_TURN), y, x
 const spiral: Vec3[] = [curlPoint(0.045, 0.775), curlPoint(-0.03, 0.8)];
 for (let i = 0; i <= 14; i++) {
   // Up the left side, over the top and inwards: one turn and a quarter.
-  const t = i / 14, a = Math.PI * (1.12 - 2.22 * t), r = 0.081 - 0.055 * t;
+  const t = i / 14, a = Math.PI * (1.12 - 2.22 * t), r = 0.088 - 0.06 * t;
   spiral.push(curlPoint(-0.012 + 0.03 * t + Math.cos(a) * r, 0.904 - 0.006 * t + Math.sin(a) * r * 0.86));
 }
 const CURL = curve(spiral, 60);
-const curlRadius = (t: number): number => 0.036 - 0.021 * smoothstep(0.15, 0.95, t) + 0.01 * smoothstep(0.1, 0, t);
+const curlRadius = (t: number): number => 0.039 - 0.023 * smoothstep(0.12, 0.95, t) + 0.026 * smoothstep(0.13, 0, t);
 const curl = tube(CURL, curlRadius, 60);
 const curlPiece = (from: number, to: number): Sdf => tube(CURL.slice(from, to + 1), (t) => curlRadius((from + (to - from) * t) / 60), to - from);
 const lower = curlPiece(0, 14), upper = curlPiece(14, 60);
@@ -34,9 +34,9 @@ const finSheet = sheet({ at: FIN_AT, rot: FIN_TURN, length: 0.178, width: fan(0.
 
 // Tail fin: two round lobes like a heart, hanging below and behind so that it shows from the front as well.
 const lobe = op.smoothUnion(0.03,
-  ellipsoid([0.058, 0.062, -0.322], [0.053, 0.072, 0.023], [0.62, 0, 0.55]),
-  ellipsoid([0.028, 0.098, -0.294], [0.044, 0.052, 0.024], [0.62, 0, 0.3]));
-const tailRoot = tube([[0, 0.19, -0.2], [0, 0.125, -0.272]], [0.055, 0.032]);
+  ellipsoid([0.066, 0.083, -0.352], [0.058, 0.08, 0.033], [0.75, 0, 0.55]),
+  ellipsoid([0.03, 0.118, -0.315], [0.05, 0.058, 0.036], [0.75, 0, 0.3]));
+const tailRoot = tube([[0, 0.24, -0.19], [0, 0.172, -0.262], [0, 0.128, -0.31]], [0.105, 0.07, 0.042]);
 
 const fins = op.mirrorX(finSheet), tail = op.smoothUnion(0.02, op.mirrorX(lobe), tailRoot);
 /** Rays of a fin: thin lines from its root to its edge. */
@@ -97,7 +97,7 @@ export const bubbloon: PalModel = {
         parts: [
           part("ball", ball, { bone: "hips" }),
           ...pair("fin", finSheet, { bone: "fin", blend: 0.022, tau: 0.02 }),
-          part("tailRoot", tailRoot, { bone: "tail1", blend: 0.04, tau: 0.03 }),
+          part("tailRoot", tailRoot, { bone: "tail1", blend: 0.06, tau: 0.035 }),
           ...pair("lobe", lobe, { blend: 0.02, tau: 0.03 }).map((p) => ({ ...p, bone: "tail2" })),
           part("curlLow", lower, { bone: "top1", blend: 0.03, tau: 0.03 }),
           part("curlHigh", upper, { bone: "top2", blend: 0.004, tau: 0.03 }),

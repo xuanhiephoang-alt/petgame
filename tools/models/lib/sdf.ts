@@ -229,9 +229,11 @@ function sheet(s: SheetShape): Sdf {
     let z = m[2]! * x0 + m[5]! * y0 + m[8]! * z0;
     const t = clamp01(y / s.length);
     z -= bend * t * t + cup * (x / widest) ** 2;
-    const dx = Math.max(0, Math.abs(x) - Math.max(0, s.width(t) - s.half));
+    // Thinner where it narrows to a point, or the point would end in a knob.
+    const w = s.width(t), half = t > 0.5 ? Math.min(s.half, Math.max(s.half * 0.42, w * 0.8)) : s.half;
+    const dx = Math.max(0, Math.abs(x) - Math.max(0, w - half));
     const dy = Math.max(0, y > s.length ? y - s.length : -y);
-    return (Math.sqrt(dx * dx + dy * dy + z * z) - s.half) * 0.8;
+    return (Math.sqrt(dx * dx + dy * dy + z * z) - half) * 0.8;
   };
   const deep = s.half + Math.abs(bend) + Math.abs(cup);
   const box = corners({ min: [-widest - s.half, -s.half, -deep], max: [widest + s.half, s.length + s.half, deep] })

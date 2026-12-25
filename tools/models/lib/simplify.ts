@@ -1,6 +1,6 @@
 import { MeshoptSimplifier } from "meshoptimizer";
 
-const COLOR_WEIGHT = 1.2, NORMAL_WEIGHT = 0.35;
+const COLOR_WEIGHT = 0.6, NORMAL_WEIGHT = 0.3;
 
 /**
  * Marks points along the colour borders that must stay, about `apart` from each
@@ -49,7 +49,7 @@ export async function simplify(
   const weights = [COLOR_WEIGHT, COLOR_WEIGHT, COLOR_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT];
   const lock = borderPosts(mesh, apart);
   const run = (error: number): Uint32Array => MeshoptSimplifier.simplifyWithAttributes(
-    mesh.indices, mesh.positions, 3, attributes, 6, weights, lock, want, error, [])[0];
+    mesh.indices, mesh.positions, 3, attributes, 6, weights, lock, want, error, ["RegularizeLight"])[0];
   let out = run(0.03);
   // Many borders can hold the count up; allow a bigger error rather than miss the budget.
   if (out.length > want * 1.05) out = run(0.2);

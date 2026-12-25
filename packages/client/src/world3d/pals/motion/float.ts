@@ -9,7 +9,7 @@ export function float(k: Skel, s: PoseState): void {
   const up = 1 - s.sleep, down = s.action === "ko" ? 1 - smooth(0, 0.6, t) : 1;
 
   // Hovers above the ground, except asleep or beaten.
-  k.move("hips", 0, (0.095 + 0.024 * Math.sin(s.time * 2.1) + 0.03 * s.cast) * up * down + 0.05 * s.air, 0);
+  k.move("hips", 0, (0.125 + 0.024 * Math.sin(s.time * 2.1) + 0.03 * s.cast) * up * down + 0.05 * s.air, 0);
   k.rot("hips", 0.035 * Math.sin(s.time * 1.3), 0, 0.04 * Math.sin(s.time * 1.7 + 1));
   // Face turned up a little, towards the camera.
   k.rot("hips", -0.2 * up * down);

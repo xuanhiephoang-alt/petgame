@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { MeshLambertMaterial, MeshStandardMaterial, ShaderLib, UniformsUtils, type Material, type WebGLProgramParametersWithUniforms } from "three";
 import { clayMaterial, DEFAULT_EYE, eyeMaterial, glassMaterial, glowMaterial, look, setFade, setShading } from "./index.ts";
@@ -48,5 +49,22 @@ describe("materials", () => {
     expect(compile(clayMaterial({ key: "a", fade: "instance" })).vertexShader).toContain("attribute float aFade");
     // Nothing to fade: ignored.
     setFade(clayMaterial({ key: "a" }), 0.5);
+  });
+});
+
+describe("our shaders", () => {
+  it("never call smoothstep with the higher edge first: GLSL ES leaves the result open", () => {
+    const wrong: string[] = [];
+    let seen = 0;
+    // The people come with a later task; from then on they are checked too.
+    const folders = ["./", "../pals/", "../people/"].filter((f) => existsSync(new URL(f, import.meta.url)));
+    for (const folder of folders) for (const file of readdirSync(new URL(folder, import.meta.url)).filter((f) => /(?<!\.test)\.ts$/.test(f))) {
+      for (const m of readFileSync(new URL(folder + file, import.meta.url), "utf8").matchAll(/smoothstep\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,/g)) {
+        seen++;
+        if (Number(m[1]) >= Number(m[2])) wrong.push(`${file}: ${m[0]}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(10);
+    expect(wrong).toEqual([]);
   });
 });

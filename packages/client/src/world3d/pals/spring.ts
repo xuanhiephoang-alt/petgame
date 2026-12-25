@@ -35,6 +35,8 @@ export interface TrailSpec {
 
 const LIMIT = 0.5, MAX_SPEED = 5;
 const now = new Vector3();
+/** Goes along with small values and bends off before LIMIT. */
+const soft = (v: number): number => LIMIT * Math.tanh(v / LIMIT);
 
 /**
  * A loose end: ear, tail, feeler, flame. It lags behind the movement of the
@@ -76,8 +78,7 @@ export class Trail {
     vz *= k;
     const [a, b, c] = this.spec.dir;
     // The turn that moves the free end by (vx, vy, vz): direction × displacement.
-    const clamp = (v: number): number => LIMIT * Math.tanh(v / LIMIT);
     this.skel.rot(this.spec.bone,
-      this.x.step(clamp(b * vz - c * vy), dt), this.y.step(clamp(c * vx - a * vz), dt), this.z.step(clamp(a * vy - b * vx), dt));
+      this.x.step(soft(b * vz - c * vy), dt), this.y.step(soft(c * vx - a * vz), dt), this.z.step(soft(a * vy - b * vx), dt));
   }
 }

@@ -2,10 +2,10 @@ import { Vector3, type BufferGeometry } from "three";
 import type { Skel } from "./skel.ts";
 
 /** Loose ends are soft: they may press into the ground by GIVE before they carry the body. */
-const LOOSE = /^(ear|arm|tail|top|fin|jaw|eye|wing)/, GIVE = 0.018;
+const LOOSE = /^(ear|arm|tail|top|fin|jaw|eye|wing)/, GIVE = 0.012;
 
-/** The outermost points of a body, each tied to the bone it follows most. `give`: how deep each may sink. */
-export interface Hull { bones: Uint8Array; points: Float32Array; give: Float32Array }
+/** The outermost points of a body, each with its four bones and their weights. `give`: how deep each may sink. */
+export interface Hull { bones: Uint8Array; weights: Float32Array; points: Float32Array; give: Float32Array }
 
 /** Picks, for every bone, its outermost point in 26 directions. */
 export function hullOf(geometry: BufferGeometry, names: string[]): Hull {
@@ -28,9 +28,12 @@ export function hullOf(geometry: BufferGeometry, names: string[]): Hull {
     }
   }
   const picked = [...new Map([...best.values()].map((b) => [b.vertex, b])).values()];
-  const hull: Hull = { bones: new Uint8Array(picked.length), points: new Float32Array(picked.length * 3), give: new Float32Array(picked.length) };
+  const hull: Hull = { bones: new Uint8Array(picked.length * 4), weights: new Float32Array(picked.length * 4), points: new Float32Array(picked.length * 3), give: new Float32Array(picked.length) };
   picked.forEach((b, i) => {
-    hull.bones[i] = b.bone;
+    for (let k = 0; k < 4; k++) {
+      hull.bones[i * 4 + k] = index.getComponent(b.vertex, k);
+      hull.weights[i * 4 + k] = weight.getComponent(b.vertex, k);
+    }
     hull.give[i] = LOOSE.test(names[b.bone]!) ? GIVE : 0;
     hull.points.set([at.getX(b.vertex), at.getY(b.vertex), at.getZ(b.vertex)], i * 3);
   });
@@ -41,10 +44,13 @@ const p = new Vector3();
 /** Height of the lowest hull point in the pose of the last `skel.update()`. */
 export function lowestOf(hull: Hull, skel: Skel): number {
   let low = Infinity;
-  for (let i = 0; i < hull.bones.length; i++) {
-    const bone = hull.bones[i]!;
-    p.fromArray(hull.points, i * 3).sub(skel.joints[bone]!.at).applyMatrix4(skel.frames[bone]!);
-    low = Math.min(low, p.y + hull.give[i]!);
+  for (let i = 0; i < hull.give.length; i++) {
+    let y = hull.give[i]!;
+    for (let k = i * 4; k < i * 4 + 4; k++) {
+      const share = hull.weights[k]!, bone = hull.bones[k]!;
+      if (share > 0) y += share * p.fromArray(hull.points, i * 3).sub(skel.joints[bone]!.at).applyMatrix4(skel.frames[bone]!).y;
+    }
+    low = Math.min(low, y);
   }
   return low;
 }

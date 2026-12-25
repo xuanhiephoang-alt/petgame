@@ -16,7 +16,7 @@ const TREES: Record<Plan, [string, string][]> = {
   ],
   frog: [
     ["chest", "hips"], ["head", "chest"], ["throat", "head"], ["jaw", "head"], ["eye*", "head"], ["collar", "chest"], ["top1", "head"], ["top2", "top1"],
-    ["arm*", "chest"], ["leg*1", "hips"], ["leg*2", "leg*1"],
+    ["arm*", "chest"], ["hand*", "arm*"], ["leg*1", "hips"], ["leg*2", "leg*1"],
   ],
   lizard: [
     ["spine", "hips"], ["chest", "spine"], ["neck", "chest"], ["head", "neck"], ["jaw", "head"], ["eye*", "head"],
@@ -30,7 +30,7 @@ const TREES: Record<Plan, [string, string][]> = {
   ],
   crab: [
     ["jaw", "hips"], ["stalk*", "hips"], ["eye*", "stalk*"], ["claw*1", "hips"], ["claw*2", "claw*1"], ["claw*3", "claw*2"],
-    ["leg*1", "hips"], ["leg*2", "hips"], ["leg*3", "hips"], ["top1", "hips"],
+    ["legF*1", "hips"], ["legF*2", "legF*1"], ["legM*1", "hips"], ["legM*2", "legM*1"], ["legB*1", "hips"], ["legB*2", "legB*1"], ["top1", "hips"],
   ],
 };
 

@@ -6,7 +6,7 @@ import { skeleton } from "./plans.ts";
 const { ellipsoid, roundCone, flame, tube, sphere } = prim;
 
 const YELLOW = seen("#fde07c"), HONEY = seen("#f6c45c"), PALE = seen("#fcf0bb"), PALE_LOW = seen("#f3dfa0");
-const PINK = seen("#f7b8a8"), PINK_DEEP = seen("#eb9a8e"), BROWN = seen("#7f5d3b"), WHITE = seen("#fbf6f0"), LINE = seen("#6b4030"), BLUSH = seen("#f7a99c");
+const PINK = seen("#f7b8a8"), PINK_DEEP = seen("#eb9a8e"), BROWN = seen("#6c4a2c"), WHITE = seen("#fbf6f0"), LINE = seen("#6b4030");
 
 // Head: a pear lying down, cheeks far wider than the crown, with a short snout.
 const crown = ellipsoid([0, 0.68, 0.005], [0.188, 0.19, 0.208]);
@@ -17,12 +17,12 @@ const brows = op.mirrorX(ellipsoid([0.098, 0.672, 0.082], [0.1, 0.095, 0.118]));
 const headShape = op.smoothUnion(0.1, crown, cheeks, brows, snout);
 
 // Ears: big round bowls that look forward and a little outward.
-const EAR_AT: Vec3 = [0.278, 0.84, -0.045], EAR_TURN: Vec3 = [-0.24, 0.66, 0];
+const EAR_AT: Vec3 = [0.288, 0.838, -0.045], EAR_TURN: Vec3 = [-0.2, 0.46, 0];
 const earLocal = (f: Sdf): Sdf => op.translate(op.rotate(f, EAR_TURN), EAR_AT);
-const bowl = earLocal(op.smoothSubtract(ellipsoid([0, 0, 0], [0.172, 0.16, 0.046]), ellipsoid([0.004, 0.002, 0.058], [0.152, 0.14, 0.07]), 0.014));
-const inner = earLocal(ellipsoid([0.004, 0.002, 0.058], [0.14, 0.129, 0.078]));
+const bowl = earLocal(op.smoothSubtract(ellipsoid([0, 0, 0], [0.178, 0.174, 0.046]), ellipsoid([0.004, 0.002, 0.058], [0.157, 0.153, 0.07]), 0.014));
+const inner = earLocal(ellipsoid([0.004, 0.002, 0.058], [0.145, 0.142, 0.078]));
 // The fold where the rim curls into the head.
-const earRoot = roundCone([0.13, 0.74, -0.03], [0.2, 0.785, -0.03], 0.058, 0.038);
+const earRoot = op.smoothUnion(0.04, roundCone([0.12, 0.735, -0.035], [0.225, 0.8, -0.055], 0.075, 0.038), roundCone([0.13, 0.68, -0.05], [0.21, 0.775, -0.06], 0.055, 0.03));
 const earShape = op.smoothUnion(0.035, bowl, earRoot);
 
 const belly = ellipsoid([0, 0.205, -0.01], [0.198, 0.155, 0.176]);
@@ -56,6 +56,12 @@ const tuft = op.smoothUnion(0.018,
   lock([-0.034, 0.85, 0.115], [-0.05, 0.785, 0.176], 0.03, [-0.004, 0.012, 0.018]),
   lock([0.042, 0.85, 0.11], [0.066, 0.8, 0.158], 0.026, [0.006, 0.01, 0.014]));
 
+// Cheek fluff: two locks of cream fur on each side, where other mice blush.
+const fluff = op.mirrorX(op.smoothUnion(0.016,
+  lock([0.196, 0.56, 0.085], [0.284, 0.562, -0.012], 0.032, [0.012, -0.006, 0]),
+  lock([0.196, 0.53, 0.085], [0.29, 0.506, 0.0], 0.034, [0.012, -0.01, 0]),
+  lock([0.18, 0.502, 0.09], [0.25, 0.452, 0.025], 0.03, [0.01, -0.008, 0])));
+
 const orb = sphere([0.024, 0.315, -0.462], 0.056);
 
 /** A brush stroke seen from behind: a lens between two heights, `bow` bends it sideways. */
@@ -66,16 +72,9 @@ const stripe = (x: number, top: number, bottom: number, half: number, bow = 0): 
   const across = Math.abs(px - x - bow * t * t) - w;
   return Math.max(across, t < 0 ? -t * (top - bottom) : t > 1.12 ? (t - 1.12) * (top - bottom) : -1);
 };
-/** Bands that come round the sides of the head and back, pointed at their front ends. */
-const band = (y: number, half: number, from: number, to: number, clear = 0.075): Sdf => (px, py, pz) => {
-  const t = (pz - from) / (to - from);
-  const w = half * Math.sqrt(Math.max(0, 1 - Math.max(0, t))) * smoothstep(clear, clear * 2, Math.abs(px));
-  return Math.max(Math.abs(py - y - 0.02 * Math.max(0, t)) - w, t > 1 ? (t - 1) * (to - from) : -1);
-};
-const headStripes = op.union(stripe(0, 0.9, 0.62, 0.032), op.mirrorX(stripe(0.088, 0.87, 0.685, 0.022, 0.012)));
+// Two stripes, no more: from the crown down the back of the head, and on down the back.
+const headStripes = op.mirrorX(stripe(0.06, 0.875, 0.5, 0.025, 0.014));
 const backStripes = op.mirrorX(stripe(0.047, 0.43, 0.165, 0.021, 0));
-const sideBands = op.mirrorX(op.union(band(0.585, 0.022, -0.2, -0.105), band(0.67, 0.022, -0.2, -0.1)));
-const flankBands = op.mirrorX(op.union(band(0.335, 0.017, -0.16, -0.035, 0.066), band(0.255, 0.018, -0.17, -0.03, 0.07)));
 
 const body = op.smoothUnion(0.03, trunk, op.mirrorX(shank));
 const front = withBounds(op.smoothUnion(0.05, ellipsoid([0, 0.235, 0.14], [0.138, 0.185, 0.12]), ellipsoid([0, 0.4, 0.12], [0.1, 0.09, 0.09])), { min: [-1, 0, 0], max: [1, 1, 1] });
@@ -92,13 +91,11 @@ const coat = coats((p) => mix(HONEY, YELLOW, arms(...p) < 0.004 ? smoothstep(0.1
   { where: bellyFront, paint: shade(PALE, PALE_LOW, 0.05, 0.2) },
   { where: on(onHead, muzzle), paint: shade(PALE, PALE_LOW, 0.42, 0.5) },
   { where: on(onHead, headStripes), paint: BROWN },
-  { where: on(onHead, sideBands), paint: BROWN },
   { where: on(onTrunk, backStripes), paint: BROWN },
-  { where: on(onTrunk, flankBands), paint: BROWN },
+  { where: region(fluff, ears), paint: (p) => mix(PALE, WHITE, smoothstep(0.215, 0.275, Math.abs(p[0]))), soft: 0.02 },
   { where: region(feet, body, tail), paint: shade(seen("#f6b59c"), PINK_DEEP, 0, 0.05) },
   { where: earInside, paint: (p) => mix(PINK, PINK_DEEP, smoothstep(0.3, 0.16, Math.abs(p[0])) * 0.8) },
   { where: region(tuft, headShape, ears), paint: shade(WHITE, seen("#e4dce2"), 0.76, 0.86) },
-  { where: op.mirrorX(ellipsoid([0.188, 0.527, 0.17], [0.05, 0.028, 0.08])), paint: BLUSH, cover: 0.85 },
   { where: (x, y, z) => nose(x, y, z) - 0.001, paint: PINK_DEEP },
 ]);
 
@@ -107,7 +104,7 @@ export const voltmouse: PalModel = {
   plan: "biped",
   radius: 0.23,
   eye: {
-    top: "#35170f", bottom: "#a8622f", ring: "#2a110c", pupil: "#150705", white: "#fffdf8", lash: "#35170f", lid: seenHex("#fadd78"),
+    top: "#40200f", bottom: "#b87238", ring: "#2a110c", pupil: "#150705", white: "#fffdf8", lash: "#35170f", lid: seenHex("#fadd78"),
     iris: [0.88, 0.95], inward: 0.04, aspect: 1, pupilSize: 0.55, line: 0.13,
   },
   palette: { coat: "#fadd78", belly: "#fbeeb2", ears: "#f2b6a3" },
@@ -130,7 +127,7 @@ export const voltmouse: PalModel = {
           part("belly", belly, { bone: "hips" }),
           part("shoulders", shoulders, { bone: "chest", blend: 0.1 }),
           ...pair("shank", shank, { bone: "leg*1", blend: 0.03, tau: 0.025 }),
-          ...pair("foot", foot, { bone: "leg*2", blend: 0.022, tau: 0.02 }),
+          ...pair("foot", foot, { bone: "leg*2", blend: 0.022, tau: 0.02, grip: 0.03 }),
           part("tail1", tailPiece(0, 7), { bone: "tail1", blend: 0.03, tau: 0.03 }),
           part("tail2", tailPiece(7, 13), { bone: "tail2" }),
           part("tail3", tailPiece(13, 19), { bone: "tail3" }),
@@ -139,6 +136,7 @@ export const voltmouse: PalModel = {
           ...pair("arm", arm, { bone: "arm", blend: 0.016, tau: 0.014 }),
           part("nose", nose, { bone: "head", blend: 0.006 }),
           ...pair("ear", earShape, { bone: "ear", blend: 0.022, tau: 0.03 }),
+          part("fluff", fluff, { bone: "head", blend: 0.012 }),
           part("tuft", tuft, { bone: "top1", blend: 0.008, tau: 0.03 }),
           part("tuftTip", sphere([0.008, 0.94, 0.055], 0.012), { bone: "top2", blend: 0.01, tau: 0.04 }),
           part("floor", (_x, y) => y - 0.003, { carve: true, blend: 0.01, bounds: { min: [-1, -1, -1], max: [1, 0.04, 1] } }),

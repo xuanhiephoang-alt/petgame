@@ -13,6 +13,10 @@ export interface Part {
   rigid?: boolean;
   /** How far its bone's pull reaches into the neighbours (default 0.035). */
   tau?: number;
+  /** Feet: below this height it follows its bone completely, so that a sole stays flat on the ground. */
+  grip?: number;
+  /** Lies on the pieces around it (moss, warts) and moves with them instead of having a bone. */
+  lying?: boolean;
   /** Cut out of the pieces before it instead of added. */
   carve?: boolean;
 }
@@ -30,11 +34,16 @@ export interface Stroke {
   taper?: number;
   /** How much of it stands above the surface, in radii (default 0.35). */
   lift?: number;
+  /** The two free numbers of the material (Layer.surface). */
+  surface?: [number, number];
+  /** Too fine to show from far away: left out of the coarse mesh. */
+  near?: boolean;
 }
 
 /** Round patch that hugs the surface: an eye, an open mouth. */
 export interface Patch {
-  bone: string;
+  /** Bone that carries it; left out, it is skinned like the surface below it. */
+  bone?: string;
   /** Near the surface; the patch is dropped onto it along `facing`. */
   at: Vec3;
   /** Half width and half height. */
@@ -49,10 +58,14 @@ export interface Patch {
   outline?: (angle: number) => number;
   /** sRGB colour at (u, v), each -1..1. Unused by eyes. */
   color?: (u: number, v: number) => Vec3;
+  /** The two free numbers of the material (Layer.surface) on the patch. */
+  surface?: [number, number];
   /** Raises the whole patch, to lie over another one. */
   lift?: number;
   rings?: number;
   segments?: number;
+  /** Too fine to show from far away: left out of the coarse mesh. */
+  near?: boolean;
 }
 
 export interface Layer {
