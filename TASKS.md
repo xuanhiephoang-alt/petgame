@@ -14,12 +14,14 @@ Quyết định của người dùng: dựng lại trò chơi thành 3D, dữ li
 - [x] **D2.0. Gói và khung** cho phần 3D (8478153).
 - [x] **D2a. Tách phần vẽ** thành giao diện `WorldView`; bản 2D chạy qua nó, người chơi không thấy gì đổi (08b657c).
 - [x] **D3a. Công cụ dựng model SDF và 3 con mẫu** (Emberpup, Voltmouse, Bubbloon) (27f7a47).
-- [~] **D2b. Khung thế giới 3D** (Three.js, WebGL2): địa hình, nước, trời, ngày đêm, bóng đổ, camera, điều khiển; chạy bằng `?3d=1`.
+- [x] **D2b. Khung thế giới 3D** (Three.js, WebGL2): địa hình, nước, trời, ngày đêm, bóng đổ, camera, điều khiển; chạy bằng `?3d=1`. (`a5d693b`)
 - [x] **D3b. 10 loài còn lại và trùm**, đủ cử động, song song với D2b. Người dùng đã duyệt phong cách 3 con mẫu (2026-12-24). (`74f459b`)
-- [ ] **D2c. Cây cỏ, nét riêng từng vùng, đèn đêm.** Xong thì nhờ người dùng mở `?3d=1` trên điện thoại thật.
-- [ ] **D4a. Model người chơi** (đủ mọi kiểu tóc, quần áo, mũ, vũ khí đang có).
-- [ ] **D4b. Đồ vật** (trại, rương, lửa trại, bóng, bè) và trang trí đợt 2.
+- [~] **D2c. Cây cỏ, nét riêng từng vùng, đèn đêm.** Xong thì nhờ người dùng mở `?3d=1` trên điện thoại thật.
+- [~] **D4a. Model người chơi** (đủ mọi kiểu tóc, quần áo, mũ, vũ khí đang có).
+- [~] **D4b. Đồ vật** (trại, rương, lửa trại, bóng, bè) và trang trí đợt 2.
 - [ ] **D5. 30 chiêu, hiệu ứng, thời tiết, vòng ngắm, nhãn tên, chân dung thú** trong 3D.
+- [ ] **D5b. Vào game và mức hình 3D** (tìm thấy ở D2b): chia nhỏ việc dựng đất trời lúc vào game hoặc đưa vào worker (tác vụ dài nhất 1,4 giây); mục chọn mức hình trong cài đặt (`petgame:quality` mới có chỗ đọc); đừng hạ mức oan máy khoá 30 khung/giây; khi tự hạ mức thì đổi cả vật liệu thú, người đã có mặt; sửa `docs/design/3d.md` §2.2, §4.1 cho khớp code.
+- [ ] **D5c. Kiểm lần nhân vật nhảy 1282 px trong 0,4 giây ở vùng tuyết** (tester D2b gặp một lần ở bản 2D, thử lại 2 lần không gặp). Xác nhận là bị hạ rồi về trại, hay là lỗi vị trí.
 - [ ] **D6. Chuyển hẳn sang 3D và xoá đồ cũ:** bỏ PixiJS, ảnh 2D, code vẽ 2D, công cụ sprite, `sprites.html`; cập nhật e2e, `npm run shots`, CLAUDE.md, tài liệu; đóng các việc chỉ thuộc bản 2D.
 
 ## P1: Lỗi và lỗ hổng ảnh hưởng người chơi hoặc quy trình
