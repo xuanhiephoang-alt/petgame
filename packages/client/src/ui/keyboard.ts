@@ -50,6 +50,14 @@ export function refocus(el: HTMLElement): void {
   }
 }
 
+/** Keys that move the 3D camera. */
+const CAMERA_KEYS: ReadonlySet<string> = new Set(["z", "x", "v", "=", "+", "-"]);
+
+/** With Ctrl or Cmd held the camera's keys are the browser's own (page zoom, undo, cut, paste). `key`: in lower case. */
+export function browserShortcut(key: string, held: { ctrlKey: boolean; metaKey: boolean }): boolean {
+  return (held.ctrlKey || held.metaKey) && CAMERA_KEYS.has(key);
+}
+
 const STILL: Readonly<Vec2> = { x: 0, y: 0 };
 
 /**
@@ -99,6 +107,7 @@ export class Keyboard {
         return;
       }
       const key = e.key.toLowerCase();
+      if (browserShortcut(key, e)) return;
       ownKey(e);
       if (!e.repeat && actions[key]) actions[key]();
       this.held.add(key);
@@ -126,6 +135,11 @@ export class Keyboard {
     }
     s.focusByKeyboard = !!a && a === this.keyFocused;
     return worldKeysPaused(s);
+  }
+
+  /** Which way the camera's keys turn it: 1 (X, clockwise), -1 (Z) or 0. */
+  turn(): number {
+    return this.paused() ? 0 : (this.held.has("x") ? 1 : 0) - (this.held.has("z") ? 1 : 0);
   }
 
   direction(): Vec2 {

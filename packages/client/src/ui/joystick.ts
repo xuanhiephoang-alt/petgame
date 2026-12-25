@@ -16,7 +16,7 @@ export class Joystick {
   private originX = 0;
   private originY = 0;
 
-  constructor(private zone: HTMLElement) {
+  constructor(readonly zone: HTMLElement) {
     this.base = el("joystick-base");
     this.thumb = el("joystick-thumb");
     this.base.append(this.thumb);
@@ -52,7 +52,11 @@ export class Joystick {
   }
 
   private onUp(e: PointerEvent) {
-    if (e.pointerId !== this.touchId) return;
+    if (e.pointerId === this.touchId) this.cancel();
+  }
+
+  /** Lets the finger go: it does nothing more until it is lifted and put down again. */
+  cancel() {
     this.touchId = null;
     this.value.x = 0;
     this.value.y = 0;

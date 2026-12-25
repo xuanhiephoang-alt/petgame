@@ -386,7 +386,30 @@ Mười loài mới, `boss`, chỉnh lại ba con mẫu. Tổng 14 file 1,589 MB
 
 ## D4a (asset-manager)
 
-> Đang chỉnh dở sau P1 (mặt đã dựng bằng lưới đều, tay và cử động chưa làm). Model trong cây chạy được và trong trần, nhưng ảnh và số tam giác bên dưới là của bản P1.
+### Chỉnh sau P1
+
+- **Mặt:** dựng bằng lưới đều chiếu lên hình (`wrap.ts`) thay cho lưới chung, nên hàm và cằm tròn mịn, hết mảng phẳng. Tai nhỏ gọn hơn.
+- **Tay và bàn tay:** cũng lưới đều, ngón cái liền khối, hết cục. Gấu tay áo, băng màu người chơi và quai túi dựng cùng cách nên hết răng cưa. Túi hông trái giữ nguyên. Bỏ túi ngực bên phải vì quai che gần hết và làm nhăn quai.
+- **Kiếm:** cầm chếch ra sau, sang bên. Test mới: ở mọi cử động, và nửa giây sau đó, không điểm nào của kiếm chạm đất; tư thế cũ làm test hỏng.
+- **Cử động:** lướt, ném, ăn (cầm quả, cắn hai miếng), chặt (bổ từ trên xuống rồi nảy lại), nhặt tay không, trúng đòn, gục, trên bè, choáng.
+- **Miệng:** mở ngay dưới môi; trước đó chấm đen hiện phía trên môi (cùng kiểu lỗi với ripplefin).
+- **Cho coder:** `PersonMotion` có thêm `dizzy?: boolean` (không bắt buộc) cho choáng. Quả và sao mỗi thứ thêm một lệnh vẽ, chỉ trong lúc ăn hoặc choáng.
+- **Tam giác** (lod0 / lod1), cạnh trần trong bảng của `docs/design/3d-d4.md`:
+
+| Món | Nay | Trần trong bảng |
+|---|---|---|
+| Đầu, mặt, mắt | **1.622** / 279 | 1.200 / 280 |
+| Tóc rối | 1.778 / 394 | 1.800 / 400 |
+| Đồ kèm tay chân | 2.874 / 692 | 3.000 / 700 |
+| Kiếm | 560 / 150 | 600 / 160 |
+| Cả người, chưa có mũ | 6.834 / 1.515 | 7.000 / 1.700 |
+
+- **Cần sửa bảng một ô:** đầu lod0 từ 1.200 lên **1.650**. Lý do: mặt tròn mịn ở ảnh chân dung cần chừng đó. Mọi ô khác giờ khớp bảng, và test dùng đúng số của bảng (riêng ô này là 1.650), kiểm cả tổng người nặng nhất.
+- **Khi làm mũ:** cộng mũ 800 thì lod0 thành 7.634, vượt 7.000, nên phải bỏ khoảng 650 tam giác tóc nằm dưới mũ. Lod1 cộng mũ 200 thành 1.715, vượt 15.
+- **Dung lượng:** 112,3 kB. Dựng hai lần ra file giống hệt nhau.
+- **Ảnh:** `shots/models/player-p1.png`, `player-p1-pals.png` (chụp lại), `player-moves.png` (mới).
+
+### Mốc P1 (số tam giác và dung lượng dưới đây là của lúc đó)
 
 **P0: XONG.** Giao diện ở mục 5 của `docs/design/3d-d4.md` chạy được trong `packages/client/src/world3d/people/index.ts` (`loadPeople`, `restingPerson`, `createPersonRig`, `createItem`). Khi model chưa nạp được thì mọi người là hình tạm (`people/placeholder.ts`, chuyển từ `actors/player3d.ts`, có cả `gather`, `eat`). Coder ghép được từ đây; `player3d.ts` và `clayShapes.ts` tôi không sửa.
 
@@ -407,7 +430,7 @@ Mười loài mới, `boss`, chỉnh lại ba con mẫu. Tổng 14 file 1,589 MB
 - **Tam giác** (lod0 / lod1): đầu 1.461 / 294, tóc 1.927 / 423, đồ 2.998 / 774, kiếm 560 / 150; cả người **6.946 / 1.641** (trần 7.000 / 1.700). Hai lệnh vẽ, chưa kể bóng. 122 kB.
 - **Lệch với bảng của thiết kế:** đầu, tóc vượt phần riêng (1.200, 1.800) và đồ ở lod1 vượt 700, bù bằng món khác; tổng vẫn trong trần. Khi có mũ (≤ 800) phải bỏ bớt tóc dưới mũ như luật `tuck`.
 - **Đã kiểm:** `npm run typecheck` sạch; vitest `people`, `pals`, `tools/models` qua hết. Test mới: ba màu nhuộm không lẫn, tóc đen đủ ba sắc, 14 cử động × tay không/kiếm không chìm đất, chân trụ trượt < 0,02, lưỡi kiếm tới trước mặt trong 0,12 giây và luân phiên hai chiều, thay đồ 50 lần không giữ geometry cũ, id lạ và NaN. Chưa chạy: `npm test` cả repo, build, e2e, shots.
-- **Còn đơn giản, làm ở P5:** `gather` dùng động tác chém (chưa nảy lại), `raft` chưa có bè.
+- **Còn lại cho P5:** `raft` chưa có bè.
 - **Chờ mở khoá `lib` (không chặn việc gì):** chưa có `Layer.dye`/`_DYE`; tạm ghi màu nhuộm bằng kênh màu thuần (đỏ = da, xanh lá = tóc, xanh dương = màu người chơi, xem `tools/models/people/dye.ts`). Cách này chạy tốt nên có thể giữ luôn. `build.ts` chung chưa có `--set people`.
 - **Cần quyết:** bản 2D đeo túi bên hông **phải**, thiết kế ghi hông **trái**; tôi theo thiết kế vì tay phải cầm kiếm.
 
@@ -585,3 +608,26 @@ Mười loài mới, `boss`, chỉnh lại ba con mẫu. Tổng 14 file 1,589 MB
   - `tools/models/lib/`: `build.ts`, `details.ts`, `glb.ts`, `paint.ts`, `sdf.ts`, `simplify.ts`, `skin.ts`, `types.ts`
   - `tools/models/pals/` (cả thư mục, 22 file đổi)
 - Không thuộc D3b: `docs/architecture.md` (D2b), `tools/models/nature/`, `assets/models/nature/`, `tools/models/people/`, `world3d/people/`, `assets/models/people/`, `people.html`.
+
+### Kiểm thử D2b vòng 2: PASS
+- typecheck ✓   build ✓   e2e ✓ (109/109, 10,8 phút, một lượt, không chập chờn; thêm 2 test mới, chạy riêng 2 lượt đều qua)   photo3d (không chạy)
+- test: 1381/1383 ở lượt cuối. Hai test hỏng đều thuộc D4b đang làm dở, không tính cho D2b: `tools/models/items/items.test.ts` (`raft lod1: expected 244 to be less than or equal to 220`; `camp3: 1.62 -0.05 -1.72 is off the floor`). Lượt đầu hỏng 2 test `people` của D4a, nay đã qua.
+- Kiểm lại lỗi vòng 1:
+  - [x] Thẻ "Mất hình": mất 6,5 giây thì hiện, trả hình thì tắt. Mất hình rồi đứt mạng: hiện "Đang kết nối lại…"; trả hình lúc còn đứt mạng thì thẻ mạng vẫn còn, nối lại xong mới tắt.
+  - [x] Quay ngược khi thả phím: đi 250, 500, 1000 ms, mỗi mốc 6 lần, 2D và 3D, nối thẳng và trễ khứ hồi 80 ms: 0/72 lần (vòng 1 tới 6/6). Đánh không mục tiêu khoảng 90 ms sau khi thả phím: 72 cú, 0 cú sai hướng. Lướt khi đứng yên sau đó: 0 lần sai hướng.
+  - [x] Quả lơ lửng: 30 bụi, xem từ 19 chỗ, 125 chùm quả hiện, không chùm nào thiếu bụi. Cả 30 bụi đều chín, chưa thử bụi vừa hái trong game.
+- Hướng mặt:
+  - [x] 2D: đi, lướt, dừng ở 4 hướng chính lệch 0°, người chơi khác thấy cũng 0°. Đi chéo lệch 45° vì sprite chỉ có 4 hướng. Bị cây chặn vẫn nhìn theo phím. Đánh thú ở sau lưng thì quay đúng về con thú.
+  - [x] 3D: đi, lướt 8 hướng lệch 0°, người khác thấy lệch tối đa 1° (đứng yên: tối đa 6°).
+- Hình:
+  - [x] 14 cảnh `shots3d` (mức `medium`, `shots/d2b-r2`) chụp được hết. Đã mở 7: rừng, núi lửa đêm, trại đêm, sa mạc, điện thoại dọc, chân trời thấp, đầm lầy đêm; không thấy lỗi hình. Chưa mở 7 cảnh còn lại.
+  - [x] 2D `world,labels` so với `d2a-check`: lệch sprite nền 0. `volcano-night` không chụp được ở lượt đầu (`threat scorchtail 200 near the spot for 30 s`), chụp lại thì được. Chỉ so số, không mở ảnh 2D.
+- Ghi chú, không chặn:
+  - 3D: đi chéo mà thả hai phím lệch nhau một chút thì mặt quay theo phím thả sau (lệch 45°, gặp 2/4 lần). Đúng theo luật "quay theo phím", người chơi có thể để ý.
+  - Một lần ở vùng tuyết (2850, 1188), bản 2D, nhân vật dời 1282 px trong 0,4 giây. Thử lại 2 lần không gặp. Nghi bị thú đầu đàn gần đó hạ rồi về trại, nhưng lần đó không ghi máu nên chưa chắc.
+  - Chưa thử trên GPU thật và điện thoại thật.
+- Test đã thêm: 2 test (2D, 3D) trong `tests/e2e/world3dControls.spec.ts`: đấm không mục tiêu và lướt ngay sau khi thả phím, 4 hướng. Chạy trên bản build vòng 1 thì cả hai hỏng (`punch after d`, nhận -1), nên có canh được lỗi cũ.
+
+## D4b (asset-manager)
+
+Tạm dừng ngày 2026-12-25 để làm nốt D4a (người dùng đã duyệt nhân vật). Đã có: `tools/models/items/**` (9 model, `items.glb` khoảng 155 kB, trong trần tam giác), `world3d/items/index.ts` (`loadItems`, `itemShape`, `itemParts`, `itemMaterial`), `world3d/look/flame.ts`, test, đã soi 5 vòng. Còn lại: xem kết quả test mới viết, một vòng soi cuối (rương mở, cỡ game), ảnh `shots/models/props.png`, ghi chú cho coder.

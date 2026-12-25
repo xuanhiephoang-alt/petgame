@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { focusByKeyboard, worldKeysPaused } from "./keyboard.ts";
+import { browserShortcut, focusByKeyboard, worldKeysPaused } from "./keyboard.ts";
+
+describe("browserShortcut", () => {
+  it("leaves the camera's keys to the browser while Ctrl or Cmd is held, and only those", () => {
+    for (const key of ["z", "x", "v", "=", "+", "-"]) {
+      expect(browserShortcut(key, { ctrlKey: true, metaKey: false })).toBe(true);
+      expect(browserShortcut(key, { ctrlKey: false, metaKey: true })).toBe(true);
+      expect(browserShortcut(key, { ctrlKey: false, metaKey: false })).toBe(false);
+    }
+    expect(browserShortcut("w", { ctrlKey: true, metaKey: false })).toBe(false);
+  });
+});
 
 describe("worldKeysPaused", () => {
   it("pauses in an open dialog whatever the focus", () => {

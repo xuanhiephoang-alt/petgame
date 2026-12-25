@@ -1,0 +1,194 @@
+{
+  "Tree_1_A": {
+    "kind": "round",
+    "tris": [
+      1180,
+      314
+    ],
+    "height": 3.5
+  },
+  "Tree_1_B": {
+    "kind": "round",
+    "tris": [
+      1179,
+      315
+    ],
+    "height": 3.375
+  },
+  "Tree_2_A": {
+    "kind": "round",
+    "tris": [
+      1178,
+      314
+    ],
+    "height": 4
+  },
+  "Tree_2_C": {
+    "kind": "round",
+    "tris": [
+      1179,
+      315
+    ],
+    "height": 3.875
+  },
+  "Tree_3_A": {
+    "kind": "round",
+    "tris": [
+      1180,
+      314
+    ],
+    "height": 3.625
+  },
+  "Tree_7_A": {
+    "kind": "round",
+    "tris": [
+      1179,
+      315
+    ],
+    "height": 3.75
+  },
+  "Tree_4_A": {
+    "kind": "pine",
+    "tris": [
+      1143,
+      314
+    ],
+    "height": 3.188
+  },
+  "Tree_4_B": {
+    "kind": "pine",
+    "tris": [
+      1172,
+      312
+    ],
+    "height": 3.688
+  },
+  "Tree_5_A": {
+    "kind": "pine",
+    "tris": [
+      1176,
+      314
+    ],
+    "height": 3.813
+  },
+  "Tree_6_A": {
+    "kind": "pine",
+    "tris": [
+      1146,
+      312
+    ],
+    "height": 3
+  },
+  "Palm": {
+    "kind": "palm",
+    "tris": [
+      1116,
+      288
+    ],
+    "height": 4.125
+  },
+  "Cactus": {
+    "kind": "cactus",
+    "tris": [
+      899,
+      236
+    ],
+    "height": 1.813
+  },
+  "Bush_1_A": {
+    "kind": "bush",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.938
+  },
+  "Bush_1_C": {
+    "kind": "bush",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 1
+  },
+  "Berries": {
+    "kind": "berries",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.957
+  },
+  "Bush_2_A": {
+    "kind": "bush",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 1.063
+  },
+  "Bush_2_C": {
+    "kind": "bush",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 1
+  },
+  "Bush_4_A": {
+    "kind": "bush",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.813
+  },
+  "Rock_1_A": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.531
+  },
+  "Rock_1_E": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.938
+  },
+  "Rock_2_A": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.344
+  },
+  "Rock_3_A": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.781
+  },
+  "Rock_3_E": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 1
+  },
+  "Rock_5_A": {
+    "kind": "rock",
+    "tris": [
+      440,
+      118
+    ],
+    "height": 0.281
+  }
+}

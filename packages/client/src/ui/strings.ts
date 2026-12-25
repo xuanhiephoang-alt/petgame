@@ -72,6 +72,10 @@ export const CONNECTION_TEXT = {
     title: "Server đang khởi động lại",
     detail: "Thú, đồ và trại của bạn đã được lưu. Chờ một lát rồi về sảnh để vào lại.",
   },
+  picture: {
+    title: "Mất hình",
+    detail: "Máy vừa thu lại phần vẽ của game. Về sảnh để vào lại, thú và đồ của bạn vẫn còn nguyên.",
+  },
   left: {
     title: "Bạn đã rời thế giới",
     detail: "Về sảnh để vào chơi lại.",
@@ -104,6 +108,9 @@ export const HUD_TEXT = {
   plainBallShort: "⚪ Thường",
   /** Key help line of the desktop status panel. */
   keyHelp: "WASD/↑↓←→ đi • Space đánh (cả chặt cây, đập đá) • Shift lướt né • 1-3 thú dùng chiêu • E ném • R bóng • H ăn • Q thú • B trại • C chế tạo • T tủ đồ • N bản đồ • M âm thanh",
+  /** More key help, and the same for touch, where the camera can be turned. */
+  cameraKeyHelp: " • Z/X xoay góc nhìn • V về hướng bắc • lăn chuột gần, xa",
+  cameraTouchHelp: "Kéo nửa phải để xoay, chụm hai ngón để gần, xa",
   /** Markup kept as it is: `<br>` ends the counts line and the help line. */
   statusLines: (players: number, captured: number, items: string, help: string) =>
     `Người chơi: ${players}/${MAX_PLAYERS} &nbsp; Thú: ${captured} &nbsp; ${items}<br>${help}<br>`,

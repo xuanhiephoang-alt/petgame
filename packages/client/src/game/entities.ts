@@ -64,12 +64,12 @@ export abstract class Actor implements ActorView {
     this.root.alpha = this.ground.alpha = alpha;
   }
 
-  /** Moves to the displayed position and turns to face the motion. */
-  place(prev: Vec2, dt: number) {
+  /** Moves to the displayed position and, unless `turns` is false, turns to face the motion. */
+  place(prev: Vec2, dt: number, turns = true) {
     const dx = this.pos.x - prev.x, dy = this.pos.y - prev.y;
     const speed = dt > 0 ? Math.hypot(dx, dy) / dt : 0;
     this.speed += (speed - this.speed) * Math.min(1, dt * 12);
-    if (speed > WALK_THRESHOLD) this.face(dx, dy);
+    if (turns && speed > WALK_THRESHOLD) this.face(dx, dy);
     this.root.position.set(this.pos.x, this.pos.y);
     this.root.zIndex = this.pos.y;
     this.ground.position.set(this.pos.x, this.pos.y);

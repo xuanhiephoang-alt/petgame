@@ -27,6 +27,7 @@ import { QuestTracker } from "../ui/quests.ts";
 import type { ActorView, CampView, ChestView, FrameContext, PalView, PlayerView, WorldView } from "../view/types.ts";
 import { Labels, type Tag } from "./labels.ts";
 import { CAMERA_LEAD_PX } from "./labelLayout.ts";
+import { ownFacing } from "./facing.ts";
 import { SkillCasts } from "./skillCasts.ts";
 import { ServerEvents } from "./serverEvents.ts";
 import { Controls } from "./controls.ts";
@@ -263,7 +264,7 @@ export class Game {
     const dt = delta / 1000;
 
     // With the connection down the player stands still, as the server holds them; the held keys count again once it is back.
-    const input = this.watch.online ? this.controls.readInput() : STILL;
+    const input = this.watch.online ? this.controls.walkInput(now) : STILL;
     if (this.watch.online && (input.x !== this.lastSentInput.x || input.y !== this.lastSentInput.y)) {
       this.send(ClientMessage.Input, input);
       this.lastSentInput = input;
@@ -271,8 +272,11 @@ export class Game {
 
     const lerp = 1 - Math.pow(0.001, dt);
     this.players.forEach(({ actor }, sessionId) => {
+      const mine = sessionId === this.room.sessionId;
       const prev = { x: actor.pos.x, y: actor.pos.y };
-      if (sessionId === this.room.sessionId) {
+      if (mine) {
+        const facing = ownFacing(input, this.dashing);
+        if (facing) actor.face(facing.x, facing.y);
         // Client-side prediction (dashes too), gently corrected toward the server.
         const raft = (this.room.state.players.get(sessionId)?.raft ?? 0) > 0;
         const step = stepWithDash(actor.pos, input, delta, this.dashing, this.obstacles, { terrain: this.terrain, canSail: raft });
@@ -285,13 +289,11 @@ export class Game {
           x: predicted.x + (actor.server.x - predicted.x) * 0.05,
           y: predicted.y + (actor.server.y - predicted.y) * 0.05,
         };
-        // Face the stick or keys even when blocked.
-        if (input.x !== 0 || input.y !== 0) actor.face(input.x, input.y);
       } else {
         actor.pos.x += (actor.server.x - actor.pos.x) * lerp;
         actor.pos.y += (actor.server.y - actor.pos.y) * lerp;
       }
-      actor.place(prev, dt);
+      actor.place(prev, dt, !mine);
       actor.atSea = isSea(this.terrain, actor.pos.x, actor.pos.y);
       actor.update(dt);
       if (actor.takeStep() && !actor.atSea && this.nearMe(actor.pos, 700)) this.effects.dust(actor.pos, 0.7);

@@ -73,13 +73,9 @@ const world = loadWorldView();
 // A download that failed is told when the player enters (`enter` waits for it), not as an unhandled error in the lobby.
 world.catch(() => {});
 
-/**
- * Loads what draws the world, with its pictures: the 3D client when the address says `?3d=1`, else the 2D one. The 3D
- * client is found by its file, so until there is one `?3d=1` plays in 2D too.
- */
+/** Loads what draws the world, with its pictures or models: the 3D client when the address says `?3d=1`, else the 2D one. */
 async function loadWorldView(): Promise<WorldView> {
-  const world3d = import.meta.glob<{ createWorld3d: () => WorldView }>("./world3d/index.ts")["./world3d/index.ts"];
-  if (world3d && new URLSearchParams(location.search).get("3d") === "1") return (await world3d()).createWorld3d();
+  if (new URLSearchParams(location.search).get("3d") === "1") return (await import("./world3d/index.ts")).createWorld3d();
   const { createWorld2d, loadAssets2d } = await import("./game/view2d.ts");
   const [assets] = await Promise.all([loadAssets2d(), dollArt]);
   return createWorld2d(assets);
@@ -385,6 +381,8 @@ async function startGame(joined: Joined, view: WorldView) {
   // It may have dropped while the pictures were still loading.
   if (!watch.online) react(watch.status);
 
+  view.onLost = () => overlay.setPictureLost(true);
+  view.onBack = () => overlay.setPictureLost(false);
   const game = await Game.create(container, room, view, watch);
   // The lobby covers the world while it is built and goes only once it is drawn (T42).
   lobby.remove();

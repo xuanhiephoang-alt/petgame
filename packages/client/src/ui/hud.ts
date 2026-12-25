@@ -57,6 +57,9 @@ export class Hud {
   private eatPercent = 0;
   private eatSecsShown = 0;
 
+  /** The key help also tells the camera's keys (where the camera can be turned). */
+  cameraKeys = false;
+
   constructor(
     parent: HTMLElement,
     private isTouch: boolean,
@@ -283,7 +286,7 @@ export class Hud {
       this.statusCounts.innerHTML = html;
       return;
     }
-    const help = HUD_TEXT.keyHelp;
+    const help = HUD_TEXT.keyHelp + (this.cameraKeys ? HUD_TEXT.cameraKeyHelp : "");
     const items = RESOURCES.map((r) => `${RESOURCE_INFO[r].icon} ${resources[r]}`).join(" &nbsp; ") + (gear ? ` &nbsp; ${gear}` : "");
     const html =
       HUD_TEXT.statusLines(players, captured, items, help) + HUD_TEXT.inviteLine(invite, escapeHtml(invite));

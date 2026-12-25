@@ -30,7 +30,10 @@ import { Minimap } from "../ui/minimap.ts";
 import { QuestTracker } from "../ui/quests.ts";
 import { lookOf, wornOf, wornIcons } from "./looks.ts";
 import type { Game } from "./Game.ts";
-import { GAME_TEXT } from "../ui/strings.ts";
+import { GAME_TEXT, HUD_TEXT } from "../ui/strings.ts";
+
+/** Set once the device was told how to turn the camera. */
+const CAMERA_HINT_KEY = "petgame:cameraHint";
 
 /**
  * Wires the DOM HUD (ui/) to the game: builds the panels, buttons and keys, and refreshes them from the synced state every frame.
@@ -82,6 +85,7 @@ export class HudBridge {
       equip: (slot, id) => this.game.send(ClientMessage.Equip, { slot, id }),
     }, { look: DEFAULT_LOOKS[0], worn: DEFAULT_WORN, wardrobe: STARTER_WARDROBE });
     // Only one panel open at a time.
+    const { camera } = this.game.view;
     const panels = [this.game.party, this.game.craft, this.game.wardrobe];
     for (const panel of panels) panel.onOpen = () => panels.forEach((other) => other !== panel && other.toggle(false));
     this.game.keyboard = new Keyboard({
@@ -97,11 +101,32 @@ export class HudBridge {
       "1": () => this.game.watch.online && this.game.skillBar.press(0),
       "2": () => this.game.watch.online && this.game.skillBar.press(1),
       "3": () => this.game.watch.online && this.game.skillBar.press(2),
+      ...(camera && {
+        v: () => camera.reset(),
+        "=": () => camera.zoom(1),
+        "+": () => camera.zoom(1),
+        "-": () => camera.zoom(-1),
+      }),
     }, {
       // The release dialog and the panels the keyboard is in keep the world's keys (see docs/design/hud.md).
       dialogOpen: () => this.game.party.dialogOpen,
       panels: panels.map((panel) => panel.element),
     });
+    camera?.bind({ turnKeys: () => this.game.keyboard.turn(), joystick: this.game.joystick });
+    if (camera) this.explainCamera(isTouch);
+  }
+
+  /** How to turn the camera: a line of the key help, or on a touch screen a tip, once per device. */
+  private explainCamera(isTouch: boolean) {
+    this.game.hud.cameraKeys = true;
+    if (!isTouch) return;
+    try {
+      if (localStorage.getItem(CAMERA_HINT_KEY)) return;
+      localStorage.setItem(CAMERA_HINT_KEY, "1");
+    } catch {
+      // Storage is blocked: told every time.
+    }
+    this.game.hud.showToast(HUD_TEXT.cameraTouchHelp, "low");
   }
 
   /** A tip shown once per session. */
@@ -186,7 +211,9 @@ export class HudBridge {
     const chests: Vec2[] = [];
     this.game.room.state.chests?.forEach((c) => chests.push({ x: c.x, y: c.y }));
     this.game.minimap.update({
-      me: self ? { ...self.pos, heading: Math.atan2(self.heading.x, self.heading.y) } : undefined,
+      me: self
+        ? { ...self.pos, heading: Math.atan2(self.heading.x, self.heading.y), view: this.game.view.camera && this.game.stage.yaw }
+        : undefined,
       players,
       base,
       boss,

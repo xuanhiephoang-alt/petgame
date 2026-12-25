@@ -264,6 +264,7 @@ export class StateSync {
 
   removeActor(entity: Named<ActorView>) {
     this.game.labels.remove(entity.tag);
+    this.game.trails.delete(entity.actor);
     entity.actor.destroy();
   }
 }

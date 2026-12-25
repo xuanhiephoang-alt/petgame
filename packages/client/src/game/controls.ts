@@ -15,12 +15,15 @@ import {
 } from "@petgame/shared";
 import type { Game, PalEntity } from "./Game.ts";
 import { GAME_TEXT } from "../ui/strings.ts";
+import { InputPace, cameraToWorld } from "../view/steer.ts";
 
 /**
  * What the local player does with keys, buttons and the stick: walk input, attack, dash, throw a ball, eat, switch balls.
  * Each sends an intent; the server decides.
  */
 export class Controls {
+  private readonly pace = new InputPace();
+
   constructor(private readonly game: Game) {}
 
   /** Eats a berry (key H or the Ăn button) once the button has recharged; the server checks again and decides. */
@@ -30,7 +33,8 @@ export class Controls {
     this.game.send(ClientMessage.Eat);
   }
 
-  readInput(): Vec2 {
+  /** What the keys or the stick say, on the screen: x right, y down. */
+  private readStick(): Vec2 {
     let { x, y } = this.game.keyboard.direction();
     if (this.game.joystick && (this.game.joystick.value.x !== 0 || this.game.joystick.value.y !== 0)) {
       x = this.game.joystick.value.x;
@@ -39,6 +43,22 @@ export class Controls {
     const n = normalizeInput({ x, y });
     // Round so tiny joystick jitter does not flood the server with messages.
     return { x: Math.round(n.x * 10) / 10, y: Math.round(n.y * 10) / 10 };
+  }
+
+  /** Where the keys or the stick lead on the server's axes, as the camera looks now. */
+  private readInput(): Vec2 {
+    const stick = this.readStick();
+    return cameraToWorld(stick.x, stick.y, this.game.stage.yaw, stick);
+  }
+
+  /** The walk of this frame: the one last sent while only the camera turns, until the next may be sent (InputPace). */
+  walkInput(now: number): Vec2 {
+    const { yaw } = this.game.stage, sent = this.game.lastSentInput;
+    const { x, y } = this.readStick();
+    const input = cameraToWorld(x, y, yaw, { x: 0, y: 0 });
+    if (yaw === 0) return input;
+    if (input.x === sent.x && input.y === sent.y) return sent;
+    return this.pace.due(x, y, now) ? input : sent;
   }
 
   /** Swings or shoots the weapon held (or punches), at the weapon's pace; the server decides the hit. */

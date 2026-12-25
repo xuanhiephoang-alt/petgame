@@ -2,7 +2,8 @@ import { REGION_INFO, WORLD_HEIGHT, WORLD_WIDTH, defaultWorld, terrainAt, type R
 import { MINIMAP_TEXT } from "./strings.ts";
 
 export interface MinimapMarkers {
-  me?: Vec2 & { heading: number };
+  /** `view`: which way the camera looks (rad, clockwise from north), where it can be turned. */
+  me?: Vec2 & { heading: number; view?: number };
   players: (Vec2 & { color: number })[];
   base?: Vec2;
   boss?: Vec2;
@@ -13,6 +14,8 @@ export interface MinimapMarkers {
 
 /** Background pixels per world pixel; the map is redrawn on top of a prerendered image. */
 const SCALE = 1 / 20;
+/** The fan showing which way the camera looks: its length (marker sizes) and half its angle (rad). */
+const VIEW_REACH = 6, VIEW_HALF_ANGLE = 0.55;
 const TERRAIN_COLORS: Record<TerrainKind, string> = {
   sea: "#2b7fb3", meadow: "#5d9b3e", snow: "#e8f1f8", desert: "#e2c27f", swamp: "#4f6232", volcano: "#4a3f3a", island: "#7bbf4e",
 };
@@ -102,9 +105,18 @@ export class Minimap {
     for (const p of markers.players) dot(c, p.x * SCALE, p.y * SCALE, r, `#${p.color.toString(16).padStart(6, "0")}`);
     if (markers.me) {
       // An arrow pointing where the player faces.
-      const { x, y, heading } = markers.me;
+      const { x, y, heading, view } = markers.me;
       c.save();
       c.translate(x * SCALE, y * SCALE);
+      if (view !== undefined) {
+        const ahead = view - Math.PI / 2;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, r * VIEW_REACH, ahead - VIEW_HALF_ANGLE, ahead + VIEW_HALF_ANGLE);
+        c.closePath();
+        c.fillStyle = "rgba(255,255,255,0.4)";
+        c.fill();
+      }
       c.rotate(-heading + Math.PI);
       c.beginPath();
       c.moveTo(0, -r * 2);

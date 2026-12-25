@@ -1,41 +1,37 @@
 PASS
-# REVIEW: D3b (10 loài còn lại, trùm, chỉnh 3 con mẫu, dáng cử động mới), vòng 3
+# REVIEW: D2b, thế giới 3D chơi được bằng `?3d=1`, vòng 2
 ## Kết luận
-Không còn lỗi phải sửa. Phần đổi từ vòng 2 đúng, gọn, có test; tester vòng 3 PASS.
+Hai lỗi của vòng 1 đã sửa đúng và có test. Thay đổi hướng mặt không làm sai hướng đánh, ném hay lướt gửi lên server ở bản 2D. Không còn lỗi phải sửa. Kết luận dựa trên đọc code và unit test: tôi chưa chạy lại hai lỗi trên trình duyệt, và e2e do tester quyết định.
 
 ## Lỗi phải sửa
-Không có.
+Không còn.
 
-## Phần đổi ở vòng 3
-- **ripplefin:** hết rách sườn khi giơ vây (`stomp`, `cheer`, `hurt`, `ko`, `jump`), bụng liền, miệng mở đúng dưới môi. Lỗi này đã có ở vòng 2 mà tôi bỏ sót vì không mở ảnh ripplefin; tester bắt được.
-- **mothlume:** model không đổi; `flyer.ts` thôi nghiêng người khi gục giữa lúc bay, nên đốm râu không chìm xuống đất.
-- **`eye.ts`, `glass.ts`:** `smoothstep` viết lại đúng thứ tự cận, tương đương bản cũ theo công thức. Test quét chỉ bắt được cận viết bằng số.
-- **Test độ giãn da:** kiểm đủ 14 con, hai LOD, 14 trong 16 cử động (bỏ `vanish`, `pop` vì đổi cỡ cả thân), ngưỡng 0,2 chiều cao. Tester đã xác nhận model cũ làm test hỏng. Không test nào bị nới.
-
-## Đã tự kiểm chứng (vòng 2)
-- **Lặp lại:** dựng lại 14 GLB và `index.json` từ mã nguồn hiện tại, giống từng byte. Tổng GLB 1,589 MB, dưới trần 1,6 MB.
-- **Test:** 277/277 qua ở `world3d/pals`, `world3d/look`, `tools/models`, `modelSheetLib`; `tsc` client và `tools/models` sạch. Chưa chạy cả bộ, e2e hay GPU thật.
-- **coralcrab:** vệt bóng tròn, sạch. Đầu chân nay gán đúng xương dưới, nên hết lún khi đi rồi trúng đòn.
-- **Cắt ngang cử động:** `vanish` nay cũng được nâng khỏi đất; test mới chạy đủ 14 con. `dt`, `actionT`, `windupAge` hỏng thành 0.
-- **Mắt:** `rest` và `glow` mặc định bằng 0, công thức trở về như cũ, nên mắt con khác không đổi.
-- **Cấp phát:** đã bỏ hàm tạm và ghép chuỗi ở `lizard`, `frog`, `spring`. Tay ếch đã được canh trượt.
-- **Số đo:** đã khai việc nới độ dò IoU kèm số theo mức cũ, và sửa lý do ΔE của bụng.
-
-## Bản quyền (so theo trí nhớ, không tra cứu)
-- **voltmouse:** đạt. Không còn vằn ngang và má hồng; hai sọc dọc, lông má kem, tai tròn và quả cầu xanh tạo nét riêng.
-- **boss:** đạt. Mắt hổ phách, mày đá, vương miện quặng, không còn gần Rhyhorn mắt đỏ.
-- Các con khác giữ nhận định vòng 1: không con nào là bản sao.
-
-## Nhận xét hình
-- **boss:** tiến bộ lớn nhất, dữ và oai đúng vai trùm. Nhìn từ trên, mày hơi giống mảng sơn sẫm.
-- **voltmouse:** gọn và đẹp hơn, lưng hết rối.
-- **mothlume:** thân ra lông, cổ sau dày; hết cảm giác váy rách.
-- **frostfang:** lông gáy thành lớp, hết vón cục. Đuôi vẫn còn cạnh gãy khi nhìn bên.
-- **coralcrab:** sạch. Khi cắn, chân sau kéo khá dài, chấp nhận được vì rất ngắn.
+## Đã kiểm ở vòng 2
+- **Thẻ "Mất hình"** (`world3d/pictureWatch.ts`, `ui/connection.ts`): trạng thái mạng và cờ mất hình giữ riêng, mỗi lần đổi đều tính lại thẻ từ cả hai.
+  - Mạng nối lại khi hình còn mất: thẻ chuyển sang "Mất hình". Hình trở lại khi mạng còn đứt: thẻ mạng vẫn ở lại.
+  - Chỉ đếm 5 giây khi trang đang hiện, đếm lại từ đầu khi quay về trang, không báo hai lần. `destroy()` gỡ hẹn giờ và listener.
+- **Quả lơ lửng** (`scenery3d.ts`): quả hiện khi bụi được vẽ và đã chín, đặt ở cả `choose()` và `setRipe()`. Test đi gần rồi đi xa.
+- **Hướng mặt** (`game/facing.ts`, `Game.ts`, `entities.ts`, `actors/motion.ts`):
+  - Đánh: tin `Attack` không mang hướng. `me.heading` chỉ dùng cho vệt chém và đường đạn vẽ ở client.
+  - Ném: tin `Throw` chỉ gửi `palId` và loại bóng, không phụ thuộc hướng mặt.
+  - Lướt: đang giữ phím thì hướng gửi lên lấy từ input như trước. Đứng yên thì lấy `me.heading`, nay là hướng đi cuối cùng thay vì hướng bị kéo ngược về phía server, nên đúng hơn trước.
+  - Người chơi khác và thú vẫn quay theo chuyển động như cũ.
+- **Việc nhỏ:** không còn `smoothstep` cận ngược trong file D2b; hạ mức thì cây đá đổi vật liệu và bản đồ bóng cũ được giải phóng; phím camera nhường Ctrl/Meta; `effects.dispose()` đã được gọi; `hang` và `shareDetail` hết `splice`, thứ tự gần xa vẫn đúng.
+- **Tự chạy:** `tsc -p packages/client` sạch; 215 test liên quan đạt (`game`, `ui`, `view`, `actors`, `pictureWatch`, `scenery3d`, `lights`).
+- **Chưa kiểm:** chạy lại trên trình duyệt (lệnh bị từ chối quyền, tôi không thử cách khác), e2e, GPU và điện thoại thật, ảnh chụp mới.
 
 ## Góp ý không bắt buộc
-- Lod1 của bogbloom còn vỡ mặt phẳng; đã thử một cách mà không khá hơn, để lại sau.
-- Mảng kem của scorchtail bị cắt vuông dưới gốc đuôi, chỉ rõ ở góc thấp.
-- Công thức `hop`, `tucked` còn lặp ở `quad`, `lizard`, `crab`, `frog`: nên đưa vào `common.ts`.
-- 3D §7.4 còn ghi trùm có vương miện vàng bo tròn và voltmouse có hai sọc theo bản vẽ cũ: cập nhật cho khớp.
-- **Báo D2:** chạy lại `npm run models:nature` bằng thư viện mới, rồi soi các bụi có hoa trắng. Bản dựng thử vòng 1 có một bông bị kéo thành gai.
+- Đòn đánh khi đứng yên sau khi đi chưa có test riêng cho hướng vệt chém (coder đã ghi).
+- Còn từ vòng 1, đã đưa vào việc theo sau:
+  - chia nhỏ việc dựng đất trời lúc vào game;
+  - thêm chỗ ghi `petgame:quality`;
+  - ngưỡng 22 ms hạ nhầm máy khoá 30 khung/giây;
+  - `docs/design/3d.md` §2.2, §4.1 lệch code.
+- Cho D2c: `sky-low` mức vừa ở vòng 1 đã 292 nghìn tam giác, trần 300 nghìn.
+
+## Nhận xét hình (từ vòng 1, `shots/d2b-4`, mức vừa)
+- **Đẹp:** nước, bờ biển, đường mòn, lửa trại, dung nham, sa mạc; `sky-low` thuyết phục nhất.
+- **Tán cây còn thô:** khối đa giác lớn, giống đá sơn xanh hơn là lá.
+- **Chấm lưới khi cây che người** trông như lỗi màn hình; ở `swamp`, `swamp-night`, `desert` còn phủ lên đầu nhân vật.
+- **`swamp`** chật, đường đi bị che; `swamp-night` quá tối ngoài vùng đèn.
+- `volcano-night`: sườn núi trơn, chiếm một phần ba khung; rêu xanh trên đá núi lửa sai vùng (việc D2c).

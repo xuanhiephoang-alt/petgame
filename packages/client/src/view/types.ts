@@ -17,6 +17,7 @@ export type Windup = "" | "bite" | "stomp" | "skill";
 export interface FrameLoop {
   readonly started: boolean;
   start(): void;
+  /** No frame after this one: called during a frame, that one is still drawn, so what stays on screen is whole. */
   stop(): void;
   add(fn: () => void): void;
   remove(fn: () => void): void;
@@ -44,6 +45,24 @@ export interface StageView {
   restingNameTop(actorHeight: number): number;
 }
 
+/** What turns the camera besides a drag on the canvas. */
+export interface CameraInputs {
+  /** Which way the turn keys held now turn it: -1, 0 or 1 (clockwise). */
+  turnKeys(): number;
+  /** The joystick, whose finger lets go when it turns out to be half of a pinch. */
+  joystick?: { readonly zone: HTMLElement; cancel(): void };
+}
+
+/** The camera as the player turns it. */
+export interface CameraView {
+  /** Starts listening, once the keys and the joystick exist. */
+  bind(inputs: CameraInputs): void;
+  /** Glides back to north and the usual distance. */
+  reset(): void;
+  /** One notch nearer (1) or farther (-1). */
+  zoom(notch: number): void;
+}
+
 /** Something that moves around the world, with its shadow and the rings under it. */
 export interface ActorView {
   /** Displayed position (interpolated or predicted). */
@@ -58,10 +77,10 @@ export interface ActorView {
   readonly root: { visible: boolean; alpha: number };
   /** Shows or hides all of it: body, shadow and rings. */
   show(visible: boolean): void;
-  /** How solid it is drawn (0..1). */
+  /** How solid it is drawn (0..1): a pal's body alone (its shadow stays under the ball), an explorer with the shadow. */
   fade(alpha: number): void;
-  /** Moves to the displayed position (it was at `prev` last frame) and turns to face the motion. */
-  place(prev: Vec2, dt: number): void;
+  /** Moves to the displayed position (it was at `prev` last frame) and turns to face the motion, unless `turns` is false. */
+  place(prev: Vec2, dt: number, turns?: boolean): void;
   /** Advances its animation. */
   update(dt: number): void;
   /** Turns toward a direction, or toward a point. */
@@ -229,6 +248,8 @@ export interface FrameContext {
 export interface WorldView {
   readonly kind: "2d" | "3d";
   readonly stage: StageView;
+  /** Only where the camera can be turned (3D). */
+  readonly camera?: CameraView;
   readonly effects: EffectsView;
   readonly skills: SkillView;
   readonly scenery: SceneryView;
@@ -246,6 +267,9 @@ export interface WorldView {
   update(frame: FrameContext): void;
   /** What the last frame took, for tests and the screenshot tools. */
   stats(): { objects: number; calls: number; triangles: number; quality: string };
+  /** Called when the browser took the picture away and does not give it back, and when it did after all. */
+  onLost?: () => void;
+  onBack?: () => void;
   /** Stops the loop and removes the canvas; safe on a half-done `init`. */
   destroy(): void;
 }
