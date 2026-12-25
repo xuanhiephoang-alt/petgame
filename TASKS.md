@@ -15,7 +15,7 @@ Quyết định của người dùng: dựng lại trò chơi thành 3D, dữ li
 - [x] **D2a. Tách phần vẽ** thành giao diện `WorldView`; bản 2D chạy qua nó, người chơi không thấy gì đổi (08b657c).
 - [x] **D3a. Công cụ dựng model SDF và 3 con mẫu** (Emberpup, Voltmouse, Bubbloon) (27f7a47).
 - [~] **D2b. Khung thế giới 3D** (Three.js, WebGL2): địa hình, nước, trời, ngày đêm, bóng đổ, camera, điều khiển; chạy bằng `?3d=1`.
-- [~] **D3b. 10 loài còn lại và trùm**, đủ cử động, song song với D2b. Người dùng đã duyệt phong cách 3 con mẫu (2026-12-24).
+- [x] **D3b. 10 loài còn lại và trùm**, đủ cử động, song song với D2b. Người dùng đã duyệt phong cách 3 con mẫu (2026-12-24). (`74f459b`)
 - [ ] **D2c. Cây cỏ, nét riêng từng vùng, đèn đêm.** Xong thì nhờ người dùng mở `?3d=1` trên điện thoại thật.
 - [ ] **D4a. Model người chơi** (đủ mọi kiểu tóc, quần áo, mũ, vũ khí đang có).
 - [ ] **D4b. Đồ vật** (trại, rương, lửa trại, bóng, bè) và trang trí đợt 2.
