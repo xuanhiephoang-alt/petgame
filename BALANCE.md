@@ -1,161 +1,211 @@
-# BALANCE: T58, Voltmouse đầu đàn đuổi 171 px/s, nhanh hơn người chơi (160)
+# BALANCE: T101 "Trại sống", thu nhập, giá công trình và nhịp chơi
 
-Số tính bằng script chỉ đọc, import thẳng `@petgame/shared`, nằm ở thư mục tạm của phiên (không thêm vào repo): `.../scratchpad/a.ts` (bảng tốc độ), `sim.ts` và `sim3.ts` (chạy thoát), `sim2.ts` và `sim4.ts` (đánh nhau). Mô phỏng bước 50 ms, địa hình trống, sao chép thứ tự xử lý của `GameRoom.tick` cho một thú đầu đàn (dây giới hạn, nhìn thấy 170 px, gồng cắn, chiêu thật của Voltmouse qua `inSkillArea`, `skillPower`, `skillTravelMs`). Mỗi ô 6000 lượt, hạt giống cố định.
+Số đo bằng script chỉ đọc import thẳng `packages/shared`, ở `/tmp/claude-0/s/327752083339/scratchpad/bal101/` (`a.mts` hiện trạng, `b.mts` khoảng cách nút và nhịp việc, `f.mts` mô phỏng nhịp chơi). Số có chữ "giả định" là ước lượng, cần chơi thử để chỉnh.
 
 ## Hiện trạng
 
-### Công thức và nguồn
+### Công thức trong code
 
-| Việc | Công thức | Nguồn |
-|---|---|---|
-| Tốc độ đuổi và về hang của thú đầu đàn | `species.speed * WILD_CHASE_SPEED_FACTOR` (1,8); không kẹp | `GameRoom.ts:794` (đuổi, dùng chung cho thú hung dữ, thú phòng thủ, đầu đàn, trùm), `:754` (về hang) |
-| Thú đầu đàn không bỏ chạy | `provoke` chỉ cho chạy khi `!pal.alpha`; trần `WILD_FLEE_SPEED_CAP` (96) không áp | `GameRoom.ts:1717-1720`, `combat.ts:34` |
-| Tìm kẻ địch | `ALPHA.sight` 170 px; giận 8 s (`WILD_AGGRO_MS`) kể từ lúc thấy hoặc bị đánh; hết giận mà người chơi còn trong 170 px thì giận lại ngay | `GameRoom.ts:1799-1814` |
-| Dây giới hạn | alpha cách hang hơn `ALPHA.leash` = 12 x 32 = **384 px** thì bỏ trận, về hang (không bao giờ quay lại đánh khi đang về), hồi 4%/s. Hang cách người chơi đứng ở giữa bản đồ 849 px (Voltmouse) | `alphas.ts:46`, `GameRoom.ts:747-760` |
-| Vùng dạo | `ALPHA.roam` 128 px quanh hang | `alphas.ts` |
-| Cắn | dừng cách mục tiêu 28 px (`0,7 x WILD_ATTACK_RANGE`); cắn khi trong 40 px, nghỉ 1200 ms tính từ lúc **bắt đầu** gồng; gồng 450 ms **đứng yên**; trúng nếu lúc đó mục tiêu còn trong 50 px | `GameRoom.ts:802-815`, `combat.ts:12-13,55-57` |
-| Chiêu | 8% mỗi tick, nghỉ 2,2 s; **nhắm vào chỗ mục tiêu đứng lúc bắt đầu gồng** (không đuổi theo, `homing: false`), đứng yên suốt lúc gồng | `GameRoom.ts:1656`, `startCast` |
-| Người chơi | 160 px/s; lướt 520 px/s x 170 ms = 88 px, hồi 900 ms (trung bình khi lướt liên tục 228 px/s); trên bè 144 | `constants.ts:16`, `movement.ts:6-13` |
+- Thú làm việc (`work.ts`, `crafting.ts`, `systems/movement.ts`): 1 đơn vị mỗi `max(3000, 10000 * 0.95^(cấp-1))` ms, nhân `campSpeed` = 1 / 0,85 / 0,70 theo cấp trại. Số chỗ 3 / 4 / 5. Mỗi đơn vị cho 2 XP. Kho không có trần.
+- Sản phẩm lấy kỹ năng đầu tiên khớp bảng `SKILL_OUTPUT`: gathering, kindling ra gỗ; mining, generating ra đá; planting, watering ra quả.
+- Tự khai thác (`gathering.ts`): cây 3 đòn, mọc lại 90 s; đá 4 đòn, 120 s; 1 đơn vị mỗi đòn (rìu, búa: 2). Bụi quả 2-4 quả, mọc lại 90 s, có 30 bụi, đều trong 1000 px quanh lửa trại. Bản đồ có 984 cây, 415 đá.
+- Vắng mặt (`offlineProduction`): tối đa 8 giờ, hiệu suất 0,5, trần 300 mỗi loại.
 
-### Tốc độ đuổi của mọi loài biết đuổi (x1,8) so với người chơi (160) và lướt (520 trong 170 ms)
+### Thu nhập mỗi phút khi thú làm (đơn vị/phút)
 
-| Loài | Tính khí | speed | Đuổi | / 160 | Ghi chú |
-|---|---|---|---|---|---|
-| **voltmouse đầu đàn** (cấp 15, máu 399) | đầu đàn | 95 | **171** | **1,07** | duy nhất vượt người chơi; lướt vẫn bỏ xa (tốc độ lướt 3,0x) |
-| scorchtail đầu đàn (cấp 20, máu 792) | đầu đàn | 85 | 153 | 0,96 | sát |
-| frostfang đầu đàn (cấp 19) | đầu đàn | 75 | 135 | 0,84 | |
-| coralcrab đầu đàn (cấp 22) | đầu đàn | 55 | 99 | 0,62 | |
-| cactoad đầu đàn (cấp 18) | đầu đàn | 45 | 81 | 0,51 | |
-| bogbloom đầu đàn (cấp 17) | đầu đàn | 40 | 72 | 0,45 | |
-| boulderhorn (trùm) | hung dữ | 45 | 81 | 0,51 | |
-| scorchtail, emberpup, frostfang, ripplefin, coralcrab, cactoad, pebblet thường | hung dữ/phòng thủ | 30-85 | 54-153 | 0,34-0,96 | không loài nào vượt 160 |
-| voltmouse, mothlume, leafkit, bubbloon, bogbloom thường | hiền | - | không đuổi (bỏ chạy, trần 96, T27) | - | |
-
-Vậy chỉ một con trong cả game vượt người chơi: Voltmouse đầu đàn ở đồng cỏ, và vượt 7% (hơn 11 px/s). Người chơi lướt (228 px/s trung bình) luôn bỏ xa mọi loài.
-
-### Thoát khỏi Voltmouse đầu đàn hiện nay
-
-Người chơi 100 HP, không giáp, cấp 3-5 (máu người chơi không tăng theo cấp). Thoát = chạy thẳng ra xa alpha, hướng ngẫu nhiên so với hang. "Phản ứng" là thời gian trước khi bắt đầu chạy. "Hiệu quả" là tỉ lệ tốc độ thực so với 160 (joystick cảm ứng, vòng qua cây).
-
-| Tình huống | Hiệu quả | Phản ứng | Có sát thương | Sát thương TB | Lớn nhất | Chết | Dây đứt sau (TB / p95) |
-|---|---|---|---|---|---|---|---|
-| Vừa vào tầm nhìn (cách 170 px) | 1,0 / 0,9 / 0,7 | 0-300 ms | **0%** | 0 | 0 | 0% | 2,7-3,0 s / 3,3-3,5 s |
-| Đang đánh giáp lá cà (cách 28 px), pha cắn ngẫu nhiên | 1,0 | 0 ms | 3,9% | 0,4 | 11 | 0% | 3,1 s / 3,7 s |
-| như trên | 1,0 | 300 ms | 29,6% | 3,3 | 11 | 0% | 3,4 s / 4,0 s |
-| như trên | 0,7 | 300 ms | 33,9% | 3,7 | 11 | 0% | 4,1 s / 5,0 s |
-| như trên | 0,5 | 300 ms | 41% | 4,5 | 26 | 0% | 5,4 s / 6,5 s |
-| như trên (bị vật cản làm chậm nặng) | 0,3 | 300 ms | 100% | 83 | 121 | **9%** | 8,3 s / 9,9 s |
-
-Cú cắn duy nhất có thể trúng là cú đã gồng trước khi người chơi bỏ chạy (11 sát thương, `wildDamage` cấp 15 = 11). Đòn chiêu hầu như không bao giờ trúng người đang chạy (0,00 lần trúng mỗi lượt, trừ hiệu quả 0,3 là 1,2 lần).
-
-DPS thực tế của alpha lên người chơi đang chạy: trung bình 3,3 sát thương trong 3,4 s tức khoảng 1 máu mỗi giây (cấp 3-5 không giáp). Lên người đứng yên: cắn 11 mỗi 1,2 s cộng chiêu 15/29/26, gộp lại 100 máu hết trong **7,0 s** (không giáp), 9,2 s (giáp da + mũ sắt 30%), tức 14 máu mỗi giây.
-
-Vì sao tốc độ gần như không quan trọng:
-1. **Dây giới hạn đứt trước khi alpha đuổi kịp.** Từ lúc thấy (cách 170 px), khoảng cách chỉ co lại 11 px/s, mất 11,8 s mới tới tầm cắn 40 px; alpha chỉ cần đi 256-512 px (từ chỗ nó đứng ra khỏi vòng 384 px) nên bỏ cuộc sau 2,6-3,3 s.
-2. **Cú cắn có gồng đứng yên 450 ms.** Người chơi đang chạy cách xa thêm 72 px, vượt tầm 50 px, nên cú cắn trượt; alpha phải đuổi lại.
-3. **Chiêu nhắm vào chỗ đã đứng.** Sấm sét rơi sau 670 ms (người chơi đã đi 107 px, bán kính chiêu 34 + 12), tia điện sau 350 ms (56 px so với 16 + 12), sét chuỗi sau 600 ms.
-
-### Kết quả khi đổi tốc độ đuổi của alpha (cùng mô phỏng, cùng hạt giống)
-
-Cột = tốc độ đuổi (px/s); ô = (có sát thương %, sát thương TB, chết %).
-
-| Tình huống (đang đánh giáp lá cà, phản ứng 300 ms) | 171 (hiện nay) | 152 (0,95) | 144 (0,9) | 128 (0,8) | 120 (0,75) | 96 (0,6) |
+| Cấp thú | Một thú, trại 1 | trại 2 | trại 3 | Đủ đội trại 1 (3) | trại 2 (4) | trại 3 (5) |
 |---|---|---|---|---|---|---|
-| hiệu quả 1,0 | 30%, 3,3, 0% | 29%, 3,2, 0% | 30%, 3,3, 0% | 30%, 3,3, 0% | 29%, 3,2, 0% | 30%, 3,2, 0% |
-| hiệu quả 0,5 | 41%, 4,5, 0% | 42%, 4,6, 0% | 42%, 4,6, 0% | 43%, 4,7, 0% | 42%, 4,6, 0% | 41%, 4,5, 0% |
-| hiệu quả 0,3 | 100%, 83, **9,0%** | 100%, 82, 6,7% | 100%, 82, 7,3% | 100%, 81, 5,1% | 100%, 81, 4,3% | 100%, 78, 1,6% |
-| Dây đứt sau (TB, hiệu quả 1,0) | 3,4 s | 3,6 s | 3,7 s | 3,9 s | 4,1 s | 4,7 s |
+| 1 | 6,0 | 7,1 | 8,6 | 18 | 28 | 43 |
+| 5 | 7,4 | 8,7 | 10,5 | 22 | 35 | 53 |
+| 10 | 9,5 | 11,2 | 13,6 | 29 | 45 | 68 |
+| 20 | 15,9 | 18,7 | 22,7 | 48 | 75 | 114 |
+| 30 | 20,0 | 23,5 | 28,6 | 60 | 94 | 143 |
 
-Kẹp tốc độ đuổi thay đổi kết quả thoát không đáng kể (trong sai số mô phỏng) trừ khi người chơi bị chậm cực mạnh (hiệu quả 0,3).
+Tự chặt, đào: mô phỏng lý tưởng (đi thẳng, không nghỉ) 101-107/phút, có dụng cụ 203-214. Người thật ước 35-50/phút (giả định). Tự khai thác không phụ thuộc cấp nhân vật hay cấp trại.
 
-### Trận đánh Voltmouse đầu đàn không đổi theo tốc độ đuổi
+### Thời gian làm hết 15 công thức
 
-Mô phỏng người chơi đứng đánh, đo thời gian hạ alpha xuống 1 máu (399 máu). Vì alpha tự đi tới và dừng cách 28 px (trong tầm mọi vũ khí), tốc độ chỉ ảnh hưởng thời gian khép khoảng cách sau đòn đẩy lùi 10-18 px.
+Tổng giá: 128 gỗ, 64 đá, 45 quả. Phần thưởng chuỗi nhiệm vụ đã cho 41 gỗ, 48 đá, 31 quả. Còn thiếu khoảng 87 gỗ, 16 đá, 14 quả, tức 3-5 phút khai thác, cả đi lại và bắt thú khoảng 10 phút.
 
-| Cấu hình | 171 | 152 | 144 | 128 | 120 | 96 |
-|---|---|---|---|---|---|---|
-| kiếm, đứng đánh, giáp 30%: hạ gục (giây, trung vị) | 10,6 | (chưa đo) | 10,6 | 10,6 | 10,6 | 10,7 |
-| kiếm + thú đi theo cấp 15 (khoảng 15 máu/s), né nửa số đòn, giáp 30%: hạ gục (giây, trung vị / p10-p90) | 8,0 / 6,8-9,4 | (chưa đo) | 8,0 / 6,8-9,3 | 8,0 / 6,8-9,4 | 8,0 / 6,8-9,4 | 8,0 / 6,8-9,3 |
+### Lỗ hổng đang có
 
-Khớp ghi chú T7 (trận đồng cỏ 5-8 s khi đánh liên tục, mô phỏng thô này ra 7-9 s vì có né). Người chơi cấp 3-5 tay không không thể thắng (hạ 399 máu cần khoảng 16 s đánh liền, trong khi 7 s là chết): con này là mục tiêu của người chơi đã có kiếm, giáp và thú đi theo cấp cao, không phải chặn đường người mới. Giới hạn: chính sách né của mô phỏng thô, thú đi theo là sát thương hằng; chỉ tin so sánh giữa các tốc độ, không tin con số tuyệt đối. Mô phỏng chính sách "né" thẳng ra xa cho kết quả vỡ vì kéo alpha đứt dây ở mọi tốc độ (không đưa vào bảng).
+- Vắng mặt: một thú cấp 1 đạt trần 300 sau 100 phút, ba thú sau khoảng 33 phút. Một lần về nhà được gấp hơn 2 lần tổng giá mọi công thức.
+- Treo máy (tab mở, đứng yên): 5 thú cấp 10 trại 3 cho khoảng 4000 đơn vị/giờ, không trần.
 
-### Bắn kéo (kiting) với tầm xa
+### Loài ở trại
 
-Một alpha chậm hơn người chơi có thể bị bắn kéo: người chơi bắn, chạy ra xa để lấy lại khoảng cách, bắn tiếp, và không bị cắn. Quãng chạy cần để lấy lại 100 px (từ 50 lên 150 = tầm ná) là `100 x 160 / (160 - tốc độ đuổi)`:
+Không loài nào hoàn toàn vô dụng, nhưng vai trò trùng nhau:
 
-| Tốc độ đuổi | 171 | 160 | 152 | 144 | 128 | 120 | 96 |
-|---|---|---|---|---|---|---|---|
-| Quãng chạy mỗi chu kỳ | không thể | không thể | 2.000 px | 1.000 px | 500 px | 400 px | 250 px |
-
-Dây đứt ở 384 px quanh hang, nên chạy vòng quanh hang được tối đa khoảng 1.500 px mỗi vòng. Từ 128 trở xuống người chơi bắn kéo được trọn một vòng quanh hang: trận trở thành "bắn rồi chạy vòng" mà không cần né. 144 trở lên (khoảng cách thu lại cần hơn 1.000 px) thì không khả thi trong vùng dây. Kẹp thấp hơn 0,9 phá trận đầu đàn.
+- `cooling` không có đầu ra: Frostfang chỉ làm được nhờ `mining`.
+- Kỹ năng thứ hai bị bỏ qua hẳn: gathering của Leafkit và Cactoad, watering của Bogbloom và Coralcrab, mining của Scorchtail.
+- Voltmouse, Mothlume chỉ là "thợ đá" giống Pebblet; Bubbloon, Ripplefin giống hệt nhau và giống Leafkit.
 
 ## Vấn đề
 
-1. **Phát hiện của T27 đúng về số nhưng hậu quả nhỏ hơn dự đoán.** Voltmouse đầu đàn nhanh hơn 7%, nhưng người chơi bỏ chạy mà không bị thương (0% sát thương khi vừa thấy, 0% chết ở mọi tình huống trừ khi bị vật cản làm chậm xuống 0,3 x tốc độ). Nhờ dây giới hạn (đứt sau khoảng 3 s) cùng cú cắn gồng đứng yên và chiêu nhắm vào chỗ cũ. "Người mới không thoát được" chỉ đúng theo nghĩa "alpha bám sát sau lưng trong khoảng 3 giây cho tới khi bỏ cuộc", không phải theo nghĩa bị đánh.
-2. **Điều bất nhất có thật:** Voltmouse đầu đàn là loài duy nhất (kể cả trùm và mọi thú thường) nhanh hơn người chơi đi bộ; thiết kế và tài liệu (mục thú đầu đàn) ghi 5 trên 6 thú đầu đàn chậm hơn người chơi và đòi hỏi "né được", còn con này đòi lướt hoặc kéo qua dây. Một con "nhanh hơn người chơi" cũng làm tăng rủi ro thiết kế sau này: bất kỳ thứ gì làm chậm người chơi (bè 144 px/s, đóng băng, trói) hoặc tăng tốc thú (nâng `WILD_CHASE_SPEED_FACTOR`) khiến nhiều alpha vượt người chơi, và lúc đó dây giới hạn trở thành chỗ dựa duy nhất.
-3. **Kẹp quá thấp có hại:** dưới 0,9 x người chơi mở đường bắn kéo (bảng trên) và làm trận đồng cỏ dễ hơn.
+1. Thu nhập thụ động quá lớn so với giá, nên hết việc sau khoảng 10 phút.
+2. Chỉ có ba tài nguyên, lấy được ngay cạnh trại, không có cổng theo thời gian hay khoảng cách.
+3. Chọn loài không quan trọng vì chỉ kỹ năng đầu tiên có tác dụng.
+4. Vắng mặt và treo máy không bị chặn đủ.
 
 ## Đề xuất
 
-Chọn **phương án 1: kẹp tốc độ đuổi và về hang của thú đầu đàn ở 0,95 x `PLAYER_SPEED` = 152 px/s**, trong bảng `ALPHA`. Lý do chọn kẹp thay vì chỉ ghi tài liệu: kết quả trận và kết quả thoát gần như không đổi (tức rủi ro gần bằng 0), còn lại lợi ích là luật nhất quán "không thú đầu đàn nào chạy nhanh hơn người đi bộ" thay vì một ngoại lệ phải giải thích, và Voltmouse đầu đàn vẫn là con nhanh nhất (152 so với Scorchtail 153 trước đó, tức ngang).
+### 1. Tài nguyên mới: 3 thứ
 
-| File | Khoá | Cũ -> mới |
-|---|---|---|
-| `packages/shared/src/alphas.ts` | `ALPHA.chaseSpeedMax` (mới, = `PLAYER_SPEED * 0.95`; cần import `PLAYER_SPEED` từ `constants.ts`) | (không có) -> 152 |
-| `packages/shared/src/alphas.ts` | `alphaChaseSpeed(speciesSpeed)` (mới) = `Math.min(speciesSpeed * WILD_CHASE_SPEED_FACTOR, ALPHA.chaseSpeedMax)` (import `WILD_CHASE_SPEED_FACTOR` từ `combat.ts`; `combat.ts` không import `alphas.ts` nên không vòng) | (không có) |
-| `packages/server/src/rooms/GameRoom.ts:754` | tốc độ về hang | `species.speed * WILD_CHASE_SPEED_FACTOR` -> `alphaChaseSpeed(species.speed)` |
-| `packages/server/src/rooms/GameRoom.ts:794` | tốc độ đuổi | `species.speed * WILD_CHASE_SPEED_FACTOR` -> `pal.alpha ? alphaChaseSpeed(species.speed) : species.speed * WILD_CHASE_SPEED_FACTOR` |
+`ore` (quặng), `ingot` (thỏi), `wheat` (lúa). Giữ `wood`, `stone`, `berries`. Ví chung vẫn là bộ đếm của người chơi (thú khuân về rương thì cộng vào đó), nên không cần thao tác "lấy đồ", hồ sơ cũ đọc được (trường mới mặc định 0).
 
-Không đổi: `WILD_CHASE_SPEED_FACTOR`, `ALPHA.leash`, `ALPHA.sight`, `ALPHA.hpMultiplier`, `ALPHA.damageMultiplier`, trần bỏ chạy `WILD_FLEE_SPEED_CAP`, `GameRoom.ts:270` (`max` của trùm, được `pathing.test.ts:309` kiểm).
+### 2. Trần chứa (rương)
 
-Dùng cả cho đường về hang (`:754`) để alpha không quay về nhanh hơn lúc đuổi, và để người chơi không thấy alpha "dịch chuyển" lúc bỏ cuộc.
+Trần chỉ áp lên **thú, lò, ruộng tự làm và vắng mặt**. Tự tay chặt, rương báu, nhiệm vụ, hạ thú không bị chặn. Hồ sơ đang vượt trần giữ nguyên, không cắt.
 
-### Bảng sau khi đổi
+| | Gỗ, đá | Quả | Lúa | Quặng | Thỏi |
+|---|---|---|---|---|---|
+| Không rương | 40 | 40 | 20 | 10 | 10 |
+| Mỗi rương thêm | 150 | 80 | 40 | 40 | 30 |
 
-| Thú đầu đàn | Đuổi cũ | Đuổi mới | / 160 | Đổi |
+Số rương tối đa bằng cấp trại (1/2/3). Đạt trần thì thú ngừng loại đó, chuyển việc khác hoặc nghỉ (hiện "Rương đầy").
+
+### 3. Công trình
+
+| Công trình | Giá | Cần | Tác dụng |
+|---|---|---|---|
+| Trại | miễn phí (như cũ) | | |
+| Rương 1 / 2 / 3 | 15 gỗ / 40 gỗ 20 đá / 60 gỗ 40 đá | trại 1 / 2 / 3 | trần chứa |
+| Bàn chế tạo | 12 gỗ 4 đá | trại 1 | mở công thức mới; 15 công thức cũ vẫn chế ở trại như hiện nay |
+| Ổ nghỉ 1 / 2 / 3 | 10 gỗ 6 quả / 25 gỗ 15 quả / 40 gỗ 25 quả | trại 1 / 2 / 3 | mỗi ổ: cả đội làm nhanh hơn 8%. **Không** dùng làm số chỗ làm (giữ 3/4/5) |
+| Ruộng (mỗi ô) | 8 gỗ 4 quả | tối đa 1 / 2 / 4 ô | trồng lúa hoặc quả |
+| Lò nung (1) | 20 gỗ 30 đá | trại 2 | 2 quặng + 1 gỗ ra 1 thỏi |
+| Nâng trại 2 | 40 gỗ 25 đá 10 quả (cũ 12 gỗ 8 đá) | | |
+| Nâng trại 3 | 120 gỗ 80 đá 12 thỏi (cũ 25 gỗ 18 đá 10 quả) | | |
+
+Công trình đặt trong 240 px quanh trại. Tháo hoàn 50% (làm tròn xuống). Dời trại thì công trình đi theo.
+
+### 4. Thời gian một việc
+
+`thời gian làm = gốc / (bậc * cấp * trại * ổ)`, cộng thời gian đi thật.
+
+- Bậc 1 / 2 / 3: 1,0 / 1,35 / 1,7.
+- Cấp: `1 + 0,03 * (cấp - 1)` (cấp 30: 1,87). Thay cho `0.95^(cấp-1)` (3,33 lần).
+- Trại 1 / 2 / 3: 1,0 / 1,15 / 1,3. Ổ: `1 + 0,08 * số ổ`.
+- Thú đi 70 px/s, bán kính tìm việc 480 px. Trong đồng cỏ, cây gần nhất trung vị 115 px (90% dưới 248), đá 155 px (90% dưới 341).
+- Thú **không làm cạn** cây, đá (không đụng `felled`), để 5 trại không phá rừng của người chơi.
+
+| Việc | Kỹ năng | Gốc | Một chuyến |
+|---|---|---|---|
+| Chặt cây | gathering | 24 s | 3 gỗ |
+| Đào đá | mining | 30 s | 3 đá; từ trại 2 có 20% thêm 1 quặng (bậc 3: 30%) |
+| Hái bụi quả (khi không có ruộng cần làm) | gathering | 20 s | 3 quả |
+| Trồng | planting | 8 s | 1 ô |
+| Tưới | watering | 8 s | 1 ô |
+| Gặt | gathering, planting | 8 s | 4 lúa hoặc 4 quả |
+| Nung | kindling | 40 s | 1 thỏi |
+| Quay lò | generating | | lò nhanh hơn 30% (một thú) |
+| Làm nguội | cooling | | lò nhanh hơn 20% (một thú, cộng dồn) |
+
+Ruộng: sau khi tưới chín trong 180 s; không tưới thì 360 s. Người chơi tự trồng, tưới, gặt được (bấm Đánh). Lò không có thú nhóm lửa: 90 s một thỏi, chỉ chạy khi chủ đứng trong 160 px. Hàng chờ lò tối đa 10. Mỗi chuyến việc cho thú 4 XP (cũ 2 mỗi đơn vị).
+
+Sản lượng gỗ / đá mỗi phút của một thú (cây cách 200 px):
+
+| Bậc, trại | cấp 1 | cấp 5 | cấp 10 | cấp 20 |
 |---|---|---|---|---|
-| voltmouse | 171 | **152** | **0,95** | -19 (-11%) |
-| scorchtail | 153 | **152** | 0,95 | -1 (-0,7%, coi như không đổi) |
-| frostfang | 135 | 135 | 0,84 | không |
-| coralcrab | 99 | 99 | 0,62 | không |
-| cactoad | 81 | 81 | 0,51 | không |
-| bogbloom | 72 | 72 | 0,45 | không |
+| Bậc 1, trại 1 | 6,1 / 5,0 | | | |
+| Bậc 2, trại 1 | 7,7 / 6,4 | 8,3 / 7,0 | 9,1 / 7,8 | 10,6 / 9,1 |
+| Bậc 1, trại 3 | 7,4 / 6,3 | 8,1 / 6,8 | 8,9 / 7,5 | 10,3 / 8,8 |
+| Bậc 2, trại 3 | 9,3 / 7,9 | 10,0 / 8,6 | 10,9 / 9,4 | 12,5 / 10,8 |
+| Bậc 3, trại 3 | 10,9 / 9,3 | 11,7 / 10,1 | 12,6 / 11,0 | 14,3 / 12,5 |
 
-Kết quả thoát và trận sau khi đổi (từ bảng "Kết quả khi đổi tốc độ đuổi", cột 152):
+Đội tối đa khoảng 70-90/phút với 3 ổ (hiện 143). Đầu game vẫn như cũ (khoảng 6/phút mỗi thú).
 
-| Chỉ số | Trước (171) | Sau (152) |
+### 5. Loài (`pals.json`: `workSkills`, thêm `workTier`)
+
+| Loài | Kỹ năng và bậc |
+|---|---|
+| Leafkit | gathering 2, planting 1 |
+| Cactoad | planting 2, gathering 1 |
+| Bogbloom | planting 3, watering 1 |
+| Bubbloon | watering 2 |
+| Ripplefin | watering 3 |
+| Emberpup | kindling 2 |
+| Scorchtail | kindling 3, mining 1 |
+| Pebblet | mining 2 |
+| Boulderhorn | mining 3 |
+| Coralcrab | mining 2, watering 1 |
+| Voltmouse | generating 2, gathering 2 |
+| Mothlume | generating 3, planting 1 |
+| Frostfang | cooling 3, mining 1 |
+
+Thú chọn việc theo kỹ năng bậc cao nhất đang có việc.
+
+### 6. Quặng ngoài hoang
+
+Mạch quặng là loại nút mới ở núi lửa, núi tuyết, sa mạc, mỗi vùng 12 mạch: 5 đòn, 1 quặng mỗi đòn (cuốc sắt, búa: 2), mọc lại 180 s. Đây là nguồn chính (người chơi khoảng 8-10 quặng/phút kể cả đi lại, giả định). Thợ đá ở trại chỉ rỉ khoảng 0,5 quặng/phút, đủ để chơi một mình không tắc. Đi tới ba vùng này cần áo ấm hoặc nón lá, nên đồ cũ có ích.
+
+### 7. Công thức mới (7, cần bàn chế tạo)
+
+| Đồ (id) | Giá | Trại | Chỉ số | So với đồ cũ |
+|---|---|---|---|---|
+| Cuốc sắt `pickaxe` | 6 thỏi 10 gỗ | 2 | 18 dmg, 600 ms, tầm 52; đá, quặng x2 | 30 sát thương/s (rìu 36,7) |
+| Kiếm sắt `iron_sword` | 8 thỏi 20 gỗ 10 đá | 2 | 19 dmg, 420 ms, tầm 58 | 45/s (kiếm gỗ 38). Lv10 Leafkit 112 HP: 6 đòn thay vì 7 |
+| Cung sắt `iron_bow` | 8 thỏi 40 gỗ | 2 | 18 dmg, 650 ms, tầm 200 | 27,7/s (cung gỗ 20) |
+| Giáp sắt `iron_armor` | 14 thỏi 30 gỗ | 3 | giảm 30% | da 20%, hiệp sĩ 35% |
+| Bóng vàng x2 `gold_ball` | 1 thỏi 3 lúa | 2 | hệ số 2,2 | bóng xịn 1,6 |
+| Bánh mì `bread` | 4 lúa | 1 | hồi 50 máu, hồi chiêu ăn 8 s | quả 20 máu, 4 s (6,25 so 5 máu/s) |
+| Bánh thú `pal_cake` | 5 lúa 3 quả | 1 | 80 XP cho thú | bánh quả 40 XP |
+
+Kèm: búa sắt (thưởng trùm) `cooldownMs` 700 xuống 600 (43/s) để không bị kiếm sắt làm mất giá.
+
+Tỉ lệ bắt với bóng vàng (`captureChance`), thường / xịn / vàng:
+
+| `catchRate` | đầy máu | còn 30% máu |
 |---|---|---|
-| Vừa thấy rồi chạy: sát thương | 0 | 0 |
-| Đang đánh rồi chạy, phản ứng 300 ms, hiệu quả 1,0: có sát thương / TB / chết | 30% / 3,3 / 0% | 29% / 3,2 / 0% |
-| Hiệu quả 0,3 (bị vật cản làm chậm nặng): chết | 9,0% | 6,7% |
-| Dây đứt sau khi bắt đầu chạy (giây, TB, hiệu quả 1,0) | 3,4 | 3,6 |
-| Khoảng cách alpha còn bám sau lưng người chạy đúng tốc độ | co lại 11 px/s | giãn ra 8 px/s |
-| Bắn kéo (quãng chạy mỗi chu kỳ) | không thể | 2.000 px, vượt xa vòng dây (không khả thi) |
-| Hạ gục kiếm + thú cấp 15 (giây) | 8,0 | khoảng 8,0 (không phụ thuộc tốc độ đuổi) |
+| 0,55 | 55 / 88 / 100 | 80 / 95 / 100 |
+| 0,35 | 35 / 56 / 77 | 71 / 81 / 90 |
+| 0,20 | 20 / 32 / 44 | 65 / 70 / 75 |
 
-Các tình huống đồng cỏ cụ thể (người chơi cấp 3-5, 100 HP, tay không, không giáp, hang cách chỗ xuất phát 849 px):
-- Đi vào tầm 170 px rồi quay đi ngay: không bị đánh ở mọi tốc độ 96-171; alpha bỏ cuộc sau khoảng 2,7-3,0 s.
-- Đứng đánh giáp lá cà rồi bỏ chạy sau 0,3 s: 30% bị đúng một cú cắn 11, không chết.
-- Đứng yên: chết sau khoảng 7 s (14 máu/s). Số này không đổi vì không liên quan tốc độ đuổi.
-- Người chơi chạy khỏi alpha và dừng lại trước khi dây đứt (khoảng 3 s): alpha vẫn sát; đó là nguyên nhân "thoát không được" mà người chơi cảm nhận. Nên ghi vào tài liệu "chạy liên tục khoảng 4 giây, hoặc lướt".
+Con 0,55 bắt chắc bằng bóng vàng; chấp nhận được vì bóng đắt.
 
-Phương án 2 (giữ nguyên, ghi tài liệu): chấp nhận được vì số liệu thoát gần như giống nhau; sửa dòng 64 của `docs/design/pals.md` thành "Voltmouse đầu đàn đuổi 171 px/s (1,07 lần người chơi) nhưng bỏ cuộc sau khoảng 3 giây chạy nhờ dây 12 m, không gây thương nếu người chơi liên tục chạy". Nhược: giữ một ngoại lệ không có lý do thiết kế, và có sát thương nếu người chơi bị chậm (bè 144 px/s khi lên đảo qua đồng cỏ: không xảy ra với Voltmouse đầu đàn vì nó ở đất liền, nhưng xảy ra nếu đổi vị trí).
+### 8. Vắng mặt
 
-Không đề xuất kẹp dưới 0,9 (144): xem mục "Bắn kéo". 0,9 cũng chấp nhận được nhưng làm Scorchtail đầu đàn (núi lửa, cuối game) chậm đi 6% mà không cần thiết. Con số 0,95 là mức nhỏ nhất vẫn ngăn bắn kéo (2.000 px mỗi chu kỳ) và vẫn giữ Voltmouse đầu đàn là con "nhanh sát người chơi".
+- `OFFLINE_EFFICIENCY` 0,5 xuống 0,3; `OFFLINE_CAP_MS` giữ 8 giờ.
+- `OFFLINE_MAX_PER_RESOURCE` 300 thay bằng **chỗ trống của rương** (bảng mục 2).
+- Số chuyến = `floor(min(vắng, 8 h) * 0,3 / (thời gian làm + 8 s đi))`.
+- Ruộng: chỉ chín vụ đang trồng, không tự trồng lại. Lò: chỉ làm hết hàng đã xếp. Không sinh quặng.
+- Hệ quả (ba thú, mỗi thú khoảng 2 đơn vị/phút khi vắng): một rương đầy một loại sau khoảng 30 phút, chia nhiều loại thì 1-2 giờ. Về nhà nhiều nhất 490 gỗ và 490 đá (ba rương cộng 40 không rương), không có thỏi ngoài hàng chờ.
+
+### 9. Nhịp chơi mục tiêu
+
+Mô phỏng một người, 25-45% thời gian đi khai thác, phần còn lại đánh, bắt, đi lại. Giả định số thú làm: 1 từ phút 2, 2 từ phút 7, 3 từ phút 15, rồi 4-5.
+
+| Phút | Người chơi mới có | Mục tiêu kế tiếp |
+|---|---|---|
+| 5 | 1 thú làm, rương (phút 2-3), bàn (3-4), gậy, ruộng đầu (5) | ổ nghỉ, kiếm gỗ, bóng xịn |
+| 15 | ổ nghỉ, kiếm, áo ấm, trại 2 (11-13), 2 ruộng, lò (14-16), 3 thú | chuyến quặng đầu, thỏi đầu |
+| 30 | cuốc sắt (21-26), giáp da; kiếm sắt (28-35) | bánh mì, trại 3 |
+| 60 | trại 3 (37-49), 4 ruộng, cung sắt, giáp sắt (55-75) | bóng vàng, rương và ổ 3 |
+| 120 | đủ 7 đồ mới (xong khoảng phút 60-80), đủ công trình | nuôi thú lên cấp 15 (4159 XP), bóng, bánh, trùm, đầu đàn |
+
+Công trình đầu tiên ở phút 2-4. Khoảng trống lớn nhất là 9-18 phút trước trại 3 và giáp sắt (người chơi ít khai thác): quest nên chèn mốc phụ (thỏi đầu tiên, vụ gặt đầu, ổ nghỉ 2). Nội dung đợt 1 hết sau khoảng 60-80 phút; kéo dài tới 120 phút trở lên cần T102, T103 hoặc đợt 2. Không nên đạt bằng cách tăng giá.
 
 ## Rủi ro
 
-- **Tác động lên hệ khác (đã kiểm tra trong code):**
-  - Thú thường (hung dữ, phòng thủ) và trùm: không đổi, nhánh `pal.alpha` ở `:794` chỉ nhánh thú đầu đàn.
-  - Trùm: `GameRoom.ts:270` và `bossHeadHome` (`:1695`) dùng `WILD_CHASE_SPEED_FACTOR` trực tiếp, không đụng.
-  - Thú hiền chạy trốn: không đụng (`fleeSpeed` ở `combat.ts`).
-  - Thú đầu đàn khác: chỉ Scorchtail đổi 1 px/s.
-  - Bắt, XP, rơi đồ: không đổi. Trận kéo dài như cũ.
-  - Đường về hang `alphaReturning`: chậm hơn 11% với Voltmouse, vẫn đủ để về hang (dây 384 px, về trong khoảng 2,5 s).
-- **Test có thể phải sửa hoặc thêm:**
-  - Thêm vào `alphas.test.ts`: mọi thú đầu đàn `alphaChaseSpeed(species.speed) < PLAYER_SPEED`; Voltmouse = 152 (= `ALPHA.chaseSpeedMax`); Frostfang, Coralcrab, Cactoad, Bogbloom không bị kẹp (= `speed x 1,8`).
-  - Thêm một test tích hợp ở `GameRoom.test.ts`: một alpha đuổi người chơi đứng xa 150 px trong 20 tick, không dịch chuyển quá `152 x 1,0 s` (kiểm không còn dùng 171).
-  - `pathing.test.ts:309` (trùm 648 px) không đổi. Chưa thấy test nào cứng tốc độ alpha 171.
-- **Tài liệu:** sửa `docs/design/pals.md` dòng 64 (hiện "Voltmouse đầu đàn đuổi 171 px/s ... Có nên kẹp hay không: việc đề xuất T58") thành luật mới: tốc độ đuổi và về hang của thú đầu đàn không quá 0,95 x người chơi (152 px/s), chỉ Voltmouse (171 -> 152) và Scorchtail (153 -> 152) bị kẹp.
-- **Điều không làm trong T58:** trận đồng cỏ ngắn (T7). Số liệu cho thấy hạ gục không phụ thuộc tốc độ đuổi (8,0 s ở mọi tốc độ với kiếm + thú cấp 15), nên kẹp không làm trận ngắn hơn hay dài hơn. Nếu thấy nhạt, chỉnh máu hoặc cắn riêng của con này là việc khác (ghi ở TASKS, mục ghi chú dưới T7).
-- **Độ tin cậy:** mô phỏng 1 chiều trên đất trống: cây và đá làm chậm cả người chơi (thường có lợi cho alpha khi người chơi bị vướng, hiệu quả 0,3-0,5 trong bảng) lẫn alpha. Thú đi theo của người chơi (190 px/s) nhanh hơn alpha và có thể kéo mục tiêu của alpha sang nó (`provoke` đặt mục tiêu là thú đi theo), không mô phỏng. Chiêu `thunder` có vùng 34 px, người chơi lướt hay đổi hướng gấp có thể bị trúng nếu dừng lại ở chỗ cũ: chưa mô phỏng.
+### Lạm dụng và trần chặn
+
+| Rủi ro | Chặn |
+|---|---|
+| Treo máy | trần rương; ruộng cần thú hoặc người trồng lại (lúa có trần); lò tối đa 10; thú ngừng thì không còn XP |
+| Vắng mặt | 0,3, tối đa 8 giờ, không vượt rương, không tự trồng hay xếp lò |
+| Tiêu hết rồi treo tiếp | chấp nhận: chơi thật mới tiêu được |
+| Tháo, đặt lại công trình | hoàn 50%; việc đang dở bị huỷ; không hoàn hơn đã trả; vượt trần sau khi tháo rương thì giữ, không cộng thêm |
+| Bật tắt thú để đếm lại giờ | tiến độ chỉ mất, không được thêm |
+| 5 người một thế giới | ví, rương, công trình riêng từng người; thú không làm cạn nút; 36 mạch quặng cho tối đa 60 quặng/phút toàn thế giới (12 mỗi người). Không ai dùng được trại người khác |
+| Gian lận tin nhắn | server kiểm khoảng cách, giá, trần số công trình, chủ sở hữu |
+| Một nút cho 5 người đào quặng | chia nhau tự nhiên (như cây, đá hiện nay); nếu tranh giành thì tăng lên 16 mạch mỗi vùng |
+
+### Hệ khác và test phải sửa
+
+- `work.ts` (`workIntervalMs`, `workOutput`, `RESOURCES`), `crafting.ts` (`campSpeed`, `offlineProduction`, `ITEMS`, giá trại), test `crafting.test.ts` và test tích hợp về sản xuất, nhiệm vụ.
+- `RESOURCES` thêm 3 phần tử ảnh hưởng `rewards.ts`, `store.ts` (`Profile`, `sanitizeProfile`), schema. Rương báu (`rollChestLoot` chọn ngẫu nhiên theo mảng viết cứng) và `palDrops` giữ nguyên ba loại cũ.
+- Thú đang làm của người chơi cũ chậm lại ở cấp cao (cấp 20: từ 15,9 xuống khoảng 9-12/phút). Đổi lại không mất chỗ làm, không mất đồ.
+- Người chơi cũ chưa có rương bị trần 40 cho sản phẩm thú: cần thông báo một lần "Dựng rương để chứa thêm".
+- Server: 25 thú đi tìm đường cùng lúc (5 người x 5), cần đo tải tick; chỉ tìm đường khi đổi đích.
+- Thú đi làm xa trại có thể bị thú hoang chọc: đề xuất thú làm việc không là mục tiêu (như hiện nay).
+- Chưa kiểm bằng chơi thật: tốc độ khai thác của người (35-50/phút) và thời gian đi tới vùng quặng. Nên đo lại sau khi có bản chạy được.

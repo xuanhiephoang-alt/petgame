@@ -28,9 +28,16 @@ Quyết định của người dùng: dựng lại trò chơi thành 3D, dữ li
 
 Người dùng chơi thử bản 3D một mình, chưa hài lòng về lối chơi và muốn kiểu bắt thú, xây trại như Palworld (chỉ học cách chơi, không dùng tên, hình hay thiết kế của game đó). Vòng lặp cần có: bắt thú, thú xây trại, có đồ mới, đi xa hơn, gặp thú mạnh hơn. Đã đồng ý làm đợt 1, bắt đầu với trại sống. Chạy song song với P0; hồ sơ đã lưu phải còn dùng được. Hình mới chỉ cần đẹp ở bản 3D.
 
-- [~] **T101. Trại sống** (đợt 1): tự đặt công trình (bàn chế tạo, lò nung, ruộng, rương, ổ nghỉ), thú tự đi chặt cây, đào đá, trồng và tưới, nhóm lò, khuân đồ; mỗi loài giỏi một việc.
-- [ ] **T102. Cấp nhân vật** (đợt 1): kinh nghiệm từ đánh, bắt, xây; lên cấp mở công thức và cộng chỉ số.
-- [ ] **T103. Cưỡi thú** (đợt 1): yên cho thú lớn để đi nhanh, thú nước chở qua biển.
+- [~] **T101. Trại sống** (đợt 1). Thiết kế `docs/design/camp.md`, kế hoạch `PLAN.md`, số liệu `BALANCE.md`. Thú tự đi chặt cây, đào đá, trồng và tưới, nhóm lò, khuân đồ; tự đặt công trình. Chia phần:
+  - [~] **T101a1.** Thú làm việc thật, rương, ổ nghỉ (shared, server), trong worktree riêng.
+  - [~] **T101m1.** Model rương, ổ, đồ vác (asset-manager).
+  - [ ] **T101a2.** Xây trại trên client; mốc đầu tiên cho người dùng chơi thử. Chờ D4, D5 commit.
+  - [ ] **T101b1.** Ruộng, lò, mạch quặng, đồ mới (shared, server). Sau a1.
+  - [ ] **T101m2.** Model bàn, ruộng, lò, mạch quặng, đồ sắt, bóng vàng (asset-manager). Sau m1.
+  - [ ] **T101b2.** Client cho ruộng, lò, đồ mới. Sau a2, b1, m2.
+  - [ ] **T101c.** Nhiệm vụ mới, đo tải, đo lại nhịp chơi, tài liệu.
+- [ ] **T102. Cấp nhân vật** (đợt 1): kinh nghiệm từ đánh, bắt, xây; lên cấp mở công thức và cộng chỉ số. Cung sắt và bánh thú (số trong `BALANCE.md` của T101) làm phần thưởng lên cấp.
+- [ ] **T103. Cưỡi thú** (đợt 1): yên cho thú lớn để đi nhanh, thú nước chở qua biển. Phím G; yên làm bằng thỏi.
 - [ ] **T104. Đợt 2, chờ người dùng xem đợt 1:** nét riêng và màu hiếm của từng con, bắt cần tính toán (ném từ sau lưng, nhiều loại bóng, hiện tỉ lệ), hang và trùm mỗi vùng.
 - [ ] **T105. Đợt 3, chờ người dùng xem đợt 2:** ghép đôi và ấp trứng, trại bị tấn công ban đêm, thú đói no.
 
