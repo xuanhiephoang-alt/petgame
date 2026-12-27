@@ -31,10 +31,10 @@ Mẫu:
   - A) Cho thêm một vòng: dùng đúng cách đã sửa ở áo da và áo phao (ống giày kéo lên trong ống quần, `farShoes` với `inside` lớn hơn, ở `outfits/knight.ts:55` và `outfits/overalls.ts:59`), rồi kiểm lại hai đồ này.
   - B) Chấp nhận lỗi, commit D4a như hiện tại, ghi thành việc nhỏ làm sau.
 - Đề xuất: **A**, vì gốc lỗi đã rõ, cách sửa đã chạy tốt ở hai đồ khác và chỉ đụng hai file; đồng cỏ lộ giữa chân và giày là lỗi người chơi thấy được.
-- Trả lời:
+- Trả lời: **A**, sửa thêm một vòng (2026-12-27).
 
 ## Q3 (2026-12-27) · D2c: cho thêm một vòng để giảm tam giác ở rừng rậm?
 - Bối cảnh: thế giới 3D (cây cỏ, nét riêng từng vùng, đèn đêm) đã qua 3 vòng. Reviewer PASS; tester vòng 3 đạt mọi mục (1338 test, 111 e2e, 14 cảnh ảnh) trừ ngân sách ở một khu rừng rậm quanh (2520-2780, 2210-2580): mức `medium`, có 8 thú, camera thường 303 nghìn và camera thấp 307-343 nghìn tam giác, trần tự đặt là 300 nghìn. Không gọi thú thì 46 chỗ quét trên bản đồ không chỗ nào vượt. Bản ghép với D4 nhẹ hơn khoảng 25-35 nghìn, chưa đo ở khu này.
 - Phương án: A) thêm một vòng, giảm cây hoặc số thú vẽ chi tiết ở rừng rậm, đo trên bản ghép. B) Chấp nhận, commit và ghi thành việc sau.
 - Đề xuất: **A**, vì chỗ vượt nhỏ, cách giảm đã rõ và khu này gần nơi người chơi mới xuất hiện.
-- Trả lời:
+- Trả lời: **A**, sửa thêm một vòng (2026-12-27).
