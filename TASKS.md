@@ -16,7 +16,7 @@ Quyết định của người dùng: dựng lại trò chơi thành 3D, dữ li
 - [x] **D3a. Công cụ dựng model SDF và 3 con mẫu** (Emberpup, Voltmouse, Bubbloon) (27f7a47).
 - [x] **D2b. Khung thế giới 3D** (Three.js, WebGL2): địa hình, nước, trời, ngày đêm, bóng đổ, camera, điều khiển; chạy bằng `?3d=1`. (`a5d693b`)
 - [x] **D3b. 10 loài còn lại và trùm**, đủ cử động, song song với D2b. Người dùng đã duyệt phong cách 3 con mẫu (2026-12-24). (`74f459b`)
-- [~] **D2c. Cây cỏ, nét riêng từng vùng, đèn đêm.** Xong thì nhờ người dùng mở `?3d=1` trên điện thoại thật. Tạm dừng 2026-12-25: code đã viết, chưa commit. Reviewer vòng 1 FAIL hai lỗi: lá giật khi có gió (`foliage.ts`, `vCard` phải tính từ vị trí trước gió) và đầm lầy ban đêm dưới mức sáng 38/255; tester vòng 1 chưa xong.
+- ⛔ **D2c. Cây cỏ, nét riêng từng vùng, đèn đêm.** Chờ trả lời Q3 trong `QUESTIONS.md` (hết 3 vòng sửa; mọi mục đạt trừ ngân sách tam giác ở một khu rừng rậm). Chưa commit.
 - ⛔ **D4a. Model người chơi** (đủ mọi kiểu tóc, quần áo, mũ, vũ khí đang có). Chờ trả lời Q2 trong `QUESTIONS.md` (hết 3 vòng sửa, còn giày mức xa của áo giáp và quần yếm). Người dùng đã duyệt hình nhân vật; chưa commit.
 - [~] **D4b. Đồ vật** (trại, rương, lửa trại, bóng, bè) và trang trí đợt 2. Model đã qua tester và reviewer, commit sau D2c.
 - [~] **D5. 30 chiêu, hiệu ứng, thời tiết, vòng ngắm, nhãn tên, chân dung thú** trong 3D. Thiết kế: `docs/design/3d-d5.md`. 5 chiêu mẫu đã được người dùng duyệt (2026-12-26), đang làm 25 chiêu còn lại.
