@@ -23,3 +23,12 @@ Mẫu:
   - C) Bỏ cả T63, giữ nguyên như hiện tại.
 - Đề xuất: **A**, vì lỗi người chơi thấy được đã tìm ra gốc, cách sửa đã có và đã thử trên bản chép; phần test đã PASS và sửa đúng gốc hai lỗi chập chờn. B để lại lỗi thật và test chập chờn; C bỏ phí cả hai.
 - Trả lời:
+
+## Q2 (2026-12-26) · D4a: cho thêm vòng sửa thứ 4 để vá giày của áo giáp và quần yếm khi nhìn từ xa?
+- Bối cảnh: model người chơi đã qua 3 vòng sửa. Reviewer PASS phần đổi ở vòng 3; tester vòng 4 vẫn FAIL vì một lỗi nhỏ có từ vòng 1, trước đó đo sót: ở bản model mức xa (lod1), giày rời khỏi ống chân lúc đi, chạy, đánh. Áo giáp hở tới 0,097, quần yếm 0,053 (trần 0,03), khoảng 3-5 px ở cỡ gần như trong game. Áo da và áo phao từng bị cùng lỗi, đã sửa xong. Mọi mục khác của D4a đạt; D4b (đồ vật) đạt hết. Ảnh: `shots/models/d4-giay-giap-yem.png`.
+- Phần dở dang: để nguyên trong cây làm việc, chưa commit. 2 test `it.fails` trong `world3d/people/gaps.test.ts` ghi lỗi này.
+- Phương án:
+  - A) Cho thêm một vòng: dùng đúng cách đã sửa ở áo da và áo phao (ống giày kéo lên trong ống quần, `farShoes` với `inside` lớn hơn, ở `outfits/knight.ts:55` và `outfits/overalls.ts:59`), rồi kiểm lại hai đồ này.
+  - B) Chấp nhận lỗi, commit D4a như hiện tại, ghi thành việc nhỏ làm sau.
+- Đề xuất: **A**, vì gốc lỗi đã rõ, cách sửa đã chạy tốt ở hai đồ khác và chỉ đụng hai file; đồng cỏ lộ giữa chân và giày là lỗi người chơi thấy được.
+- Trả lời:
